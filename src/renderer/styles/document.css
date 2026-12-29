@@ -229,6 +229,17 @@
 .justified .document .line-break::after {
   content: ' ';
 }
+/* Too few words to fill the line: a real line break leaves it on the left. */
+.justified .document .line-loose {
+  word-spacing: inherit;
+}
+.justified .document .line-loose::after {
+  content: '\a';
+  white-space: pre;
+}
+.justified .document .line-hyphen.line-loose::after {
+  content: '-\a';
+}
 
 /* Lists */
 .document :is(ul, ol) {
@@ -313,8 +324,43 @@
 .document dl[data-type='footnote_definition'] :is(dd, p) {
   margin: 0;
 }
+/* As wide as the page, not as the text: lines are justified to this width. */
+.document dl[data-type='footnote_definition'] dd {
+  flex: 1;
+  min-width: 0;
+}
 .document sup {
   color: var(--accent);
+}
+
+/* The number of a note in the whole document, instead of its name in its own file: see notes.ts. */
+.document sup[data-note] {
+  font-size: 0;
+}
+.document sup[data-note]::before {
+  content: attr(data-note);
+  font-size: 14px;
+}
+.document dl[data-note]::before {
+  content: attr(data-note);
+}
+.document dl[data-note] > dt {
+  display: none;
+}
+/* Listed at the end, with all the others. */
+.document .chapter-body dl[data-type='footnote_definition'] {
+  display: none;
+}
+.document .chapter-notes dl {
+  cursor: pointer;
+}
+.document .chapter-notes dl:hover {
+  color: var(--accent);
+}
+.document > :not(dl, .chapter-notes) + :is(dl[data-type='footnote_definition'], .chapter-notes) {
+  margin-top: 2.4em;
+  padding-top: 1em;
+  border-top: 1px solid var(--line);
 }
 
 /* Table of contents */

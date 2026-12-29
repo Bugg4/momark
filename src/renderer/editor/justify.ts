@@ -6,6 +6,8 @@ import { flushSelection } from './selection'
 
 /** Spaces are set a bit narrower, so that they can also look smaller than usual; see document.css. */
 const WORD_SPACING = -0.04
+/** A line whose spaces would grow by more than this, in ems, is better left alone. */
+const MAX_GROWTH = 0.8
 const MIN_WORD = 6
 /** Shorter pieces of a word are not worth a hyphen. */
 const MIN_START = 3
@@ -26,7 +28,7 @@ interface Break {
   /** Position of the last character of the line. */
   at: number
   /** The class that makes it so: see document.css. */
-  name: 'line-end' | 'line-hyphen' | 'line-break'
+  name: string
 }
 
 const key = new PluginKey<DecorationSet>('momarkJustify')
@@ -122,7 +124,8 @@ function widthOf(units: Unit[], from: number, to: number): number {
 function layOut(paragraph: Element, hyphenate: Hyphenate): Break[] {
   const width = paragraph.getBoundingClientRect().width - 0.5
   const units = readUnits(paragraph)
-  const spacing = WORD_SPACING * Number.parseFloat(getComputedStyle(paragraph).fontSize)
+  const fontSize = Number.parseFloat(getComputedStyle(paragraph).fontSize)
+  const spacing = WORD_SPACING * fontSize
   const breaks: Break[] = []
 
   const layOutLines = (from: number, to: number) => {
@@ -150,10 +153,17 @@ function layOut(paragraph: Element, hyphenate: Hyphenate): Break[] {
       i = next
     }
     if (boxes.length < 2) return
+    let first = 0
     for (const index of breakLines(boxes, width)) {
       const { after } = boxes[index]!
       const name = after === 'space' ? 'line-end' : after === 'hyphen' ? 'line-hyphen' : 'line-break'
-      breaks.push({ at: ends[index]! - 1, name })
+      const spaces = boxes.slice(first, index).filter((box) => box.after === 'space')
+      const natural =
+        boxes.slice(first, index + 1).reduce((sum, box) => sum + box.width, 0) +
+        spaces.reduce((sum, box) => sum + box.extra, 0)
+      const isLoose = width - natural > spaces.length * MAX_GROWTH * fontSize
+      breaks.push({ at: ends[index]! - 1, name: isLoose ? `${name} line-loose` : name })
+      first = index + 1
     }
   }
 
@@ -212,6 +222,9 @@ export class Justifier {
     })
     this.observer.observe(view.dom)
   }
+
+  /** Work out all lines again at the next update. */
+  reset = () => void (this.done = 'reset')
 
   destroy = () => this.observer.disconnect()
 
@@ -283,8 +296,10 @@ export class Justifier {
 
   /** Imported chapters are plain elements: mark the characters there. */
   private updateChapters(isNew: boolean) {
-    for (const paragraph of this.view.dom.querySelectorAll('.chapter-body p:not(.chapter-message)')) {
-      if (paragraph.closest('table, .toc') || (!isNew && this.known.has(paragraph))) continue
+    for (const paragraph of this.view.dom.querySelectorAll('.chapter-body p:not(.chapter-message), .chapter-notes p')) {
+      // The notes of a chapter are hidden there, and shown at the end.
+      const isHidden = paragraph.closest('.chapter-body dl')
+      if (isHidden || paragraph.closest('table, .toc') || (!isNew && this.known.has(paragraph))) continue
       this.known.add(paragraph)
       for (const mark of paragraph.querySelectorAll('.line-end, .line-hyphen, .line-break')) {
         mark.replaceWith(...mark.childNodes)

@@ -87,15 +87,26 @@ describe('export', () => {
 
   test('the same chapter may be included twice, and footnotes do not clash', async () => {
     const { markdown, problems } = await run({
-      '/book/main.md': '!include [A](a.md)\n\n!include [B](b.md)\n',
+      '/book/main.md': '!include [A](a.md)\n\n!include [A](a.md)\n\n!include [B](b.md)\n',
       '/book/a.md': 'a[^1]\n\n[^1]: nota a\n',
       '/book/b.md': 'b[^1] [x]\n\n[^1]: nota b\n\n[x]: https://x.it\n',
     })
     expect(problems).toEqual([])
-    expect(markdown).toContain('a[^1]')
-    expect(markdown).toContain('b[^1-2]')
-    expect(markdown).toContain('[^1-2]: nota b')
+    expect(markdown).toBe(
+      'a[^1]\n\na[^2]\n\nb[^3] [x]\n\n[x]: https://x.it\n\n[^1]: nota a\n\n[^2]: nota a\n\n[^3]: nota b\n',
+    )
   })
+})
+
+test('export numbers the notes in the order of the text, and lists them at the end', async () => {
+  const files: Record<string, string> = {
+    '/m.md': 'one[^b] two[^9]\n\n[^9]: Nine.\n\n[^b]: Named[^in].\n\n[^in]: Inner.\n\n[^z]: Unused.\n\n!include [C](c.md)\n\nend[^b]\n',
+    '/c.md': 'chapter[^1]\n\n[^1]: Of the chapter.\n',
+  }
+  const { markdown } = await exportSingleFile(files['/m.md']!, '/m.md', '/o.md', async (path) => files[path]!)
+  expect(markdown).toBe(
+    'one[^1] two[^2]\n\nchapter[^3]\n\nend[^1]\n\n[^1]: Named[^4].\n\n[^2]: Nine.\n\n[^3]: Of the chapter.\n\n[^4]: Inner.\n\n[^5]: Unused.\n',
+  )
 })
 
 test('save as elsewhere keeps files reachable and other text untouched', () => {

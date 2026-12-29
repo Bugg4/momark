@@ -1,9 +1,9 @@
 import GithubSlugger from 'github-slugger'
-import type { Heading, Image, ImageReference, List, Parent, Root, RootContent } from 'mdast'
+import type { FootnoteDefinition, Heading, Image, ImageReference, List, Parent, Root, RootContent } from 'mdast'
 import remarkGfm from 'remark-gfm'
 import remarkStringify from 'remark-stringify'
 import { unified } from 'unified'
-import { visit } from 'unist-util-visit'
+import { SKIP, visit } from 'unist-util-visit'
 import type { Include, Toc } from './directives'
 import { splitFrontMatter } from './frontmatter'
 import { type Numbering, numberHeadings } from './numbering'
@@ -66,6 +66,7 @@ export async function exportSingleFile(
   }
 
   const tree = await load(body, sourcePath, [pathKey(sourcePath)], true)
+  gatherNotes(tree)
   // Numbers and contents become text, so the settings must go: numbers would
   // appear twice.
   const { toc, numbering } = readSettings(frontMatter)
@@ -112,6 +113,31 @@ function renameClashingIds(tree: Root, used: Set<string>) {
     node.label = id
     if ('referenceType' in node) node.referenceType = 'full'
   })
+}
+
+/** Number all notes in the order of the text, and list them at the end. */
+function gatherNotes(tree: Root) {
+  const definitions: FootnoteDefinition[] = []
+  visit(tree, 'footnoteDefinition', (node, index, parent) => {
+    definitions.push(node)
+    parent!.children.splice(index!, 1)
+    return [SKIP, index!]
+  })
+  if (!definitions.length) return
+  tree.children.push(...definitions)
+
+  // The text comes first, then the notes themselves, which may refer to others.
+  const numbers = new Map<string, number>()
+  const add = (id: string) => numbers.get(id) ?? numbers.set(id, numbers.size + 1).size
+  visit(tree, 'footnoteReference', (node) => void add(node.identifier))
+  for (const { identifier } of definitions) add(identifier)
+  visit(tree, (node) => {
+    if (node.type !== 'footnoteDefinition' && node.type !== 'footnoteReference') return
+    node.identifier = node.label = String(numbers.get(node.identifier))
+  })
+  const isNote = (node: RootContent) => node.type === 'footnoteDefinition'
+  definitions.sort((a, b) => Number(a.identifier) - Number(b.identifier))
+  tree.children = [...tree.children.filter((node) => !isNote(node)), ...definitions]
 }
 
 function writeNumbers(tree: Root, numbering: Numbering) {

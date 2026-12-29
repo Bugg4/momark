@@ -86,6 +86,33 @@ test.describe('justified text', () => {
   })
 })
 
+test.describe('justified text with little in it', () => {
+  const address = `https://example.org/${'long-address/'.repeat(5)}`
+  const text = `---\nmomark:\n  justify: true\n---\n\nSee[^1] the ${address} ${address} for more.\n\n!include [C](c.md)\n\n[^1]: Ecco la nota.\n`
+  test.use({ open: 'a.md', files: { 'a.md': text, 'c.md': 'Two[^1].\n\n[^1]: Ecco la nota.\n' } })
+  test('is not stretched', async ({ momark }) => {
+    const { page } = momark
+    await resize(momark, 1240)
+    await expect(page.locator('.document .line-loose').first()).toBeAttached()
+    // Notes fit on one line, their own and those of chapters.
+    const heights = () =>
+      page.locator('.document > dl p, .chapter-notes p').evaluateAll((all) => all.map((p) => Math.round(p.getBoundingClientRect().height)))
+    await expect.poll(heights).toHaveLength(2)
+    for (const height of await heights()) expect(height).toBeLessThan(40)
+    await expect(page.locator('.document dl [class^="line-"]')).toHaveCount(0)
+    // "See the" stays together, before the long address.
+    const gap = await page.locator('.document > p').first().evaluate((paragraph) => {
+      const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT)
+      while (walker.nextNode() && !walker.currentNode.textContent!.includes(' the')) {}
+      const range = document.createRange()
+      range.setStart(walker.currentNode, 0)
+      range.setEnd(walker.currentNode, 1)
+      return range.getBoundingClientRect().width
+    })
+    expect(gap).toBeLessThan(20)
+  })
+})
+
 test.describe('notes', () => {
   const text = 'One two three.\n\nLast[^1].\n\n[^1]: Old.\n'
   test.use({ open: 'a.md', files: { 'a.md': text } })
@@ -145,6 +172,64 @@ test.describe('notes', () => {
       await momark.command('undo')
       await momark.command('save')
       await expect.poll(() => momark.read('a.md')).toBe(scattered)
+    })
+  })
+
+  test.describe('of chapters', () => {
+    test.use({
+      files: {
+        'a.md': 'One[^1].\n\n!include [C](c.md)\n\nThree[^2].\n\n[^1]: First.\n\n[^2]: Third.\n',
+        'c.md': 'Two[^1] and more.\n\n!include [D](d.md)\n\n[^1]: Second.\n',
+        'd.md': 'Inner[^x].\n\n[^x]: Inside.\n',
+      },
+    })
+    /** What is drawn: the number given by the page, or else the name in the file. */
+    const drawn = (page: Page, selector: string) =>
+      page.locator('.document-view:not(.hidden)').locator(selector).evaluateAll((elements) =>
+        elements
+          .filter((element) => element.getClientRects().length)
+          .map((element) => {
+            const number = (element as HTMLElement).dataset.note ?? (element as HTMLElement).dataset.label
+            const text = element.tagName === 'DL' ? ` ${element.querySelector('dd')!.textContent}` : ''
+            return `${number}${text}`
+          }),
+      )
+
+    test('are numbered and listed with the others', async ({ momark }) => {
+      const { page } = momark
+      const references = 'sup[data-type]'
+      const list = 'dl[data-type]'
+      await expect.poll(() => drawn(page, references)).toEqual(['1', '2', '3', '4'])
+      await expect.poll(() => drawn(page, list)).toEqual(['1 First.', '2 Second.', '3 Inside.', '4 Third.'])
+      await expect(page.locator('.chapter sup').first()).toHaveAttribute('title', 'Second.')
+
+      // A new note before the chapter moves the others on. Only its own file changes.
+      await page.locator('.document').focus()
+      await page.keyboard.press('Control+Home')
+      await momark.command('note')
+      await page.getByRole('textbox', { name: 'Note' }).fill('New.')
+      await page.keyboard.press('Enter')
+      await expect.poll(() => drawn(page, references)).toEqual(['1', '2', '3', '4', '5'])
+      await expect
+        .poll(() => drawn(page, list))
+        .toEqual(['1 New.', '2 First.', '3 Second.', '4 Inside.', '5 Third.'])
+      await momark.command('save')
+      await expect
+        .poll(() => momark.read('a.md'))
+        .toContain('Three[^3].\n\n[^1]: New.\n\n[^2]: First.\n\n[^3]: Third.\n')
+
+      await momark.onSaveDialog('all.md')
+      await momark.command('export')
+      await expect
+        .poll(() => momark.read('all.md').catch(() => ''))
+        .toContain('Three[^5].\n\n[^1]: New.\n\n[^2]: First.\n\n[^3]: Second.\n\n[^4]: Inside.\n\n[^5]: Third.\n')
+
+      // On its own, the chapter has its own numbers; a note in the list opens it.
+      await page.locator('.chapter-notes').getByText('Second.').click()
+      await expect(page.locator('.tab[aria-selected="true"]')).toContainText('c.md')
+      await expect.poll(() => drawn(page, references)).toEqual(['1', '2'])
+      await expect.poll(() => drawn(page, list)).toEqual(['1 Second.', '2 Inside.'])
+      expect(await momark.read('c.md')).toBe('Two[^1] and more.\n\n!include [D](d.md)\n\n[^1]: Second.\n')
     })
   })
 

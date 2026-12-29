@@ -39,7 +39,7 @@ function problemMessage(problem: ImportProblem, url: string): HTMLElement {
 export function readImports(root: Element): ImportNode[] {
   const top: ImportNode[] = []
   const nodes = new Map<Element, ImportNode>()
-  for (const element of root.querySelectorAll<HTMLElement>('[data-include]')) {
+  for (const element of root.querySelectorAll<HTMLElement>('[data-include]:not(.chapter-notes *)')) {
     const { label = '', include = '', from } = element.dataset
     const content = element.querySelector<HTMLElement>(':scope > .chapter-body') ?? element
     const problem = content.querySelector<HTMLElement>(':scope > [data-problem]')?.dataset.problem

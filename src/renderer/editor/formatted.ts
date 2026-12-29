@@ -59,6 +59,7 @@ import { ghosts } from './ghosts'
 import { ImageView, imageWithSizeSchema, setImage } from './images'
 import { ChapterView, LiveViews, TocView } from './node-views'
 import { omissionsRemark, omittableHeadingSchema } from './omissions'
+import { CHAPTER_NOTES, noteNumbers, showNotes } from './notes'
 import { getPosition, restorePosition } from './places'
 import { fittableTableSchema, tablesRemark } from './tables'
 import { toggleUnderline, underlineInputRule, underlineRemark, underlineSchema } from './underline'
@@ -100,7 +101,11 @@ export class FormattedEditor implements DocumentEditor {
       host,
       () => readSettings(header.text),
       (numbers) => view && showNumbers(view, numbers),
-      () => justifier?.update(),
+      () => {
+        // Numbers of another width change the lines they are in.
+        if (view && showNotes(view)) justifier?.reset()
+        justifier?.update()
+      },
     )
     const notify = () => {
       if (!view) return
@@ -144,6 +149,7 @@ export class FormattedEditor implements DocumentEditor {
       .use(behaviour(host, notify))
       .use(ghosts)
       .use(headingNumbers)
+      .use(noteNumbers)
       .use(justifyBreaks)
       .use(history)
       .use(clipboard)
@@ -202,6 +208,9 @@ export class FormattedEditor implements DocumentEditor {
     if (!this.view.dom.contains(target)) return []
     const chapter = target.closest<HTMLElement>('.chapter')
     if (chapter) return this.chapterMenu(target, chapter)
+    if (target.closest(CHAPTER_NOTES)) {
+      return [{ label: t('editChapter'), run: () => openChapterAt(target) }]
+    }
     const note = target.closest<HTMLElement>('[data-type^="footnote"]')?.dataset.label
     if (note !== undefined) return this.noteMenu(note)
     const items = this.elementMenu(target)

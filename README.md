@@ -64,7 +64,9 @@ momark:
 ```
 
 Underline is `<ins>`, as Markdown has none (`<u>` is read too). Notes are added from
-the right-click menu or with Ctrl+Alt+F, and number themselves.
+the right-click menu or with Ctrl+Alt+F, and number themselves. Those of imported
+chapters are numbered and listed with the others, on the page (`editor/notes.ts`) and
+in the export; the files keep their own numbers.
 
 Justified text does not use the browser's line breaks, which leave wide gaps:
 `core/justify.ts` chooses them for the whole paragraph, as TeX does (Knuth–Plass),

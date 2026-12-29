@@ -6,6 +6,7 @@ import type { DocumentSettings } from '../../core/settings'
 import { numberItems, selectEntries, type TocEntry, type TocItem } from '../../core/toc'
 import { t } from '../i18n'
 import { message, openChapterAt, readImports, renderChapter, type Sources } from './chapters'
+import { CHAPTER_NOTES } from './notes'
 import type { EditorHost, OutlineEntry } from './types'
 
 type Target = TocItem & { element: HTMLElement }
@@ -64,7 +65,9 @@ export class LiveViews {
       this.scheduled = 0
       const root = this.getRoot()
       if (!root) return
-      const targets = [...root.querySelectorAll<HTMLElement>(OUTLINE)].map(readTarget)
+      const targets = [...root.querySelectorAll<HTMLElement>(OUTLINE)]
+        .filter((element) => !element.closest(CHAPTER_NOTES))
+        .map(readTarget)
       const settings = this.getSettings()
       numberItems(targets, settings.numbering)
       this.showNumbers(targets)
