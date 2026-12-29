@@ -1,6 +1,7 @@
 import { headingSchema } from '@milkdown/kit/preset/commonmark'
 import { $remark } from '@milkdown/kit/utils'
 import { remarkOmissions } from '../../core/omissions'
+import { t } from '../i18n'
 
 export const omissionsRemark = $remark('momarkOmissions', () => remarkOmissions)
 
@@ -19,7 +20,8 @@ export const omittableHeadingSchema = headingSchema.extendSchema((previous) => (
     })),
     toDOM: (node) => {
       const [tag, attrs, content] = base.toDOM!(node) as unknown as [string, Record<string, unknown>, 0]
-      return [tag, { ...attrs, 'data-omitted': node.attrs.omitted ? '' : null }, content]
+      const mark = node.attrs.omitted ? { 'data-omitted': '', title: t('tocExcluded') } : {}
+      return [tag, { ...attrs, ...mark }, content]
     },
     parseMarkdown: {
       ...base.parseMarkdown,

@@ -17,6 +17,19 @@ The document view shows the chapters' content in place, read-only; the file keep
 only the reference. Chapters can include other files. **File → Export as single
 file** writes one standard Markdown file with everything filled in.
 
+The panel beside the document lists the same headings as `[toc]`, in both views
+(Ctrl+Shift+L shows or hides it). Its options — deepest level, the contents
+itself, image labels — apply to the panel, to `[toc]` and to the export. They are
+preferences of the program, not stored in the document.
+
+Right-click a heading to leave it out. This writes a comment above it, which other
+tools such as Markdown All in One also understand:
+
+```markdown
+<!-- omit from toc -->
+## Private notes
+```
+
 ## Development
 
 Needs Node 26+ and pnpm.
