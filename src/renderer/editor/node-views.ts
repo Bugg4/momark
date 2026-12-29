@@ -1,11 +1,10 @@
 import type { Ctx } from '@milkdown/kit/ctx'
-import { imageSchema } from '@milkdown/kit/preset/commonmark'
 import type { Node } from '@milkdown/kit/prose/model'
 import type { NodeView } from '@milkdown/kit/prose/view'
 import { resolveFrom } from '../../core/paths'
 import { selectEntries, type TocEntry, type TocItem } from '../../core/toc'
 import { t } from '../i18n'
-import { imageAddress, message, renderChapter, type Sources } from './chapters'
+import { message, renderChapter, type Sources } from './chapters'
 import type { EditorHost, OutlineEntry } from './types'
 
 type Target = TocItem & { element: HTMLElement }
@@ -191,54 +190,3 @@ export class TocView implements NodeView {
     this.live.tocs.delete(this)
   }
 }
-
-export class ImageView implements NodeView {
-  readonly dom = document.createElement('img')
-
-  constructor(
-    private node: Node,
-    getPath: () => string | null,
-  ) {
-    const { src, alt, title } = node.attrs
-    const address = imageAddress(src, getPath())
-    if (address) this.dom.src = address
-    this.dom.alt = alt || src
-    if (title) this.dom.title = title
-    if (alt || title) this.dom.dataset.label = alt || title
-  }
-
-  update(node: Node) {
-    return node.sameMarkup(this.node)
-  }
-}
-
-/**
- * Never put the raw address in `src`: the browser would fetch it before we can
- * check it, relative to the program's own folder.
- */
-export const safeImageSchema = imageSchema.extendSchema((previous) => (ctx) => {
-  const base = previous(ctx)
-  return {
-    ...base,
-    parseDOM: [
-      {
-        tag: 'img[data-src]',
-        getAttrs: (dom) => ({
-          src: dom.dataset.src ?? '',
-          alt: dom.getAttribute('alt') ?? '',
-          title: dom.getAttribute('title') ?? '',
-        }),
-      },
-      ...(base.parseDOM ?? []),
-    ],
-    toDOM: ({ attrs }) => [
-      'img',
-      {
-        'data-src': attrs.src,
-        'data-label': attrs.alt || attrs.title || null,
-        alt: attrs.alt,
-        title: attrs.title || null,
-      },
-    ],
-  }
-})

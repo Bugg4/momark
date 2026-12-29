@@ -72,9 +72,12 @@ Con il cursore nella tabella compaiono gli strumenti per righe e colonne.
 
 ## Immagini
 
+Trascina l'angolo in basso a destra per ridimensionare; un doppio clic riporta alla dimensione originale.
 L'etichetta si cambia con il clic destro. Con l'opzione “Includi le etichette delle immagini” compare nell'indice.
 
 ![Un paesaggio verde](immagini/paesaggio.png)
+
+<img src="immagini/paesaggio.png" alt="Lo stesso, più piccolo" width="240">
 
 ## Collegamenti e note
 

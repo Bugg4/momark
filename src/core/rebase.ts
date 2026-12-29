@@ -4,6 +4,7 @@ import remarkParse from 'remark-parse'
 import { unified } from 'unified'
 import { visit } from 'unist-util-visit'
 import { splitFrontMatter } from './frontmatter'
+import { encodeAttribute, readImageTag } from './images'
 import { encodeUrl, isAbsolute, isExternal, relativeFrom, resolveFrom } from './paths'
 
 const parser = unified().use(remarkParse).use(remarkGfm)
@@ -16,6 +17,18 @@ export function rebaseMarkdown(markdown: string, fromPath: string, toPath: strin
   const { frontMatter, body } = splitFrontMatter(markdown)
   const edits: { at: number; length: number; url: string }[] = []
   visit(parser.parse(body) as Root, (node: Nodes) => {
+    if (node.type === 'html') {
+      const tag = readImageTag(node.value)
+      const from = node.position?.start.offset
+      if (!tag || from === undefined || isExternal(tag.url) || isAbsolute(tag.url)) return
+      const file = resolveFrom(fromPath, tag.url)
+      const at = from + tag.source.at
+      const { length } = tag.source.raw
+      // Differs if the tag is spread over the lines of a quote.
+      if (!file || body.slice(at, at + length) !== tag.source.raw) return
+      edits.push({ at, length, url: encodeAttribute(encodeUrl(relativeFrom(toPath, file))) })
+      return
+    }
     if (node.type !== 'link' && node.type !== 'image' && node.type !== 'definition') return
     if (isExternal(node.url) || isAbsolute(node.url)) return
     const file = resolveFrom(fromPath, node.url)

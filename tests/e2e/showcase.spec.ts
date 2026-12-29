@@ -16,10 +16,10 @@ test('the showcase document shows every feature and survives an edit', async ({ 
   await expect(doc.locator('.toc-panel')).not.toContainText('escluso')
   await expect(doc.locator('.document [data-omitted]')).toHaveCount(1)
   await expect
-    .poll(() => doc.locator('.document img[data-label]').evaluate((img: HTMLImageElement) => img.naturalWidth))
+    .poll(() => doc.locator('.document .image img').first().evaluate((img: HTMLImageElement) => img.naturalWidth))
     .toBe(640)
 
-  await doc.locator('.document h1').click()
+  await doc.locator('.document').focus()
   await doc.keyboard.press('Control+Home')
   await doc.keyboard.type('!')
   await momark.command('save', doc)

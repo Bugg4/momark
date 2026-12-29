@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import { unified } from 'unified'
 import { remarkDirectives } from './directives'
+import { remarkImages } from './images'
 import { remarkOmissions } from './omissions'
 
 const parser = unified().use(remarkParse).use(remarkGfm)
@@ -13,6 +14,7 @@ export function parseMarkdown(body: string): Root {
   const tree = parser.parse(body)
   remarkDirectives()(tree)
   remarkOmissions()(tree)
+  remarkImages()(tree)
   return tree
 }
 

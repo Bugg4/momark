@@ -1,6 +1,10 @@
-import { defaultHandlers } from 'mdast-util-to-markdown'
+import type { Image, Parents } from 'mdast'
+import { defaultHandlers, type Info, type State } from 'mdast-util-to-markdown'
 import type { Options } from 'remark-stringify'
+import { writeImageTag } from './images'
 import { OMIT_COMMENT } from './omissions'
+
+const isResized = (node: Image) => Boolean(node.data?.width)
 
 /** How MoMark writes Markdown, shared by the editor and the exporter. */
 export const STRINGIFY_OPTIONS: Options = {
@@ -16,5 +20,11 @@ export const STRINGIFY_OPTIONS: Options = {
     heading: (node, parent, state, info) =>
       (node.data?.omitFromToc ? `${OMIT_COMMENT}\n` : '') +
       defaultHandlers.heading(node, parent, state, info),
+    image: Object.assign(
+      (node: Image, parent: Parents | undefined, state: State, info: Info) =>
+        isResized(node) ? writeImageTag(node, parent) : defaultHandlers.image(node, parent, state, info),
+      // First character, which the text before may need to know.
+      { peek: (node: Image) => (isResized(node) ? '<' : '!') },
+    ),
   },
 }

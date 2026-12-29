@@ -116,7 +116,7 @@ test.describe('new document', () => {
     await page.keyboard.type('Fine ')
     await momark.onOpenDialog('foto (1).png')
     await page.getByRole('button', { name: 'Image' }).click()
-    await expect(page.locator('.document img[draggable]')).toHaveCount(1)
+    await expect(page.locator('.document .image img')).toHaveCount(1)
     await momark.command('save')
     await expect
       .poll(() => momark.read('libro.md'))
@@ -158,7 +158,7 @@ test.describe('new document', () => {
       .poll(() => momark.read('libro.md').catch(() => ''))
       .toContain('![libro-1](images/libro-1.png)')
     await expect
-      .poll(() => page.locator('.document img[draggable]').evaluate((img: HTMLImageElement) => img.naturalWidth))
+      .poll(() => page.locator('.document .image img').evaluate((img: HTMLImageElement) => img.naturalWidth))
       .toBe(1)
   })
 })

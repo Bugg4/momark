@@ -36,6 +36,9 @@ muted while the cursor is there, without moving the text (`editor/ghosts.ts`).
 
 `examples/prova.md` shows every feature.
 
+Drag a picture's corner to resize it. Markdown has no sizes, so it is then written
+as `<img src="…" alt="…" width="300">`, which GitHub and others show correctly.
+
 ## Development
 
 Needs Node 26+ and pnpm.

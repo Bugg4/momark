@@ -50,9 +50,10 @@ import { STRINGIFY_OPTIONS } from '../../core/style'
 import type { PickedFile } from '../../shared/api'
 import { t } from '../i18n'
 import { behaviour } from './behaviour'
-import { directivesRemark, includeSchema, tocInputRule, tocSchema } from './directives'
+import { directivesRemark, imagesRemark, includeSchema, tocInputRule, tocSchema } from './directives'
 import { ghosts } from './ghosts'
-import { ChapterView, ImageView, LiveViews, safeImageSchema, TocView } from './node-views'
+import { ImageView, imageWithSizeSchema, setImage } from './images'
+import { ChapterView, LiveViews, TocView } from './node-views'
 import { omissionsRemark, omittableHeadingSchema } from './omissions'
 import type { DocumentEditor, EditorHost, FormatAction, FormatState, MenuItem } from './types'
 
@@ -98,15 +99,16 @@ export class FormattedEditor implements DocumentEditor {
       })
       .use(directivesRemark)
       .use(omissionsRemark)
+      .use(imagesRemark)
       // Without this plugin, empty lines are not written as <br /> tags.
       .use(commonmark.filter((plugin) => !remarkPreserveEmptyLinePlugin.includes(plugin as never)))
       .use(gfm)
-      .use(safeImageSchema)
+      .use(imageWithSizeSchema)
       .use(omittableHeadingSchema)
       .use([includeSchema, tocSchema, tocInputRule].flat())
       .use($view(includeSchema.node, (ctx) => (node) => new ChapterView(ctx, node, live)))
       .use($view(tocSchema.node, () => () => new TocView(live)))
-      .use($view(imageSchema.node, () => (node) => new ImageView(node, host.getPath)))
+      .use($view(imageSchema.node, () => (node, view, getPos) => new ImageView(node, view, getPos, host.getPath)))
       .use(behaviour(host, notify))
       .use(ghosts)
       .use(history)
@@ -167,15 +169,22 @@ export class FormattedEditor implements DocumentEditor {
   }
 
   private imageMenu(element: HTMLElement): MenuItem[] {
-    const apply = (alt: string) => {
-      if (!element.isConnected) return
-      const at = this.view.posAtDOM(element, 0)
-      const node = this.view.state.doc.nodeAt(at)
-      if (node?.type.name !== 'image') return
-      this.view.dispatch(this.view.state.tr.setNodeMarkup(at, undefined, { ...node.attrs, alt }))
+    const image = () => {
+      const at = element.isConnected ? this.view.posAtDOM(element, 0) : -1
+      const node = at < 0 ? null : this.view.state.doc.nodeAt(at)
+      return node?.type.name === 'image' ? { at, node } : null
     }
-    const run = () => this.host.onEditImageLabel(element.dataset.label ?? '', apply)
-    return [{ label: t('imageLabelEdit'), run }]
+    const change = (attrs: { alt: string } | { width: null }) => {
+      const found = image()
+      if (found) setImage(this.view, found.at, attrs)
+    }
+    const editLabel = () =>
+      this.host.onEditImageLabel(element.dataset.label ?? '', (alt) => change({ alt }))
+    const items = [{ label: t('imageLabelEdit'), run: editLabel }]
+    if (image()?.node.attrs.width) {
+      items.push({ label: t('imageOriginalSize'), run: () => change({ width: null }) })
+    }
+    return items
   }
 
   destroy() {
