@@ -27,6 +27,7 @@ const api: MomarkApi = {
   openDocument: () => ipcRenderer.send('document:open'),
   recentDocuments: () => ipcRenderer.invoke('recent:get'),
   openRecent: (path) => ipcRenderer.send('recent:open', path),
+  openTerminal: (tab) => ipcRenderer.send('terminal:open', tab),
   keepDraft: (tab, text) => ipcRenderer.send('document:draft', tab, text),
   setPosition: (tab, position) => ipcRenderer.send('document:position', tab, position),
   save: (tab, text, mode) => ipcRenderer.invoke('document:save', tab, text, mode),

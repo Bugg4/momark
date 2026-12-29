@@ -13,6 +13,7 @@ import { savedLocale, t } from './locale'
 import { MARKDOWN_EXTENSIONS, openWithDialog, saveLanguage } from './menu'
 import { showContextMenu } from './context-menu'
 import { addRecent, recentPaths } from './session'
+import { openTerminal } from './terminal'
 import {
   allDocuments,
   allWindows,
@@ -79,6 +80,12 @@ export function registerIpc() {
   ipcMain.handle('image:pick', inTab(pickImage))
   ipcMain.handle('image:paste', inTab(savePastedImage))
   ipcMain.handle('image:add', inTab(addImage))
+  ipcMain.on(
+    'terminal:open',
+    inTab(async (doc) => {
+      if (doc.path && !(await openTerminal(dirname(doc.path)))) dialog.showErrorBox(t('terminalFailed'), '')
+    }),
+  )
   ipcMain.on('document:dirty', inTab(setDirty))
   ipcMain.on(
     'document:draft',

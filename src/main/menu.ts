@@ -47,7 +47,7 @@ export function installMenu() {
   const command = (
     label: string,
     name: AppCommand,
-    accelerator: string,
+    accelerator?: string,
     extra: MenuItemConstructorOptions = {},
   ): MenuItemConstructorOptions => ({
     label,
@@ -107,6 +107,8 @@ export function installMenu() {
           command(t('save'), 'save', 'CmdOrCtrl+S'),
           command(t('saveAs'), 'saveAs', 'CmdOrCtrl+Shift+S'),
           command(t('export'), 'export', 'CmdOrCtrl+Shift+E'),
+          // Not a key that menus know. The page handles it.
+          command(`${t('terminal')} (${t('terminalKey')})`, 'terminal'),
           { type: 'separator' },
           tab(t('closeTab'), 'close', 'CmdOrCtrl+W'),
           tab(t('closeWindow'), 'closeWindow', 'CmdOrCtrl+Shift+W'),

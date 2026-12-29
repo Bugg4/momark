@@ -282,6 +282,13 @@ export function DocumentView({ id, active, blank, unsaved }: Props) {
         return changeSettings({ importsOpen: !importsOpen })
       case 'note':
         return editor.current instanceof FormattedEditor ? editor.current.addNote() : undefined
+      case 'terminal':
+        return void exclusive(async () => {
+          if (!(await ensureSaved())) return
+          // So that the programs used there find the latest text.
+          if (getSettings().autosave && dirty.current) await save('autosave')
+          momark.openTerminal(id)
+        })
       case 'find':
         return find()
       case 'settings':
@@ -328,12 +335,14 @@ export function DocumentView({ id, active, blank, unsaved }: Props) {
       if (!isActive.current || event.defaultPrevented) return
       if (!event.ctrlKey || event.shiftKey || event.altKey) return
       const key = event.key.toLowerCase()
-      if (key !== 'k' && key !== 'f') return
+      // Where VS Code has it: the same key is "ò" in Italy and "`" elsewhere.
+      const isTerminal = key === 'ò' || key === '`'
+      if (key !== 'k' && key !== 'f' && !isTerminal) return
       event.preventDefault()
       // Behind an open dialog there is nothing to do.
       if (document.querySelector('dialog[open]')) return
       if (key === 'k') commands.current.editLink()
-      else commands.current.run('find')
+      else commands.current.run(isTerminal ? 'terminal' : 'find')
     }
     const offCommand = momark.onCommand((tab, command) => tab === id && commands.current.run(command))
     const offSaved = momark.onFileSaved(() => void editor.current?.refreshChapters())

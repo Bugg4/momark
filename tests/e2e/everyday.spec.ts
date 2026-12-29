@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { readdir, rm } from 'node:fs/promises'
+import { chmod, readdir, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { activeTab, current, expect, openSettings, tabs, test } from './helpers'
@@ -262,5 +262,36 @@ test.describe('files dropped from outside', () => {
     const line = (await page.locator('.cm-line').first().boundingBox())!
     await drop(page, line.x + line.width - 5, line.y + 5, [join(dir, 'Desktop/My photo.png')])
     await expect(page.locator('.cm-line').first()).toHaveText('First.![My photo](images/My%20photo.png)')
+  })
+})
+
+test.describe('the terminal', () => {
+  test.use({ files: { 'my $docs; & more/a.md': 'Text.\n' }, open: 'my $docs; & more/a.md' })
+
+  test('opens in the folder of the document, with the latest text', async ({ momark }) => {
+    const { app, page, dir } = momark
+    await momark.write('terminal', '#!/bin/sh\npwd >> "$(dirname "$0")/opened"\ncat a.md >> "$(dirname "$0")/opened"\n')
+    await chmod(join(dir, 'terminal'), 0o755)
+    await app.evaluate((_electron, path) => void (process.env.TERMINAL = path), join(dir, 'terminal'))
+    const folder = join(dir, 'my $docs; & more')
+    const opened = () => momark.read('opened').catch(() => '')
+
+    await page.locator('.document').focus()
+    await page.keyboard.press('Control+Home')
+    await page.keyboard.type('New ')
+    // Playwright has no Italian keyboard.
+    await page.evaluate(() =>
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'ò', code: 'Semicolon', ctrlKey: true, bubbles: true, cancelable: true }),
+      ),
+    )
+    await expect.poll(opened).toBe(`${folder}\nNew Text.\n`)
+    await page.keyboard.press('Control+`')
+    await expect.poll(opened).toBe(`${folder}\nNew Text.\n`.repeat(2))
+
+    // What is done there shows up on coming back.
+    await momark.write('my $docs; & more/a.md', 'By an agent.\n')
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect(page.locator('.document')).toHaveText('By an agent.')
   })
 })

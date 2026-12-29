@@ -37,7 +37,7 @@ export interface PickedFile {
 export type SaveMode = 'save' | 'saveAs' | 'saveFirst' | 'autosave'
 
 /** Things the native menu (or the main process) asks the page to do. */
-export type AppCommand = 'save' | 'saveAs' | 'export' | 'undo' | 'redo' | 'toggleSource' | 'togglePanel' | 'toggleImports' | 'settings' | 'find' | 'note' | 'saveBeforeClosing'
+export type AppCommand = 'save' | 'saveAs' | 'export' | 'undo' | 'redo' | 'toggleSource' | 'togglePanel' | 'toggleImports' | 'settings' | 'find' | 'terminal' | 'note' | 'saveBeforeClosing'
 
 export interface TabInfo {
   id: number
@@ -88,6 +88,8 @@ export interface MomarkApi {
   /** Documents opened lately that are not open now. */
   recentDocuments(): Promise<RecentDocument[]>
   openRecent(path: string): void
+  /** The terminal of the system, in the folder of the document. */
+  openTerminal(tab: number): void
   /** Remember the text of a document that has no file yet. */
   keepDraft(tab: number, text: string): void
   /** Remember where the user is, for the next start. */
