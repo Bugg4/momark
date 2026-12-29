@@ -1,8 +1,9 @@
 import { Image, PanelLeftClose, PanelLeftOpen, Settings2 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { isPattern, PATTERNS, suggestStart } from '../../core/numbering'
 import type { DocumentSettings } from '../../core/settings'
 import type { Outline } from '../editor/types'
+import { fontStack, systemFonts } from '../fonts'
 import { t } from '../i18n'
 
 interface Props {
@@ -16,8 +17,12 @@ interface Props {
 /** The table of contents beside the document. */
 export function TocPanel({ open, outline, onToggle, onSettings, onSelect }: Props) {
   const { entries, settings, levels } = outline
-  const { toc, numbering } = settings
+  const { font, toc, numbering } = settings
   const [showOptions, setShowOptions] = useState(false)
+  const [fonts, setFonts] = useState<string[]>([])
+  useEffect(() => {
+    if (showOptions) void systemFonts().then(setFonts)
+  }, [showOptions])
   const Toggle = open ? PanelLeftClose : PanelLeftOpen
   const label = t(open ? 'tocHide' : 'tocShow')
   const toggle = (
@@ -46,6 +51,27 @@ export function TocPanel({ open, outline, onToggle, onSettings, onSelect }: Prop
       </header>
       {showOptions && (
         <div className="toc-options">
+          <label>
+            {t('font')}
+            <select
+              value={font ?? ''}
+              style={{ fontFamily: fontStack(font) }}
+              onChange={(event) => onSettings({ ...settings, font: event.target.value || null })}
+            >
+              <option value="" style={{ fontFamily: 'var(--ui)' }}>
+                {t('fontDefault')}
+              </option>
+              {font && fonts.length > 0 && !fonts.includes(font) && (
+                <option value={font}>{t('fontMissing', { font })}</option>
+              )}
+              {font && !fonts.length && <option value={font}>{font}</option>}
+              {fonts.map((name) => (
+                <option key={name} value={name} style={{ fontFamily: fontStack(name) }}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
           <label>
             {t('tocDepth')}
             <select

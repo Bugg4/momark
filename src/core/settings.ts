@@ -7,6 +7,7 @@ import { DEFAULT_TOC_OPTIONS, type TocOptions } from './toc'
  * differs from the defaults is written:
  *
  *   momark:
+ *     font: Georgia
  *     toc-depth: 3
  *     toc-self: true
  *     toc-images: true
@@ -14,14 +15,31 @@ import { DEFAULT_TOC_OPTIONS, type TocOptions } from './toc'
  *     heading-numbering-from: 2
  */
 export interface DocumentSettings {
+  /** A font of the system, or null for the usual one. */
+  font: string | null
   toc: TocOptions
   numbering: Numbering | null
 }
 
-export const DEFAULT_SETTINGS: DocumentSettings = { toc: DEFAULT_TOC_OPTIONS, numbering: null }
+export const DEFAULT_SETTINGS: DocumentSettings = { font: null, toc: DEFAULT_TOC_OPTIONS, numbering: null }
 
-const KEYS = ['toc-depth', 'toc-self', 'toc-images', 'heading-numbering', 'heading-numbering-from']
+const KEYS = [
+  'font',
+  'toc-depth',
+  'toc-self',
+  'toc-images',
+  'heading-numbering',
+  'heading-numbering-from',
+]
 const ENTRY = /^[ \t]+([\w-]+)[ \t]*:[ \t]*(.*?)[ \t]*$/
+
+/** Without quotes and comments. */
+function readValue(text: string): string {
+  const quoted = /^(["'])(.*?)\1(?:[ \t]+#.*)?$/.exec(text)
+  return quoted ? quoted[2]! : text.replace(/(^|[ \t]+)#.*$/, '')
+}
+
+const writeValue = (text: string) => (/^[a-z][\w .+-]*$/i.test(text) ? text : `"${text}"`)
 
 interface Parts {
   /** The first line, and the last with what follows it. */
@@ -49,7 +67,7 @@ export function readSettings(frontMatter: string): DocumentSettings {
   const values = new Map<string, string>()
   for (const line of split(frontMatter).own) {
     const [, key, value] = ENTRY.exec(line) ?? []
-    if (key) values.set(key, value!.replace(/[ \t]+#.*$/, '').replace(/^(["'])(.*)\1$/, '$2'))
+    if (key) values.set(key, readValue(value!))
   }
   const level = (key: string, otherwise: number) => {
     const value = values.get(key) ?? ''
@@ -57,6 +75,7 @@ export function readSettings(frontMatter: string): DocumentSettings {
   }
   const pattern = values.get('heading-numbering') ?? ''
   return {
+    font: values.get('font') || null,
     toc: {
       maxDepth: level('toc-depth', DEFAULT_TOC_OPTIONS.maxDepth),
       includeSelf: values.get('toc-self') === 'true',
@@ -67,9 +86,10 @@ export function readSettings(frontMatter: string): DocumentSettings {
 }
 
 /** Change only MoMark's settings, leaving the rest of the front matter as it is. */
-export function writeSettings(frontMatter: string, { toc, numbering }: DocumentSettings): string {
+export function writeSettings(frontMatter: string, { font, toc, numbering }: DocumentSettings): string {
   const { open, close, before, own, after } = split(frontMatter)
   const values: string[] = []
+  if (font) values.push(`font: ${writeValue(font.replace(/["\\\p{Cc}]/gu, ''))}`)
   if (toc.maxDepth !== DEFAULT_TOC_OPTIONS.maxDepth) values.push(`toc-depth: ${toc.maxDepth}`)
   if (toc.includeSelf) values.push('toc-self: true')
   if (toc.includeFigures) values.push('toc-images: true')

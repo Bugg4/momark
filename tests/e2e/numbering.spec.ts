@@ -17,7 +17,7 @@ const HEADER = '---\nmomark:\n  heading-numbering: 1.2.3\n  heading-numbering-fr
 
 test('numbers follow the document, its chapters and its contents', async ({ momark }) => {
   const { page } = momark
-  await page.getByRole('button', { name: 'Contents options' }).click()
+  await page.getByRole('button', { name: 'Document options' }).click()
   await page.getByLabel('Number headings').selectOption('1.2.3')
   // The only heading 1 is taken as the title.
   await expect(page.getByLabel('Starting from')).toHaveValue('2')
@@ -50,7 +50,7 @@ test('numbers follow the document, its chapters and its contents', async ({ moma
 test('it belongs to the document, and works in the source', async ({ momark }) => {
   const { page } = momark
   await page.getByRole('button', { name: 'Source' }).click()
-  await page.getByRole('button', { name: 'Contents options' }).click()
+  await page.getByRole('button', { name: 'Document options' }).click()
   await page.getByLabel('Number headings').selectOption('1.2.3')
   await expect(page.locator('.cm-content')).toContainText('heading-numbering: 1.2.3')
   await expect(panel(page)).toHaveText(['Book', '1. One', '2. Two', '2.1 Deep', '3. Three'])

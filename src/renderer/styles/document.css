@@ -9,6 +9,7 @@
   /* The sides have room for the ghosts of headings. */
   padding: 40px clamp(48px, 7vw, 72px) 35vh;
   outline: none;
+  font-family: var(--document-font, var(--ui));
   font-size: 17px;
   /* Enough room between the lines for the ghosts of inline formatting. */
   line-height: 1.8;

@@ -62,7 +62,7 @@ test('the panel can be hidden, and stays so', async ({ momark }) => {
 test('options change the panel, the contents and the export, and stay in the document', async ({ momark }) => {
   const { page } = momark
   await expect(panel(page)).toHaveCount(4)
-  await page.getByRole('button', { name: 'Contents options' }).click()
+  await page.getByRole('button', { name: 'Document options' }).click()
   await page.getByLabel('Show down to').selectOption('2')
   await expect(panel(page)).toHaveText(['Book', 'One', 'Two'])
   await page.getByLabel('Include image labels').check()
@@ -87,7 +87,7 @@ test('options change the panel, the contents and the export, and stay in the doc
   // Other documents have their own.
   await page.locator('.chapter').click()
   await expect(page.locator('.tab')).toHaveCount(2)
-  await current(page).getByRole('button', { name: 'Contents options' }).click()
+  await current(page).getByRole('button', { name: 'Document options' }).click()
   await expect(current(page).getByLabel('Show down to')).toHaveValue('6')
 })
 

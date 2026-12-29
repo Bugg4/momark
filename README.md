@@ -49,6 +49,7 @@ key and only if they differ from the defaults (`core/settings.ts`):
 
 ```yaml
 momark:
+  font: Georgia
   toc-depth: 3
   toc-self: true
   toc-images: true

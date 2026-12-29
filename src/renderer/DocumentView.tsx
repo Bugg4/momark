@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { pathKey, resolveFrom } from '../core/paths'
 import { DEFAULT_SETTINGS } from '../core/settings'
 import type { AppCommand, OpenedDocument, SaveMode } from '../shared/api'
@@ -9,6 +9,7 @@ import { Toolbar } from './components/Toolbar'
 import { FormattedEditor } from './editor/formatted'
 import { SourceEditor } from './editor/source'
 import type { DocumentEditor, EditorHost, FormatState, MenuItem, Outline } from './editor/types'
+import { fontStack } from './fonts'
 import { t } from './i18n'
 import { changeSettings, getSettings, useSettings } from './settings'
 
@@ -320,7 +321,11 @@ export function DocumentView({ id, active }: Props) {
           }}
           onSelect={(index) => editor.current?.reveal(index)}
         />
-        <main ref={container} className={sourceMode ? 'page source' : 'page'} />
+        <main
+          ref={container}
+          className={sourceMode ? 'page source' : 'page'}
+          style={{ '--document-font': fontStack(outline.settings.font) } as CSSProperties}
+        />
       </div>
       {notice && (
         <div className="notice" role="status">

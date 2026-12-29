@@ -3,11 +3,12 @@ import { splitFrontMatter } from '../../src/core/frontmatter'
 import { DEFAULT_SETTINGS, type DocumentSettings, readSettings, writeSettings } from '../../src/core/settings'
 
 const some: DocumentSettings = {
+  font: 'Times New Roman',
   toc: { maxDepth: 3, includeSelf: false, includeFigures: true },
   numbering: { pattern: 'A.b.c', from: 2 },
 }
 const block =
-  'momark:\n  toc-depth: 3\n  toc-images: true\n  heading-numbering: A.b.c\n  heading-numbering-from: 2\n'
+  'momark:\n  font: Times New Roman\n  toc-depth: 3\n  toc-images: true\n  heading-numbering: A.b.c\n  heading-numbering-from: 2\n'
 
 test('only what differs from the defaults is written', () => {
   expect(writeSettings('', DEFAULT_SETTINGS)).toBe('')
@@ -31,6 +32,13 @@ test('written by hand: order, comments, quotes and unknown settings', () => {
   expect(writeSettings(text, { ...DEFAULT_SETTINGS, toc: { ...DEFAULT_SETTINGS.toc, includeSelf: true } })).toBe(
     '---\nmomark:\n    toc-self: true\n    # a note\n    future: 1\ntitle: x\n---\n',
   )
+})
+
+test('any font name survives', () => {
+  for (const font of ['A: b', '# x', 'x # y', '8514oem', "L'Été", 'M+ 1p', '游明朝', '- a']) {
+    const text = writeSettings('', { ...DEFAULT_SETTINGS, font })
+    expect(readSettings(text).font, text).toBe(font)
+  }
 })
 
 test('nonsense is ignored', () => {

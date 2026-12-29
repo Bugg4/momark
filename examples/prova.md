@@ -31,7 +31,9 @@ Prova anche a scrivere: `## ` all'inizio di una riga vuota, oppure `**parola**`.
 
 Il pannello a sinistra segue i titoli mentre scrivi. Le opzioni sono nel pulsante accanto a “Indice”.
 
-I numeri dei titoli sono automatici: non fanno parte del testo. Si scelgono, o si tolgono, nelle stesse opzioni, che restano salvate in cima al file.
+I numeri dei titoli sono automatici: non fanno parte del testo. Si scelgono, o si tolgono, nelle stesse opzioni.
+
+Lì si sceglie anche il carattere del documento, fra quelli del computer. Tutte queste scelte restano salvate in cima al file.
 
 <!-- omit from toc -->
 ### Questo titolo è escluso
