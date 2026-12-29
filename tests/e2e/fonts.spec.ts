@@ -14,6 +14,12 @@ test('the font is one of the system, and is kept in the document', async ({ moma
   await page.getByRole('button', { name: 'Document options' }).click()
   await expect.poll(() => select(page).locator('option').count()).toBeGreaterThan(1)
   const font = (await select(page).locator('option').nth(1).textContent())!
+  // However long their names are, the menus stay inside the panel.
+  const overflow = await page.locator('.toc-options select').evaluateAll((menus) => {
+    const { right } = document.querySelector('.toc-panel')!.getBoundingClientRect()
+    return menus.filter((menu) => menu.getBoundingClientRect().right > right - 10).length
+  })
+  expect(overflow).toBe(0)
   await select(page).selectOption(font)
   for (const selector of ['.document h1', '.document p', '.chapter-body p']) {
     await expect.poll(() => fontOf(page, selector), selector).toMatch(new RegExp(`^"?${font}"?,`))

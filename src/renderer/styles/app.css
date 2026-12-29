@@ -252,6 +252,8 @@ input {
 }
 .toc-options {
   display: grid;
+  /* Not wider than the panel, however long the names of the fonts are. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 9px;
   padding: 8px 16px 14px;
   border-bottom: 1px solid var(--line);
@@ -274,7 +276,8 @@ input {
   color: var(--muted);
 }
 .toc-options select {
-  flex: 1 0 auto;
+  flex: 1 1 110px;
+  min-width: 0;
   height: 28px;
   border: 1px solid var(--line);
   border-radius: 5px;

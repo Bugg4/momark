@@ -22,6 +22,9 @@ export const headingNumbers = $prose(
 
 /** Set the number of each heading of the document, in order. */
 export function showNumbers(view: EditorView, numbers: string[]) {
+  // Redrawing puts the cursor where the editor last knew it was. An arrow key may
+  // have just moved it, so let the editor notice first.
+  ;(view as unknown as { domObserver: { flush(): void } }).domObserver.flush()
   const { state } = view
   const current = key.getState(state)
   if (!current) return
