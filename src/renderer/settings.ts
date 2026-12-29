@@ -11,9 +11,12 @@ export interface Settings {
   importsOpen: boolean
   /** Minutes between a change and when it is saved by itself; 0 for never. */
   autosave: number
+  /** In pixels. */
+  terminalHeight: number
 }
 
 const DEFAULT_AUTOSAVE = 1
+const DEFAULT_TERMINAL_HEIGHT = 280
 
 const KEY = 'settings'
 let current = read()
@@ -22,14 +25,21 @@ const listeners = new Set<() => void>()
 function read(): Settings {
   try {
     const stored = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown> | null
-    const autosave = stored?.autosave
+    const { autosave, terminalHeight } = stored ?? {}
     return {
       panelOpen: stored?.panelOpen !== false,
       importsOpen: stored?.importsOpen !== false,
       autosave: typeof autosave === 'number' && autosave >= 0 ? autosave : DEFAULT_AUTOSAVE,
+      terminalHeight: typeof terminalHeight === 'number' ? terminalHeight : DEFAULT_TERMINAL_HEIGHT,
     }
   } catch {
-    return { panelOpen: true, importsOpen: true, autosave: DEFAULT_AUTOSAVE } // Damaged settings are not worth an error message.
+    // Damaged settings are not worth an error message.
+    return {
+      panelOpen: true,
+      importsOpen: true,
+      autosave: DEFAULT_AUTOSAVE,
+      terminalHeight: DEFAULT_TERMINAL_HEIGHT,
+    }
   }
 }
 

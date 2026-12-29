@@ -107,8 +107,6 @@ export function installMenu() {
           command(t('save'), 'save', 'CmdOrCtrl+S'),
           command(t('saveAs'), 'saveAs', 'CmdOrCtrl+Shift+S'),
           command(t('export'), 'export', 'CmdOrCtrl+Shift+E'),
-          // Not a key that menus know. The page handles it.
-          command(`${t('terminal')} (${t('terminalKey')})`, 'terminal'),
           { type: 'separator' },
           tab(t('closeTab'), 'close', 'CmdOrCtrl+W'),
           tab(t('closeWindow'), 'closeWindow', 'CmdOrCtrl+Shift+W'),
@@ -137,6 +135,8 @@ export function installMenu() {
           command(`${t('viewDocument')} / ${t('viewSource')}`, 'toggleSource', 'CmdOrCtrl+/'),
           command(t('tocPanel'), 'togglePanel', 'CmdOrCtrl+Shift+L'),
           command(t('imports'), 'toggleImports', 'CmdOrCtrl+Shift+D'),
+          // Not a key that menus know. The page handles it.
+          command(`${t('terminal')} (${t('terminalKey')})`, 'terminal'),
           { type: 'separator' },
           tab(t('nextTab'), 'next', 'Ctrl+Tab'),
           tab(t('previousTab'), 'previous', 'Ctrl+Shift+Tab'),

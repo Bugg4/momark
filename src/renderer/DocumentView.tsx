@@ -16,6 +16,7 @@ import { flash } from './editor/flash'
 import type { DocumentEditor, EditorHost, FormatState, MenuItem, Outline, TextQuestion } from './editor/types'
 import { fontStack } from './fonts'
 import { t } from './i18n'
+import { inTerminal } from './terminal'
 import { changeSettings, getSettings, useNarrowWindow, useSettings } from './settings'
 
 const { momark } = window
@@ -28,6 +29,7 @@ const unlessSame =
 
 /** Wait until the user stops scrolling or writing. */
 const POSITION_DELAY = 600
+const WATCH_INTERVAL = 1000
 
 interface Props {
   /** Of the tab it is in. */
@@ -37,10 +39,12 @@ interface Props {
   /** Nothing was written in it yet. */
   blank: boolean
   unsaved: boolean
+  /** Programs in the terminal may change files at any time. */
+  watch: boolean
 }
 
 /** A document with its tools. It stays alive, hidden, while other tabs are on screen. */
-export function DocumentView({ id, active, blank, unsaved }: Props) {
+export function DocumentView({ id, active, blank, unsaved, watch }: Props) {
   const container = useRef<HTMLDivElement>(null)
   const editor = useRef<DocumentEditor | null>(null)
   const path = useRef<string | null>(null)
@@ -131,7 +135,8 @@ export function DocumentView({ id, active, blank, unsaved }: Props) {
       if (position) editor.current.restorePosition(position)
       else parent.scrollTop = 0
       updateDirty()
-      if (isActive.current) editor.current.focus()
+      // The change may come from a program in the terminal, which is being used.
+      if (isActive.current && !inTerminal()) editor.current.focus()
     },
     [updateDirty],
   )
@@ -282,13 +287,6 @@ export function DocumentView({ id, active, blank, unsaved }: Props) {
         return changeSettings({ importsOpen: !importsOpen })
       case 'note':
         return editor.current instanceof FormattedEditor ? editor.current.addNote() : undefined
-      case 'terminal':
-        return void exclusive(async () => {
-          if (!(await ensureSaved())) return
-          // So that the programs used there find the latest text.
-          if (getSettings().autosave && dirty.current) await save('autosave')
-          momark.openTerminal(id)
-        })
       case 'find':
         return find()
       case 'settings':
@@ -335,14 +333,12 @@ export function DocumentView({ id, active, blank, unsaved }: Props) {
       if (!isActive.current || event.defaultPrevented) return
       if (!event.ctrlKey || event.shiftKey || event.altKey) return
       const key = event.key.toLowerCase()
-      // Where VS Code has it: the same key is "ò" in Italy and "`" elsewhere.
-      const isTerminal = key === 'ò' || key === '`'
-      if (key !== 'k' && key !== 'f' && !isTerminal) return
+      if (key !== 'k' && key !== 'f') return
       event.preventDefault()
       // Behind an open dialog there is nothing to do.
       if (document.querySelector('dialog[open]')) return
       if (key === 'k') commands.current.editLink()
-      else commands.current.run(isTerminal ? 'terminal' : 'find')
+      else commands.current.run('find')
     }
     const offCommand = momark.onCommand((tab, command) => tab === id && commands.current.run(command))
     const offSaved = momark.onFileSaved(() => void editor.current?.refreshChapters())
@@ -382,6 +378,20 @@ export function DocumentView({ id, active, blank, unsaved }: Props) {
     const timer = setInterval(() => void commands.current.autosave(), settings.autosave * 60_000)
     return () => clearInterval(timer)
   }, [unsaved, settings.autosave])
+
+  useEffect(() => {
+    if (!active || !watch) return
+    const timer = setInterval(() => void commands.current.checkFiles(), WATCH_INTERVAL)
+    // Programs in the terminal should find the latest text.
+    const onFocus = ({ target }: FocusEvent) => {
+      if (getSettings().autosave && inTerminal(target)) void commands.current.autosave()
+    }
+    window.addEventListener('focusin', onFocus)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener('focusin', onFocus)
+    }
+  }, [active, watch])
 
   // To come back here at the next start.
   useEffect(() => {

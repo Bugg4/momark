@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import type { TabAction, TabsState } from '../shared/api'
 import { TabStrip } from './components/TabStrip'
 import { DocumentView } from './DocumentView'
 import { systemFonts } from './fonts'
+import { inTerminal, isTerminalKey } from './terminal'
+
+/** Only loaded by those who use it. */
+const TerminalPanel = lazy(() => import('./components/TerminalPanel'))
 
 const { momark } = window
 
@@ -41,14 +45,40 @@ function zoomShortcut({ key, code, ctrlKey, altKey, metaKey }: KeyboardEvent): -
   return key === '0' ? 0 : null
 }
 
+/** Keys for tabs that are more useful to the programs in the terminal. */
+const LEFT_TO_TERMINAL = ['t', 'w', 'f4']
+
+const focusDocument = () =>
+  document.querySelector<HTMLElement>('.document-view:not(.hidden) .page [contenteditable="true"]')?.focus()
+
 /** The tabs of a window. */
 export function App() {
   const [state, setState] = useState<TabsState>({ tabs: [], active: 0 })
 
+  const [terminal, setTerminal] = useState({ open: false, request: 0 })
+  const hideTerminal = () => {
+    setTerminal((old) => ({ ...old, open: false }))
+    focusDocument()
+  }
+
   useEffect(() => {
+    // As in VS Code: from the document it goes to the terminal, from there it hides it.
+    const toggleTerminal = () => {
+      if (inTerminal()) hideTerminal()
+      else setTerminal(({ request }) => ({ open: true, request: request + 1 }))
+    }
+    const offCommand = momark.onCommand((_tab, command) => command === 'terminal' && toggleTerminal())
     const off = momark.onTabs(setState)
     void momark.getTabs().then(setState)
     const onKey = (event: KeyboardEvent) => {
+      if (isTerminalKey(event)) {
+        event.preventDefault()
+        event.stopPropagation()
+        // Not behind an open dialog.
+        if (!event.repeat && !document.querySelector('dialog[open]')) toggleTerminal()
+        return
+      }
+      if (inTerminal(event.target) && LEFT_TO_TERMINAL.includes(event.key.toLowerCase())) return
       const action = tabShortcut(event)
       const zoom = zoomShortcut(event)
       if (action === null && zoom === null) return
@@ -71,6 +101,7 @@ export function App() {
     window.addEventListener('keyup', loadFonts, { once: true })
     return () => {
       off()
+      offCommand()
       for (const name of ctrlEvents) window.removeEventListener(name, showCtrl, true)
       window.removeEventListener('pointerup', loadFonts)
       window.removeEventListener('keyup', loadFonts)
@@ -92,9 +123,14 @@ export function App() {
       <TabStrip {...state} />
       <div className="documents">
         {documents.map(({ id, path, dirty }) => (
-          <DocumentView key={id} id={id} active={id === state.active} blank={!path && !dirty} unsaved={dirty} />
+          <DocumentView key={id} id={id} active={id === state.active} blank={!path && !dirty} unsaved={dirty} watch={terminal.request > 0} />
         ))}
       </div>
+      {terminal.request > 0 && (
+        <Suspense>
+          <TerminalPanel {...terminal} onHide={hideTerminal} />
+        </Suspense>
+      )}
     </div>
   )
 }

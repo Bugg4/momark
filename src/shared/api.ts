@@ -20,6 +20,12 @@ export interface OpenedDocument {
   position?: Position
 }
 
+export interface StartedTerminal {
+  folder: string
+  /** Of the folder. */
+  name: string
+}
+
 export interface RecentDocument {
   path: string
   name: string
@@ -88,8 +94,13 @@ export interface MomarkApi {
   /** Documents opened lately that are not open now. */
   recentDocuments(): Promise<RecentDocument[]>
   openRecent(path: string): void
-  /** The terminal of the system, in the folder of the document. */
-  openTerminal(tab: number): void
+  /** Start a shell in the folder of the document on screen. The page chooses the `id`. */
+  startTerminal(id: string, cols: number, rows: number): Promise<StartedTerminal | null>
+  writeTerminal(id: string, data: string): void
+  resizeTerminal(id: string, cols: number, rows: number): void
+  closeTerminal(id: string): void
+  onTerminalData(listener: (id: string, data: string) => void): () => void
+  onTerminalExit(listener: (id: string) => void): () => void
   /** Remember the text of a document that has no file yet. */
   keepDraft(tab: number, text: string): void
   /** Remember where the user is, for the next start. */

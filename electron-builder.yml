@@ -7,6 +7,8 @@ files:
   - out/**
   # Everything is bundled into out/, so no node_modules are shipped.
   - '!node_modules/**'
+# It comes with its binaries for Windows; those for this computer are not needed there.
+npmRebuild: false
 electronLanguages: [en-US, it]
 fileAssociations:
   - ext: [md, markdown]
@@ -15,6 +17,17 @@ fileAssociations:
 win:
   icon: build/icon.png
   target: nsis
+  # Except this one, for the terminal: native code cannot be bundled. See main/terminal.ts.
+  extraResources:
+    - from: node_modules/node-pty
+      to: node-pty
+      filter:
+        - package.json
+        - LICENSE
+        - lib/**/*.js
+        - '!lib/**/*.test.js'
+        - prebuilds/win32-x64/**
+        - '!**/*.pdb'
 nsis:
   oneClick: true
   perMachine: false

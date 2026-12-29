@@ -88,9 +88,10 @@ Spanish). `editor/justify.ts` applies them without touching the text.
   (`editor/find.ts`); the source has CodeMirror's own bar.
 - Pictures dropped on the document are copied to `images/` next to it, unless they are
   already in its folder.
-- Ctrl+ò (Ctrl+` on other keyboards) opens the system's terminal in the folder of the
-  document, for command-line tools that work on it (`main/terminal.ts`). Files they
-  change are read again when MoMark gets the focus back.
+- Ctrl+ò (Ctrl+` on other keyboards) opens a terminal under the document, in its folder,
+  for command-line tools that work on it. The shell runs in the main process
+  (`main/terminal.ts`, with node-pty) and xterm.js draws it. While it is used, unsaved
+  text is saved when going there, and files that change are read again at once.
 
 ## Other formats
 
@@ -143,4 +144,4 @@ core stay as they are.
 4. Accented letters, right-click spelling suggestions, 125–150% display scaling.
 5. Closing with unsaved changes asks first.
 6. Dragging a photo from the desktop shows where it lands, and copies it to `images`.
-7. Ctrl+ò opens a terminal in the document's folder.
+7. Ctrl+ò opens a terminal in the document's folder, where commands work.
