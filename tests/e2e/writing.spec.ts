@@ -298,7 +298,15 @@ test.describe('links', () => {
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button })
       if (key) await page.keyboard.up(key)
     }
+    const site = page.locator('.document a', { hasText: 'a site' })
     await click('a site')
+    // The hand shows only while a click would open it.
+    await expect(site).not.toHaveCSS('cursor', 'pointer')
+    await expect(page.locator('.milkdown')).toHaveAttribute('title', 'Ctrl+click to open')
+    await page.keyboard.down('Control')
+    await expect(site).toHaveCSS('cursor', 'pointer')
+    await page.keyboard.up('Control')
+    await expect(site).not.toHaveCSS('cursor', 'pointer')
     await page.waitForTimeout(150)
     expect(await opened()).toEqual([])
     await click('another', { key: 'Control' })

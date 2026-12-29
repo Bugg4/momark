@@ -46,7 +46,10 @@ export const behaviour = (host: EditorHost, onUpdate: () => void) =>
             return toggleUnderline(ctx)(view.state, view.dispatch)
           },
           handleDOMEvents: {
-            mouseover: ({ state }, { target }) => {
+            mouseover: ({ state, dom }, { target }) => {
+              // On the element around the editor, which would undo a change to the link itself.
+              const link = (target as HTMLElement).closest?.('a')
+              dom.parentElement!.title = link && !link.dataset.from ? t('linkHint') : ''
               const note = (target as HTMLElement).closest?.<HTMLElement>('sup[data-type="footnote_reference"]')
               if (note && !note.closest('.chapter')) note.title = noteText(state.doc, note.dataset.label ?? '')
               return false

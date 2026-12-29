@@ -132,6 +132,11 @@
   color: var(--accent);
   text-underline-offset: 2px;
 }
+.ctrl-held .document a,
+.document .chapter a,
+.document .chapter-notes a {
+  cursor: pointer;
+}
 .document img {
   max-width: 100%;
   vertical-align: bottom;

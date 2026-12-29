@@ -57,12 +57,21 @@ export function App() {
       if (action !== null) momark.runTabAction(action)
       else momark.zoom(zoom!)
     }
+    // Links can be opened while Ctrl is held: document.css shows the hand.
+    const showCtrl = (event: Event) => {
+      const { ctrlKey = false } = event as Partial<KeyboardEvent & MouseEvent>
+      document.documentElement.classList.toggle('ctrl-held', ctrlKey)
+    }
+    // Moving the mouse tells it too, if the key was pressed in another window.
+    const ctrlEvents = ['keydown', 'keyup', 'mousemove', 'blur']
+    for (const name of ctrlEvents) window.addEventListener(name, showCtrl, true)
     const loadFonts = () => void systemFonts()
     window.addEventListener('keydown', onKey, true)
     window.addEventListener('pointerup', loadFonts, { once: true })
     window.addEventListener('keyup', loadFonts, { once: true })
     return () => {
       off()
+      for (const name of ctrlEvents) window.removeEventListener(name, showCtrl, true)
       window.removeEventListener('pointerup', loadFonts)
       window.removeEventListener('keyup', loadFonts)
       window.removeEventListener('keydown', onKey, true)
