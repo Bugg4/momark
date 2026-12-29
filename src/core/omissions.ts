@@ -1,26 +1,38 @@
-import type { Heading, Html, Nodes, Parent, Root } from 'mdast'
+import type { Heading, Nodes, Parent, Root } from 'mdast'
 import { visit } from 'unist-util-visit'
 
 /**
- * Written on the line above a heading to leave it out of the contents. Being
- * next to the heading, it survives any change to its text or level. Other
- * programs (e.g. Markdown All in One) use the same comment.
+ * Comments on the lines above a heading, to leave it out of something. Being
+ * next to the heading, they survive any change to its text or level. The first
+ * one is also used by other programs (e.g. Markdown All in One).
  */
 export const OMIT_COMMENT = '<!-- omit from toc -->'
-const OMIT = /^<!--\s*omit (?:from|in) toc\s*-->$/i
+export const UNNUMBERED_COMMENT = '<!-- momark: no number -->'
 
 declare module 'mdast' {
   interface HeadingData {
     omitFromToc?: boolean
+    unnumbered?: boolean
   }
 }
 
-const isOmitComment = (node: Nodes | undefined): node is Html =>
-  node?.type === 'html' && OMIT.test(node.value.trim())
+const FLAGS = [
+  { name: 'omitFromToc', pattern: /^<!--\s*omit (?:from|in) toc\s*-->$/i, comment: OMIT_COMMENT },
+  { name: 'unnumbered', pattern: /^<!--\s*momark:\s*no number\s*-->$/i, comment: UNNUMBERED_COMMENT },
+] as const
+
+const flagOf = (node: Nodes | undefined) =>
+  node?.type === 'html' ? FLAGS.find(({ pattern }) => pattern.test(node.value.trim())) : undefined
+
+/** The comments of a heading, as lines to write above it. */
+export const headingComments = ({ data }: Heading) =>
+  FLAGS.filter(({ name }) => data?.[name])
+    .map(({ comment }) => `${comment}\n`)
+    .join('')
 
 /**
- * Remark plugin: replace the comments, above or at the end of a heading, by a
- * flag on it. STRINGIFY_OPTIONS writes them back.
+ * Remark plugin: replace the comments, above or at the end of a heading, by
+ * flags on it. STRINGIFY_OPTIONS writes them back.
  */
 export function remarkOmissions() {
   return (tree: Root) =>
@@ -31,19 +43,28 @@ export function remarkOmissions() {
 }
 
 function foldAbove(parent: Parent) {
-  parent.children = parent.children.filter((node, i) => {
-    const next = parent.children[i + 1]
-    if (next?.type !== 'heading' || !isOmitComment(node)) return true
-    next.data = { ...next.data, omitFromToc: true }
-    if (node.position && next.position) next.position = { start: node.position.start, end: next.position.end }
-    return false
-  })
+  const kept: Parent['children'] = []
+  for (const node of parent.children) {
+    if (node.type === 'heading') {
+      // Comments right above each other, together with the first of them.
+      for (let flag = flagOf(kept.at(-1)); flag; flag = flagOf(kept.at(-1))) {
+        const comment = kept.pop()!
+        node.data = { ...node.data, [flag.name]: true }
+        if (comment.position && node.position) {
+          node.position = { start: comment.position.start, end: node.position.end }
+        }
+      }
+    }
+    kept.push(node)
+  }
+  parent.children = kept
 }
 
 function foldTrailing(heading: Heading) {
-  if (!isOmitComment(heading.children.at(-1))) return
-  heading.children.pop()
-  heading.data = { ...heading.data, omitFromToc: true }
-  const last = heading.children.at(-1)
-  if (last?.type === 'text') last.value = last.value.trimEnd()
+  for (let flag = flagOf(heading.children.at(-1)); flag; flag = flagOf(heading.children.at(-1))) {
+    heading.children.pop()
+    heading.data = { ...heading.data, [flag.name]: true }
+    const last = heading.children.at(-1)
+    if (last?.type === 'text') last.value = last.value.trimEnd()
+  }
 }

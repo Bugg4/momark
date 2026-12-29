@@ -38,7 +38,8 @@ export async function readOutline(
       const place = { offset: at(node.position?.start.offset ?? 0), chapter }
       if (node.type === 'heading') {
         const omitted = node.data?.omitFromToc ?? false
-        parts.push({ kind: 'heading', text: headingText(node), depth: node.depth, omitted, ...place })
+        const unnumbered = node.data?.unnumbered ?? false
+        parts.push({ kind: 'heading', text: headingText(node), depth: node.depth, omitted, unnumbered, ...place })
       } else if (node.type === 'image' || node.type === 'imageReference') {
         parts.push({ kind: 'figure', text: figureLabel(node), ...place })
       } else if (node.type === 'toc') {

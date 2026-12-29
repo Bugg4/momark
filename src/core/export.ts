@@ -122,7 +122,7 @@ function writeNumbers(tree: Root, numbering: Numbering) {
     return headings.map((node) => slugger.slug(headingText(node)))
   }
   const before = slugs()
-  numberHeadings(headings.map(({ depth }) => depth), numbering).forEach((number, i) => {
+  numberHeadings(headings.map(({ depth, data }) => (data?.unnumbered ? null : depth)), numbering).forEach((number, i) => {
     if (number) headings[i]!.children.unshift({ type: 'text', value: `${number} ` })
   })
   // The address of a heading comes from its text: update the links to it.

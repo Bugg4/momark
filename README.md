@@ -62,6 +62,19 @@ momark:
   heading-numbering-from: 2
 ```
 
+## Other formats
+
+**File → Convert from Word…**, or just opening a `.docx`, writes a Markdown copy with
+its pictures in `images/`, and says what to check. [mammoth](https://github.com/mwilliamson/mammoth.js)
+reads the file; `src/importers/docx` turns its model into Markdown and adds what mammoth
+leaves out: font, heading numbers, picture sizes, diagrams.
+
+To add a format, write an `Importer` (`src/importers/types.ts`) that returns a tree,
+settings, pictures and notes, and list it in `src/importers/index.ts`.
+
+A heading can be left without a number, from its right-click menu, which writes
+`<!-- momark: no number -->` above it. Cells of a table can have several lines (`<br>`).
+
 ## Development
 
 Needs Node 26+ and pnpm.
@@ -82,6 +95,7 @@ If Electron's binary is missing, run `node node_modules/electron/install.js`.
 | Folder | |
 | --- | --- |
 | `src/core` | Pure Markdown logic: includes, export, paths. No Electron, no DOM |
+| `src/importers` | Converters from other formats, one folder each |
 | `src/main` | Electron main process: windows, files, dialogs, menu |
 | `src/preload` | The only bridge between the two sides |
 | `src/shared` | API types and translations |

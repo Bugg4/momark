@@ -14,7 +14,7 @@ export const DEFAULT_TOC_OPTIONS: TocOptions = { maxDepth: 6, includeSelf: false
 
 /** Something in the document that may be listed, in document order. */
 export type TocItem =
-  | { kind: 'heading'; text: string; depth: number; omitted: boolean; number?: string }
+  | { kind: 'heading'; text: string; depth: number; omitted: boolean; unnumbered?: boolean; number?: string }
   | { kind: 'figure' | 'contents'; text: string }
 
 export interface TocEntry<T = unknown> {
@@ -30,7 +30,7 @@ export interface TocEntry<T = unknown> {
 /** Give all headings their number, also those that are not listed. */
 export function numberItems(items: TocItem[], numbering: Numbering | null) {
   const headings = items.filter((item) => item.kind === 'heading')
-  const numbers = numbering ? numberHeadings(headings.map(({ depth }) => depth), numbering) : []
+  const numbers = numbering ? numberHeadings(headings.map(({ depth, unnumbered }) => (unnumbered ? null : depth)), numbering) : []
   headings.forEach((heading, i) => (heading.number = numbers[i] ?? ''))
 }
 

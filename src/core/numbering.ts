@@ -53,13 +53,16 @@ export type PatternName = keyof typeof PATTERNS
 
 export const isPattern = (name: string): name is PatternName => Object.hasOwn(PATTERNS, name)
 
-/** The number of each heading, given their levels in order; empty for those without. */
-export function numberHeadings(levels: number[], { pattern, from }: Numbering): string[] {
+/**
+ * The number of each heading, given their levels in order; empty for those
+ * without. A level of null is a heading that is not to be counted.
+ */
+export function numberHeadings(levels: (number | null)[], { pattern, from }: Numbering): string[] {
   const { formats, alone }: Pattern = PATTERNS[pattern]
   const counters: number[] = []
   return levels.map((level) => {
+    if (level === null || level < from) return ''
     const depth = level - from
-    if (depth < 0) return ''
     counters.length = Math.min(counters.length, depth + 1)
     // A skipped level counts as if its first heading was there.
     while (counters.length < depth) counters.push(1)

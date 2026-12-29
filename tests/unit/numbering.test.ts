@@ -48,3 +48,14 @@ test('export writes the numbers, once, and follows links to headings', async () 
     ].join('\n'),
   )
 })
+
+test('headings without a number do not count', () => {
+  expect(numberHeadings([null, 1, 2, null, 2, 1], { pattern: '1.2.3', from: 1 })).toEqual([
+    '',
+    '1.',
+    '1.1',
+    '',
+    '1.2',
+    '2.',
+  ])
+})

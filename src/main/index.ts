@@ -4,7 +4,8 @@ import { app, BrowserWindow } from 'electron'
 import { declareAssetScheme, serveAssets } from './assets'
 import { registerIpc } from './ipc'
 import { installMenu } from './menu'
-import { allDocuments, createWindow, openPath } from './windows'
+import { openFile } from './import'
+import { allDocuments, createWindow } from './windows'
 
 /** Files passed on the command line, e.g. by double-clicking a document. */
 function filesIn(args: string[], cwd: string) {
@@ -16,7 +17,7 @@ function filesIn(args: string[], cwd: string) {
 }
 
 async function openAll(paths: string[]) {
-  for (const path of paths) await openPath(path)
+  for (const path of paths) await openFile(path)
   if (!allDocuments().length) createWindow()
 }
 

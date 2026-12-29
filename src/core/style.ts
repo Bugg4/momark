@@ -1,12 +1,21 @@
-import type { Image, Parents } from 'mdast'
+import type { Image, Parents, Table } from 'mdast'
 import { gfmTableToMarkdown } from 'mdast-util-gfm-table'
-import { defaultHandlers, type Info, type State } from 'mdast-util-to-markdown'
+import { toString } from 'mdast-util-to-string'
+import { defaultHandlers, type Handle, type Info, type State } from 'mdast-util-to-markdown'
 import type { Options } from 'remark-stringify'
 import { writeImageTag } from './images'
-import { OMIT_COMMENT } from './omissions'
+import { headingComments } from './omissions'
 import { FIT_COMMENT } from './tables'
 
-const writeTable = gfmTableToMarkdown().handlers!.table!
+const writeAligned = gfmTableToMarkdown().handlers!.table!
+const writeCompact = gfmTableToMarkdown({ tablePipeAlign: false }).handlers!.table!
+/** Longest cell, in characters, for which lining up the columns still helps reading the source. */
+const ALIGNED_CELL = 80
+
+const writeTable: Handle = (node: Table, parent, state, info) => {
+  const isLong = node.children.some((row) => row.children.some((cell) => toString(cell).length > ALIGNED_CELL))
+  return (isLong ? writeCompact : writeAligned)(node, parent, state, info)
+}
 
 const isResized = (node: Image) => Boolean(node.data?.width)
 
@@ -22,8 +31,9 @@ export const STRINGIFY_OPTIONS: Options = {
     // Written as one block: Milkdown can only leave the rest of a file
     // untouched if every block of the document gives one block of Markdown.
     heading: (node, parent, state, info) =>
-      (node.data?.omitFromToc ? `${OMIT_COMMENT}\n` : '') +
-      defaultHandlers.heading(node, parent, state, info),
+      headingComments(node) + defaultHandlers.heading(node, parent, state, info),
+    break: (node, parent, state, info) =>
+      state.stack.includes('tableCell') ? '<br>' : defaultHandlers.break(node, parent, state, info),
     table: (node, parent, state, info) =>
       (node.data?.fit ? `${FIT_COMMENT}\n` : '') + writeTable(node, parent, state, info),
     image: Object.assign(

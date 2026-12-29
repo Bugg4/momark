@@ -52,7 +52,7 @@ import { t } from '../i18n'
 import { behaviour } from './behaviour'
 import { headingNumbers, showNumbers } from './numbers'
 import { openChapterAt } from './chapters'
-import { directivesRemark, imagesRemark, includeSchema, tocInputRule, tocSchema } from './directives'
+import { breaksRemark, directivesRemark, imagesRemark, includeSchema, tocInputRule, tocSchema } from './directives'
 import { ghosts } from './ghosts'
 import { ImageView, imageWithSizeSchema, setImage } from './images'
 import { ChapterView, LiveViews, TocView } from './node-views'
@@ -115,6 +115,7 @@ export class FormattedEditor implements DocumentEditor {
       .use(directivesRemark)
       .use(omissionsRemark)
       .use(tablesRemark)
+      .use(breaksRemark)
       .use(imagesRemark)
       // Without this plugin, empty lines are not written as <br /> tags.
       .use(commonmark.filter((plugin) => !remarkPreserveEmptyLinePlugin.includes(plugin as never)))
@@ -202,15 +203,21 @@ export class FormattedEditor implements DocumentEditor {
   }
 
   private headingMenu(element: HTMLElement): MenuItem[] {
-    const omitted = element.hasAttribute('data-omitted')
-    const run = () => {
+    const toggle = (name: 'omitted' | 'unnumbered') => () => {
       if (!element.isConnected) return
       const $inside = this.view.state.doc.resolve(this.view.posAtDOM(element, 0))
       if ($inside.parent.type.name !== 'heading') return
-      const attrs = { ...$inside.parent.attrs, omitted: !omitted }
-      this.view.dispatch(this.view.state.tr.setNodeMarkup($inside.before(), undefined, attrs))
+      const { attrs } = $inside.parent
+      const tr = this.view.state.tr.setNodeMarkup($inside.before(), undefined, { ...attrs, [name]: !attrs[name] })
+      this.view.dispatch(tr)
     }
-    return [{ label: t(omitted ? 'tocInclude' : 'tocExclude'), run }]
+    const omitted = element.hasAttribute('data-omitted')
+    const items = [{ label: t(omitted ? 'tocInclude' : 'tocExclude'), run: toggle('omitted') }]
+    if (readSettings(this.header.text).numbering) {
+      const unnumbered = element.hasAttribute('data-unnumbered')
+      items.push({ label: t(unnumbered ? 'numberAdd' : 'numberRemove'), run: toggle('unnumbered') })
+    }
+    return items
   }
 
   private imageMenu(element: HTMLElement): MenuItem[] {

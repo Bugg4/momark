@@ -20,6 +20,7 @@ function readTarget(element: HTMLElement): Target {
     text: visibleText(element),
     depth: Number(element.tagName[1]),
     omitted: element.hasAttribute('data-omitted'),
+    unnumbered: element.hasAttribute('data-unnumbered'),
     element,
   }
 }

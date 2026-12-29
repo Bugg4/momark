@@ -2,7 +2,9 @@ import { type BaseWindow, BrowserWindow, dialog, Menu, type MenuItemConstructorO
 import type { AppCommand, TabAction } from '../shared/api'
 import { LANGUAGES, type Locale } from '../shared/i18n'
 import { savedLocale, saveLocale, t } from './locale'
-import { type AppWindow, openPath, runTabAction, sendCommand, windowOf } from './windows'
+import { IMPORT_FORMATS } from '../importers'
+import { importFilters, importWithDialog, openFile } from './import'
+import { type AppWindow, runTabAction, sendCommand, windowOf } from './windows'
 
 export const MARKDOWN_EXTENSIONS = ['md', 'markdown', 'mdown', 'txt']
 
@@ -10,12 +12,17 @@ export async function openWithDialog(from?: AppWindow) {
   const options: Electron.OpenDialogOptions = {
     properties: ['openFile', 'multiSelections'],
     filters: [
+      {
+        name: t('documentFiles'),
+        extensions: [...MARKDOWN_EXTENSIONS, ...IMPORT_FORMATS.flatMap(({ extensions }) => extensions)],
+      },
       { name: t('markdownFiles'), extensions: MARKDOWN_EXTENSIONS },
+      ...importFilters(),
       { name: t('allFiles'), extensions: ['*'] },
     ],
   }
   const { filePaths } = await (from ? dialog.showOpenDialog(from.window, options) : dialog.showOpenDialog(options))
-  for (const path of filePaths) await openPath(path, { from })
+  for (const path of filePaths) await openFile(path, from)
 }
 
 export function saveLanguage(locale: Locale): boolean {
@@ -73,6 +80,7 @@ export function installMenu() {
             accelerator: 'CmdOrCtrl+O',
             click: (_item, window) => void openWithDialog(appWindow(window)),
           },
+          { label: t('importMenu'), click: (_item, window) => void importWithDialog(appWindow(window)) },
           tab(t('reopenTab'), 'reopen', 'CmdOrCtrl+Shift+T'),
           { type: 'separator' },
           command(t('save'), 'save', 'CmdOrCtrl+S'),

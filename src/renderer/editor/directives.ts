@@ -1,11 +1,13 @@
 import type { NodeType } from '@milkdown/kit/prose/model'
 import { InputRule } from '@milkdown/kit/prose/inputrules'
 import { $inputRule, $nodeSchema, $remark } from '@milkdown/kit/utils'
+import { remarkBreaks } from '../../core/breaks'
 import { remarkImages } from '../../core/images'
 import { INCLUDE_KEYWORD, remarkDirectives } from '../../core/directives'
 
 export const directivesRemark = $remark('momarkDirectives', () => remarkDirectives)
 
+export const breaksRemark = $remark('momarkBreaks', () => remarkBreaks)
 export const imagesRemark = $remark('momarkImages', () => remarkImages)
 
 export const includeSchema = $nodeSchema('include', () => ({
