@@ -353,6 +353,13 @@
 .document sup[data-type='footnote_reference']:hover {
   text-decoration: underline;
 }
+/* In the list they look like links. */
+.document dl[data-type='footnote_definition'] > dt,
+.document dl[data-type='footnote_definition']::before {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 /* The number of a note in the whole document, instead of its name in its own file: see notes.ts. */
 .document sup[data-note] {
   font-size: 0;

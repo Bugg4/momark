@@ -290,6 +290,20 @@ test.describe('notes', () => {
       await expect(own).toBeInViewport()
       await page.keyboard.type(' More')
       await expect(own).toContainText('Own. More')
+      // Both look like links, whether the number is the note's own or drawn.
+      const link = await page.locator('.document').evaluate((element) => {
+        const probe = element.appendChild(document.createElement('a'))
+        const { color } = getComputedStyle(probe)
+        probe.remove()
+        return `${color} underline`
+      })
+      const look = (selector: string, pseudo?: string) =>
+        page.locator(selector).evaluate((element, pseudo) => {
+          const { color, textDecorationLine } = getComputedStyle(element, pseudo)
+          return `${color} ${textDecorationLine}`
+        }, pseudo)
+      expect(await look('.document > dl > dt')).toBe(link)
+      expect(await look('.chapter-notes dl', '::before')).toBe(link)
       await own.locator('dt').hover()
       await expect(page.locator('.milkdown')).toHaveAttribute('title', 'Click to go to the text')
       await own.locator('dt').click()
