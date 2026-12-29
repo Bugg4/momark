@@ -108,6 +108,20 @@ input {
   background: light-dark(#0000001a, #ffffff24);
   color: var(--ink);
 }
+/* At the other end of the strip, in words. */
+.save-state {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  padding: 0 6px 5px 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.save-state.dirty {
+  color: var(--ink);
+}
 /* On top of each other. Not display: none, which would reset the scrolling. */
 .documents {
   position: relative;
@@ -135,13 +149,13 @@ input {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 0;
-  padding: 6px 10px;
+  padding: 6px 8px;
 }
 .group {
   display: flex;
   gap: 1px;
-  padding-right: 5px;
-  margin-right: 5px;
+  padding-right: 4px;
+  margin-right: 4px;
   border-right: 1px solid var(--line);
 }
 .group:nth-last-child(3) {
@@ -189,11 +203,12 @@ input {
   background: var(--hover);
 }
 .toolbar-end {
+  display: flex;
   margin-left: 6px;
 }
 .view-switch button {
   height: 28px;
-  padding: 0 11px;
+  padding: 0 9px;
   border: 0;
   border-radius: 5px;
   background: none;
@@ -330,6 +345,106 @@ input {
 }
 
 /* Page */
+.page-area {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.find-bar {
+  position: absolute;
+  top: 10px;
+  right: 24px;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: calc(100% - 34px);
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--desk);
+  box-shadow: 0 4px 18px rgb(0 0 0 / 0.18);
+}
+.find-bar input {
+  width: 210px;
+  min-width: 60px;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--paper);
+}
+.find-count {
+  min-width: 84px;
+  padding: 0 8px;
+  color: var(--muted);
+  text-align: center;
+  white-space: nowrap;
+}
+.find-count.none {
+  color: var(--error);
+}
+::highlight(found) {
+  background: light-dark(#ffe9a3, #5c4a10);
+}
+::highlight(found-current) {
+  background: light-dark(#ffab3d, #b36b00);
+}
+/* On an empty page, below the first line. */
+.recent {
+  position: absolute;
+  top: 130px;
+  left: 50%;
+  translate: -50%;
+  width: min(560px, 100% - 48px);
+  max-height: calc(100% - 140px);
+  overflow-y: auto;
+}
+.recent h2 {
+  margin: 0 0 8px 10px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.recent ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.recent button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  font-size: 15px;
+  text-align: left;
+}
+.recent button:hover {
+  background: var(--hover);
+}
+.recent svg {
+  flex: none;
+  color: var(--accent);
+}
+.recent span,
+.recent small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.recent span {
+  flex: none;
+  max-width: 60%;
+}
+.recent small {
+  color: var(--muted);
+}
 .page {
   flex: 1;
   min-width: 0;

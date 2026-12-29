@@ -9,7 +9,11 @@ export interface Settings {
   panelOpen: boolean
   /** The imported documents, on the right. */
   importsOpen: boolean
+  /** Minutes between a change and when it is saved by itself; 0 for never. */
+  autosave: number
 }
+
+const DEFAULT_AUTOSAVE = 1
 
 const KEY = 'settings'
 let current = read()
@@ -18,9 +22,14 @@ const listeners = new Set<() => void>()
 function read(): Settings {
   try {
     const stored = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown> | null
-    return { panelOpen: stored?.panelOpen !== false, importsOpen: stored?.importsOpen !== false }
+    const autosave = stored?.autosave
+    return {
+      panelOpen: stored?.panelOpen !== false,
+      importsOpen: stored?.importsOpen !== false,
+      autosave: typeof autosave === 'number' && autosave >= 0 ? autosave : DEFAULT_AUTOSAVE,
+    }
   } catch {
-    return { panelOpen: true, importsOpen: true } // Damaged settings are not worth an error message.
+    return { panelOpen: true, importsOpen: true, autosave: DEFAULT_AUTOSAVE } // Damaged settings are not worth an error message.
   }
 }
 

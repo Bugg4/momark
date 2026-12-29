@@ -1,12 +1,32 @@
+import type { Place } from '../core/places'
 import type { Locale } from './i18n'
+
+/** Where the user is in a document, in either view. */
+export interface Position {
+  cursor: Place
+  /** What to keep at the same height: the cursor, or the first line if it is out of view. */
+  anchor: Place
+  /** Of the anchor, from the top of the page, in pixels. */
+  top: number
+}
 
 export interface OpenedDocument {
   /** null for a document that was never saved. */
   path: string | null
+  /** As it is in the file. */
   text: string
+  /** Text that was never saved to a file, from the last time. */
+  draft?: string
+  position?: Position
 }
 
-export type SaveResult = { saved: true; path: string; text: string } | { saved: false }
+export interface RecentDocument {
+  path: string
+  name: string
+  folder: string
+}
+
+export type SaveResult = { saved: true; path: string; text: string } | { saved: false; /** Not a problem: just not now. */ later?: boolean }
 
 export interface PickedFile {
   /** URL to write in the document, relative to it when possible. */
@@ -14,10 +34,10 @@ export interface PickedFile {
   name: string
 }
 
-export type SaveMode = 'save' | 'saveAs' | 'saveFirst'
+export type SaveMode = 'save' | 'saveAs' | 'saveFirst' | 'autosave'
 
 /** Things the native menu (or the main process) asks the page to do. */
-export type AppCommand = 'save' | 'saveAs' | 'export' | 'undo' | 'redo' | 'toggleSource' | 'togglePanel' | 'toggleImports' | 'settings' | 'note' | 'saveBeforeClosing'
+export type AppCommand = 'save' | 'saveAs' | 'export' | 'undo' | 'redo' | 'toggleSource' | 'togglePanel' | 'toggleImports' | 'settings' | 'find' | 'note' | 'saveBeforeClosing'
 
 export interface TabInfo {
   id: number
@@ -65,7 +85,17 @@ export interface MomarkApi {
   reloadIfChanged(tab: number): Promise<OpenedDocument | null>
   setDirty(tab: number, dirty: boolean): void
   openDocument(): void
-  /** `saveFirst` explains why saving is needed before asking for a name. */
+  /** Documents opened lately that are not open now. */
+  recentDocuments(): Promise<RecentDocument[]>
+  openRecent(path: string): void
+  /** Remember the text of a document that has no file yet. */
+  keepDraft(tab: number, text: string): void
+  /** Remember where the user is, for the next start. */
+  setPosition(tab: number, position: Position): void
+  /**
+   * `saveFirst` explains why saving is needed before asking for a name;
+   * `autosave` never asks anything.
+   */
   save(tab: number, text: string, mode: SaveMode): Promise<SaveResult>
   exportSingleFile(tab: number, text: string): Promise<void>
   /** The answer to the `saveBeforeClosing` command. */
@@ -74,6 +104,8 @@ export interface MomarkApi {
   pickChapters(tab: number): Promise<PickedFile[]>
   pickImage(tab: number): Promise<PickedFile | null>
   savePastedImage(tab: number, data: Uint8Array, mime: string): Promise<PickedFile | null>
+  /** Copy pictures next to the document. Those that cannot be shown are left out. */
+  addImages(tab: number, files: File[]): Promise<PickedFile[]>
   /** Documents open in a tab next to the current one. */
   openLink(url: string, fromFile: string | null): void
   /** The right mouse button was pressed: answer with `showContextMenu`. */

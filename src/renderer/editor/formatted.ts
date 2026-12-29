@@ -40,7 +40,8 @@ import {
 } from '@milkdown/kit/preset/gfm'
 import { dropCursor } from '@milkdown/kit/prose/dropcursor'
 import { redo, undo } from '@milkdown/kit/prose/history'
-import type { MarkType, Node } from '@milkdown/kit/prose/model'
+import { Fragment, type MarkType, type Node, Slice } from '@milkdown/kit/prose/model'
+import { dropPoint } from '@milkdown/kit/prose/transform'
 import { type Command, type EditorState, NodeSelection, Selection, TextSelection } from '@milkdown/kit/prose/state'
 import { deleteColumn, deleteRow, deleteTable, isInTable, selectedRect } from '@milkdown/kit/prose/tables'
 import type { EditorView } from '@milkdown/kit/prose/view'
@@ -48,9 +49,10 @@ import { $prose, $view, getMarkdown } from '@milkdown/kit/utils'
 import { splitFrontMatter } from '../../core/frontmatter'
 import { type DocumentSettings, readSettings, writeSettings } from '../../core/settings'
 import { STRINGIFY_OPTIONS } from '../../core/style'
-import type { PickedFile } from '../../shared/api'
+import type { PickedFile, Position } from '../../shared/api'
 import { t } from '../i18n'
 import { behaviour, openLink } from './behaviour'
+import { Finder } from './find'
 import { addNote, canAddNote, changeNote, noteText, removeNote } from './footnotes'
 import { Justifier, justifyBreaks } from './justify'
 import { headingNumbers, showNumbers } from './numbers'
@@ -64,7 +66,7 @@ import { CHAPTER_NOTES, noteNumbers, showNotes } from './notes'
 import { getPosition, restorePosition } from './places'
 import { fittableTableSchema, tablesRemark } from './tables'
 import { toggleUnderline, underlineInputRule, underlineRemark, underlineSchema } from './underline'
-import type { Alignment, DocumentEditor, EditorHost, FormatAction, FormatState, MenuItem, Position } from './types'
+import type { Alignment, DocumentEditor, EditorHost, FormatAction, FormatState, MenuItem } from './types'
 
 const hasMark = ({ doc, selection, storedMarks }: EditorState, type: MarkType) => {
   const { empty, from, to, $from } = selection
@@ -73,6 +75,7 @@ const hasMark = ({ doc, selection, storedMarks }: EditorState, type: MarkType) =
 
 /** The WYSIWYG editor: Milkdown plus imported chapters and a live table of contents. */
 export class FormattedEditor implements DocumentEditor {
+  readonly finder: Finder
   private saved: Node
   private savedHeader: string
   private stopSettling = () => {}
@@ -90,6 +93,7 @@ export class FormattedEditor implements DocumentEditor {
   ) {
     this.saved = view.state.doc
     this.savedHeader = header.text
+    this.finder = new Finder(view, page)
   }
 
   static async create(parent: HTMLElement, text: string, host: EditorHost): Promise<FormattedEditor> {
@@ -455,6 +459,23 @@ export class FormattedEditor implements DocumentEditor {
 
   insertImage({ url, name }: PickedFile) {
     this.editor.ctx.get(commandsCtx).call(insertImageCommand.key, { src: url, alt: name })
+    this.focus()
+  }
+
+  /** In the text, or in paragraphs of their own if dropped between two. */
+  insertImages(files: PickedFile[], at: number) {
+    const { state } = this.view
+    const { doc, schema, tr } = state
+    const images = files.map(({ url, name }) => schema.nodes.image!.create({ src: url, alt: name }))
+    // The document may have been saved, or changed, since then.
+    const place = Math.min(at, doc.content.size)
+    const $place = doc.resolve(place)
+    if ($place.parent.canReplaceWith($place.index(), $place.index(), schema.nodes.image!)) tr.insert(place, images)
+    else {
+      const blocks = Fragment.from(images.map((image) => schema.nodes.paragraph!.create(null, image)))
+      tr.insert(dropPoint(doc, place, new Slice(blocks, 0, 0)) ?? doc.content.size, blocks)
+    }
+    this.view.dispatch(tr)
     this.focus()
   }
 

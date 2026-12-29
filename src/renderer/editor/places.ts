@@ -2,7 +2,7 @@ import type { Node } from '@milkdown/kit/prose/model'
 import { Selection, TextSelection } from '@milkdown/kit/prose/state'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import type { Place } from '../../core/places'
-import type { Position } from './types'
+import type { Position } from '../../shared/api'
 
 /** How long the page may still change by itself: chapters and pictures arrive later. */
 const SETTLING = 3000

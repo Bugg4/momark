@@ -77,6 +77,18 @@ Justified text does not use the browser's line breaks, which leave wide gaps:
 with hyphenation in the language of the text (Italian, English, French, German,
 Spanish). `editor/justify.ts` applies them without touching the text.
 
+## Everyday use
+
+- Documents with a file save themselves a minute after a change (Settings → General).
+  This never asks anything, and never replaces what another program wrote. Text without
+  a file is kept in the user's data and comes back at the next start.
+- At the next start the tabs open again where they were. The recent documents are in the
+  File menu and on empty pages. Both are in `session.json` (`main/session.ts`).
+- Ctrl+F finds text in the document and its chapters, ignoring case and accents
+  (`editor/find.ts`); the source has CodeMirror's own bar.
+- Pictures dropped on the document are copied to `images/` next to it, unless they are
+  already in its folder.
+
 ## Other formats
 
 **File → Convert from Word…**, or just opening a `.docx`, writes a Markdown copy with
@@ -127,3 +139,4 @@ core stay as they are.
 3. Open, save, import a chapter, insert an image, paste a screenshot.
 4. Accented letters, right-click spelling suggestions, 125–150% display scaling.
 5. Closing with unsaved changes asks first.
+6. Dragging a photo from the desktop shows where it lands, and copies it to `images`.

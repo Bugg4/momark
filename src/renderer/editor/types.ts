@@ -1,8 +1,7 @@
 import type { ImportNode } from '../../core/imports'
-import type { Place } from '../../core/places'
 import type { DocumentSettings } from '../../core/settings'
 import type { TocEntry } from '../../core/toc'
-import type { PickedFile } from '../../shared/api'
+import type { PickedFile, Position } from '../../shared/api'
 
 /** What the toolbar shows as active at the cursor. */
 export interface FormatState {
@@ -62,15 +61,6 @@ export interface MenuItem {
   run(): void
 }
 
-/** Where the user is, to go there in the other view. */
-export interface Position {
-  cursor: Place
-  /** What to keep at the same height: the cursor, or the first line if it is out of view. */
-  anchor: Place
-  /** Of the anchor, from the top of the page, in pixels. */
-  top: number
-}
-
 /** What both the formatted and the source editor can do. */
 export interface DocumentEditor {
   getText(): string
@@ -86,6 +76,8 @@ export interface DocumentEditor {
   insertToc(): void
   insertIncludes(files: PickedFile[]): void
   insertImage(file: PickedFile): void
+  /** Where they were dropped. */
+  insertImages(files: PickedFile[], at: number): void
   /** Read the imported chapters again if they changed. */
   refreshChapters(): Promise<void>
   /** Kept in the document itself, as front matter. */
@@ -113,6 +105,8 @@ export interface EditorHost {
   onChange(): void
   onFormat(format: FormatState): void
   onPasteImage(file: File): void
+  /** Files were dropped at a position, to give back to `insertImages`. */
+  onDropFiles(files: File[], at: number): void
   onOutline(outline: Outline): void
   /** A heading was clicked; `index` is its entry in the outline. */
   onHeadingClick(index: number): void

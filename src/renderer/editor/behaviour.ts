@@ -42,6 +42,15 @@ export const behaviour = (host: EditorHost, onUpdate: () => void) =>
             host.onPasteImage(image)
             return true
           },
+          handleDrop: (view, event) => {
+            const files = [...(event.dataTransfer?.files ?? [])]
+            // What is dragged inside the document is moved by the editor.
+            if (!files.length || view.dragging) return false
+            const at = view.posAtCoords({ left: event.clientX, top: event.clientY })
+            event.preventDefault()
+            host.onDropFiles(files, at?.pos ?? view.state.doc.content.size)
+            return true
+          },
           handleKeyDown: (view, event) => {
             if (!event.ctrlKey || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'u') return false
             return toggleUnderline(ctx)(view.state, view.dispatch)

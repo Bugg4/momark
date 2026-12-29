@@ -5,7 +5,8 @@ import { declareAssetScheme, serveAssets } from './assets'
 import { registerIpc } from './ipc'
 import { installMenu } from './menu'
 import { openFile } from './import'
-import { allDocuments, createWindow } from './windows'
+import { flushSession, onRecentChange } from './session'
+import { allDocuments, createWindow, restoreWindows } from './windows'
 
 /** Files passed on the command line, e.g. by double-clicking a document. */
 function filesIn(args: string[], cwd: string) {
@@ -33,12 +34,14 @@ if (!app.requestSingleInstanceLock()) {
     else createWindow()
   })
   app.on('window-all-closed', () => app.quit())
+  app.on('will-quit', flushSession)
   void app.whenReady().then(() => {
     app.setAppUserModelId('app.momark.editor')
     serveAssets()
     registerIpc()
     installMenu()
-    void openAll(filesIn(process.argv, process.cwd()))
+    onRecentChange(installMenu)
+    void restoreWindows().then(() => openAll(filesIn(process.argv, process.cwd())))
     app.on('activate', () => {
       if (!BrowserWindow.getAllWindows().length) createWindow()
     })

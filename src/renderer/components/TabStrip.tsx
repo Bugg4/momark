@@ -1,12 +1,28 @@
-import { Plus, X } from 'lucide-react'
+import { Check, CircleDashed, Plus, X } from 'lucide-react'
 import { useEffect, useRef } from 'react'
-import type { TabsState } from '../../shared/api'
+import type { TabInfo, TabsState } from '../../shared/api'
 import { t } from '../i18n'
+import { useSettings } from '../settings'
 
 const { momark } = window
 
+/** In words, for the document on screen. */
+function SaveState({ path, dirty }: TabInfo) {
+  const { autosave } = useSettings()
+  // Nothing was written yet.
+  if (!path && !dirty) return null
+  const hint = !dirty ? path! : !path ? t('savedNever') : autosave ? t('savedSoon') : `${t('save')} (Ctrl+S)`
+  return (
+    <span className={dirty ? 'save-state dirty' : 'save-state'} title={hint}>
+      {dirty ? <CircleDashed size={14} strokeWidth={2.2} aria-hidden /> : <Check size={14} strokeWidth={2.4} aria-hidden />}
+      {t(dirty ? 'savedNot' : 'saved')}
+    </span>
+  )
+}
+
 export function TabStrip({ tabs, active }: TabsState) {
   const strip = useRef<HTMLDivElement>(null)
+  const current = tabs.find(({ id }) => id === active)
   const dragged = useRef<number | null>(null)
 
   useEffect(() => {
@@ -70,6 +86,7 @@ export function TabStrip({ tabs, active }: TabsState) {
       >
         <Plus size={17} strokeWidth={2} aria-hidden />
       </button>
+      {current && <SaveState {...current} />}
     </div>
   )
 }

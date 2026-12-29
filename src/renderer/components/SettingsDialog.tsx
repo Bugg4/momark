@@ -49,6 +49,8 @@ interface Item {
 const simplify = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
 const LEVELS = [1, 2, 3, 4, 5, 6]
+/** Minutes. */
+const AUTOSAVE = [1, 2, 5, 10, 15]
 
 interface Props {
   outline: Outline
@@ -60,7 +62,7 @@ interface Props {
 export function SettingsDialog({ outline, onSettings, onClose }: Props) {
   const { settings, levels } = outline
   const { font, justify, toc, numbering } = settings
-  const { panelOpen, importsOpen } = useSettings()
+  const { panelOpen, importsOpen, autosave } = useSettings()
   const dialog = useRef<HTMLDialogElement>(null)
   const [category, setCategory] = useState<Category>('appearance')
   const [search, setSearch] = useState('')
@@ -181,6 +183,26 @@ export function SettingsDialog({ outline, onSettings, onClose }: Props) {
         numbering?.from ?? suggestStart(levels),
         (from) => numbering && onSettings({ ...settings, numbering: { ...numbering, from } }),
         !numbering,
+      ),
+    },
+    {
+      id: 'autosave',
+      category: 'general',
+      label: t('autosave'),
+      hint: t('autosaveHint'),
+      control: (
+        <select
+          {...props('autosave')}
+          value={autosave}
+          onChange={(event) => changeSettings({ autosave: Number(event.target.value) })}
+        >
+          <option value={0}>{t('autosaveOff')}</option>
+          {AUTOSAVE.map((minutes) => (
+            <option key={minutes} value={minutes}>
+              {t(minutes === 1 ? 'autosaveMinute' : 'autosaveMinutes', { minutes })}
+            </option>
+          ))}
+        </select>
       ),
     },
     {

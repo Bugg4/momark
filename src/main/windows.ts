@@ -1,15 +1,20 @@
 import { join } from 'node:path'
 import { BrowserWindow, dialog } from 'electron'
 import { baseName, pathKey } from '../core/paths'
-import type { AppCommand, TabAction, TabsState } from '../shared/api'
+import type { AppCommand, Position, TabAction, TabsState } from '../shared/api'
 import { DEFAULT_FORMAT, type FileFormat, loadFile } from './files'
 import { currentLocale, t } from './locale'
+import { addRecent, forgetRecent, savedWindows, saveWindows } from './session'
 
 interface LoadedFile {
   path: string | null
   text: string
   format: FileFormat
   mtime: number
+  /** Text that has no file yet, kept in case the program stops. */
+  draft?: string
+  /** Where the user was. */
+  position?: Position
 }
 
 /** One tab shows one document. */
@@ -64,8 +69,21 @@ export const tabsState = ({ tabs, active }: AppWindow): TabsState => ({
   tabs: tabs.map((tab) => ({ id: tab.id, name: nameOf(tab), path: tab.path, dirty: tab.dirty })),
 })
 
+/** Keep note of what is open, to open it again at the next start. */
+export function rememberTabs() {
+  const saved = allWindows().map((win) => {
+    const tabs = win.tabs.filter(({ path, draft }) => path || draft)
+    return {
+      active: Math.max(0, tabs.findIndex(({ id }) => id === win.active)),
+      tabs: tabs.map(({ path, draft, position }) => ({ path, draft, position })),
+    }
+  })
+  saveWindows(saved.filter(({ tabs }) => tabs.length))
+}
+
 /** Show changes to the tabs, in the page and in the title of the window. */
 export function publish(win: AppWindow) {
+  rememberTabs()
   const tab = activeTab(win)
   win.window.setTitle(`${tab.dirty ? '• ' : ''}${nameOf(tab)} – MoMark`)
   win.window.webContents.send('tabs', tabsState(win))
@@ -80,7 +98,7 @@ const newTab = (window: BrowserWindow, file: LoadedFile, opener: number | null =
   ...file,
   id: nextId++,
   window,
-  dirty: false,
+  dirty: file.draft !== undefined,
   opener,
 })
 
@@ -146,6 +164,10 @@ async function mayClose(win: AppWindow, tabs: DocumentTab[]): Promise<boolean> {
         noLink: true,
       })
       if (response === 2) return false
+      if (response === 1) {
+        tab.draft = undefined
+        rememberTabs()
+      }
       if (response === 0) {
         const saved = new Promise<boolean>((resolve) => (tab.onSaved = resolve))
         sendCommand(win, 'saveBeforeClosing', tab)
@@ -231,14 +253,16 @@ export async function openPath(path: string, { from, index, beside }: OpenOption
   try {
     file = { path, ...(await loadFile(path)) }
   } catch (error) {
+    forgetRecent(path)
     dialog.showErrorBox(t('openFailed'), `${path}\n\n${(error as Error).message}`)
     return
   }
   // Another click may have opened it in the meantime.
   if (showExisting()) return
+  addRecent(path)
 
   const win = [from, lastFocused, allWindows()[0]].find((w) => w && !w.window.isDestroyed())
-  if (!win) return void createWindow(file)
+  if (!win) return void createWindow([file])
   const current = activeTab(win)
   const at = win.tabs.indexOf(current)
   if (isBlank(current)) {
@@ -255,7 +279,26 @@ function bringToFront({ window }: AppWindow) {
   if (window.isVisible()) window.focus()
 }
 
-export function createWindow(file: LoadedFile = BLANK) {
+/** Open again what was open when the program was closed, except files that are gone. */
+export async function restoreWindows() {
+  // Opening the first one changes the list.
+  for (const { tabs, active } of [...savedWindows()]) {
+    const files = await Promise.all(
+      tabs.map(async ({ path, draft, position }): Promise<LoadedFile | null> => {
+        if (!path) return { ...BLANK, draft, position }
+        return loadFile(path).then(
+          (file) => ({ path, position, ...file }),
+          () => null,
+        )
+      }),
+    )
+    const found = files.filter((file) => file !== null)
+    const current = files[active]
+    if (found.length) createWindow(found, current ? found.indexOf(current) : 0)
+  }
+}
+
+export function createWindow(files: LoadedFile[] = [BLANK], active = 0) {
   const last = BrowserWindow.getFocusedWindow()?.getPosition()
   const window = new BrowserWindow({
     // Of the page: the toolbar fits on one line.
@@ -275,8 +318,8 @@ export function createWindow(file: LoadedFile = BLANK) {
       nodeIntegration: false,
     },
   })
-  const tab = newTab(window, file)
-  const win: AppWindow = { window, tabs: [tab], active: tab.id, asking: false, closing: false }
+  const tabs = files.map((file) => newTab(window, file))
+  const win: AppWindow = { window, tabs, active: tabs[active]!.id, asking: false, closing: false }
   const id = window.webContents.id
   windows.set(id, win)
   lastFocused = win
@@ -287,6 +330,8 @@ export function createWindow(file: LoadedFile = BLANK) {
   window.on('page-title-updated', (event) => event.preventDefault())
   window.on('closed', () => {
     windows.delete(id)
+    // Those of the last window are opened again next time.
+    if (windows.size) rememberTabs()
     if (lastFocused === win) lastFocused = undefined
   })
   window.on('close', (event) => {

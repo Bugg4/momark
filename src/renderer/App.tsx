@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { TabAction, TabsState } from '../shared/api'
 import { TabStrip } from './components/TabStrip'
 import { DocumentView } from './DocumentView'
@@ -80,14 +80,19 @@ export function App() {
 
   // Kept in the order they were opened: moving a document in the page would
   // make it lose its scroll position.
-  const documents = state.tabs.map(({ id }) => id).sort((a, b) => a - b)
+  // Those opened again from the last time are only read when they are needed.
+  const shown = useRef(new Set<number>())
+  shown.current.add(state.active)
+  const documents = state.tabs
+    .filter(({ id, dirty }) => shown.current.has(id) || dirty)
+    .sort((a, b) => a.id - b.id)
 
   return (
     <div className="app">
       <TabStrip {...state} />
       <div className="documents">
-        {documents.map((id) => (
-          <DocumentView key={id} id={id} active={id === state.active} />
+        {documents.map(({ id, path, dirty }) => (
+          <DocumentView key={id} id={id} active={id === state.active} blank={!path && !dirty} unsaved={dirty} />
         ))}
       </div>
     </div>

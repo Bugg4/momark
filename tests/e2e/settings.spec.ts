@@ -35,6 +35,7 @@ test('categories, search and closing', async ({ momark }) => {
 
   await openSettings(page, 'General')
   await expect(labels).toHaveText([
+    'Save by itself',
     'Language',
     'Show the contents panel',
     'Show the panel of imported documents',

@@ -4,7 +4,9 @@ import { LANGUAGES, type Locale } from '../shared/i18n'
 import { savedLocale, saveLocale, t } from './locale'
 import { IMPORT_FORMATS } from '../importers'
 import { importFilters, importWithDialog, openFile } from './import'
-import { type AppWindow, runTabAction, sendCommand, windowOf, zoom } from './windows'
+import { baseName } from '../core/paths'
+import { clearRecent, recentPaths } from './session'
+import { type AppWindow, openPath, runTabAction, sendCommand, windowOf, zoom } from './windows'
 
 export const MARKDOWN_EXTENSIONS = ['md', 'markdown', 'mdown', 'txt']
 
@@ -74,6 +76,14 @@ export function installMenu() {
     },
   })
 
+  const recent = recentPaths().map(
+    (path): MenuItemConstructorOptions => ({
+      label: baseName(path).replaceAll('&', '&&'), // A single one underlines a letter.
+      toolTip: path,
+      click: (_item, window) => void openPath(path, { from: appWindow(window) }),
+    }),
+  )
+
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       {
@@ -85,6 +95,11 @@ export function installMenu() {
             label: t('open'),
             accelerator: 'CmdOrCtrl+O',
             click: (_item, window) => void openWithDialog(appWindow(window)),
+          },
+          {
+            label: t('recent'),
+            enabled: recent.length > 0,
+            submenu: [...recent, { type: 'separator' }, { label: t('recentClear'), click: clearRecent }],
           },
           { label: t('importMenu'), click: (_item, window) => void importWithDialog(appWindow(window)) },
           tab(t('reopenTab'), 'reopen', 'CmdOrCtrl+Shift+T'),
@@ -109,6 +124,7 @@ export function installMenu() {
           { role: 'pasteAndMatchStyle', label: t('pastePlain') },
           { role: 'selectAll', label: t('selectAll') },
           { type: 'separator' },
+          command(t('findMenu'), 'find', 'CmdOrCtrl+F', pageHandlesKey),
           command(t('noteAdd'), 'note', 'CmdOrCtrl+Alt+F'),
           command(t('settingsMenu'), 'settings', 'CmdOrCtrl+,'),
         ],

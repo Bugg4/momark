@@ -19,6 +19,7 @@ import {
   Quote,
   Redo2,
   Save,
+  Search,
   Settings,
   SquareCode,
   Strikethrough,
@@ -173,6 +174,7 @@ export function Toolbar(props: Props) {
           ))}
         </div>
         <div className="toolbar-end">
+          <Tool icon={Search} label={t('find')} shortcut="Ctrl+F" onClick={() => onCommand('find')} />
           <Tool icon={Settings} label={t('settings')} shortcut="Ctrl+," onClick={() => onCommand('settings')} />
         </div>
       </div>

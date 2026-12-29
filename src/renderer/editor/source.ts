@@ -1,6 +1,7 @@
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { redo, undo } from '@codemirror/commands'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { openSearchPanel } from '@codemirror/search'
 import { EditorState } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
@@ -14,10 +15,10 @@ import { baseName, encodeUrl } from '../../core/paths'
 import { type DocumentSettings, readSettings, writeSettings } from '../../core/settings'
 import { placeToSource, sourceToPlace } from '../../core/places'
 import { selectEntries, type TocEntry } from '../../core/toc'
-import type { PickedFile } from '../../shared/api'
+import type { PickedFile, Position } from '../../shared/api'
 import { t } from '../i18n'
 import { flash } from './flash'
-import type { DocumentEditor, EditorHost, MenuItem, Position } from './types'
+import type { DocumentEditor, EditorHost, MenuItem } from './types'
 
 /** Uses the colours of app.css, so it follows light and dark mode. */
 const colours = HighlightStyle.define([
@@ -90,6 +91,15 @@ export class SourceEditor implements DocumentEditor {
           EditorView.lineWrapping,
           EditorState.phrases.of(window.momark.locale === 'it' ? ITALIAN : {}),
           EditorView.contentAttributes.of({ spellcheck: 'true' }),
+          EditorView.domEventHandlers({
+            drop: (event, view) => {
+              const files = [...(event.dataTransfer?.files ?? [])]
+              if (!files.length) return false
+              event.preventDefault()
+              host.onDropFiles(files, view.posAtCoords({ x: event.clientX, y: event.clientY }, false))
+              return true
+            },
+          }),
           EditorView.updateListener.of((update) => {
             if (!update.docChanged) return
             host.onChange()
@@ -223,6 +233,18 @@ export class SourceEditor implements DocumentEditor {
   insertImage(file: PickedFile) {
     this.view.dispatch(this.view.state.replaceSelection(`!${markdownLink(file)}`))
     this.focus()
+  }
+
+  insertImages(files: PickedFile[], at: number) {
+    const from = Math.min(at, this.view.state.doc.length)
+    const insert = files.map((file) => `!${markdownLink(file)}`).join('\n\n')
+    this.view.dispatch({ changes: { from, insert }, selection: { anchor: from + insert.length } })
+    this.focus()
+  }
+
+  find() {
+    this.focus()
+    openSearchPanel(this.view)
   }
 
   /** Insert below the current line, separated by blank lines. */

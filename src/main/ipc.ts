@@ -1,17 +1,18 @@
-import { existsSync } from 'node:fs'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { constants, existsSync } from 'node:fs'
+import { copyFile, mkdir, writeFile } from 'node:fs/promises'
 import { dirname, extname, join } from 'node:path'
 import { dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, shell } from 'electron'
 import { exportSingleFile } from '../core/export'
 import { baseName, encodeUrl, isExternal, pathKey, relativeFrom, resolveFrom, stem } from '../core/paths'
 import { isLocale } from '../shared/i18n'
 import { rebaseMarkdown } from '../core/rebase'
-import type { OpenedDocument, PickedFile, SaveMode, SaveResult } from '../shared/api'
+import type { OpenedDocument, PickedFile, Position, RecentDocument, SaveMode, SaveResult } from '../shared/api'
 import { IMAGE_EXTENSIONS } from './assets'
 import { DEFAULT_FORMAT, loadFile, modifiedAt, saveFile } from './files'
 import { savedLocale, t } from './locale'
 import { MARKDOWN_EXTENSIONS, openWithDialog, saveLanguage } from './menu'
 import { showContextMenu } from './context-menu'
+import { addRecent, recentPaths } from './session'
 import {
   allDocuments,
   allWindows,
@@ -21,6 +22,7 @@ import {
   moveTab,
   openPath,
   publishTab,
+  rememberTabs,
   runTabAction,
   selectTab,
   tabsState,
@@ -76,7 +78,23 @@ export function registerIpc() {
   ipcMain.handle('chapter:pick', inTab(pickChapters))
   ipcMain.handle('image:pick', inTab(pickImage))
   ipcMain.handle('image:paste', inTab(savePastedImage))
+  ipcMain.handle('image:add', inTab(addImage))
   ipcMain.on('document:dirty', inTab(setDirty))
+  ipcMain.on(
+    'document:draft',
+    inTab((doc, draft: string) => {
+      if (doc.path || !doc.dirty) return
+      doc.draft = draft
+      rememberTabs()
+    }),
+  )
+  ipcMain.on(
+    'document:position',
+    inTab((doc, position: Position) => {
+      doc.position = position
+      rememberTabs()
+    }),
+  )
   ipcMain.on(
     'document:saved-before-closing',
     inTab((doc, saved: boolean) => doc.onSaved?.(saved)),
@@ -90,18 +108,32 @@ export function registerIpc() {
     'document:open',
     inWindow((win) => openWithDialog(win)),
   )
+  ipcMain.handle('recent:get', getRecent)
+  ipcMain.on(
+    'recent:open',
+    inWindow((win, path: string) => recentPaths().includes(path) && openPath(path, { from: win })),
+  )
   ipcMain.on('link:open', inWindow(openLink))
   ipcMain.on('context-menu:show', inWindow(showContextMenu))
 }
 
 function getDocument(doc: DocumentTab): OpenedDocument {
-  setDirty(doc, false) // The page starts again from the file.
-  return { path: doc.path, text: doc.text }
+  const { path, text, draft, position } = doc
+  if (draft === undefined) setDirty(doc, false) // The page starts again from the file.
+  return { path, text, draft, position }
+}
+
+function getRecent(): RecentDocument[] {
+  const open = new Set(allDocuments().map(({ path }) => path && pathKey(path)))
+  return recentPaths()
+    .filter((path) => !open.has(pathKey(path)) && existsSync(path))
+    .map((path) => ({ path, name: baseName(path), folder: dirname(path) }))
 }
 
 function setDirty(doc: DocumentTab, dirty: boolean) {
   if (doc.dirty === dirty) return
   doc.dirty = dirty
+  if (!dirty) doc.draft = undefined
   publishTab(doc)
 }
 
@@ -125,6 +157,14 @@ function trackSave(doc: DocumentTab, text: string, mode: SaveMode): Promise<Save
 
 async function save(doc: DocumentTab, text: string, mode: SaveMode): Promise<SaveResult> {
   const oldPath = doc.path
+  const quiet = mode === 'autosave'
+  if (quiet) {
+    // Not while the user is deciding whether to save.
+    if (!oldPath || windowOf(doc.window.webContents.id)?.asking) return { saved: false, later: true }
+    // Changes made by other programs are never replaced without asking.
+    const now = await modifiedAt(oldPath).catch(() => null)
+    if (now !== doc.mtime) return { saved: false }
+  }
   if (mode === 'saveFirst' && !oldPath) {
     const { response } = await dialog.showMessageBox(doc.window, {
       type: 'info',
@@ -140,17 +180,18 @@ async function save(doc: DocumentTab, text: string, mode: SaveMode): Promise<Sav
   const path = mode === 'saveAs' || !oldPath ? await askWhereToSave(doc, text) : oldPath
   if (!path) return { saved: false }
   const moved = oldPath !== null && pathKey(oldPath) !== pathKey(path)
-  if (!moved && oldPath && !(await mayOverwrite(doc))) return { saved: false }
+  if (!quiet && !moved && oldPath && !(await mayOverwrite(doc))) return { saved: false }
 
   try {
     const content = moved ? rebaseMarkdown(text, oldPath, path) : text
     const mtime = await saveFile(path, content, doc.format)
-    Object.assign(doc, { path, text: content, mtime, dirty: false })
+    Object.assign(doc, { path, text: content, mtime, dirty: false, draft: undefined })
+    if (!quiet) addRecent(path)
     publishTab(doc)
     for (const { window } of allWindows()) window.webContents.send('file-saved')
     return { saved: true, path, text: content }
   } catch (error) {
-    dialog.showErrorBox(t('saveFailed'), `${path}\n\n${(error as Error).message}`)
+    if (!quiet) dialog.showErrorBox(t('saveFailed'), `${path}\n\n${(error as Error).message}`)
     return { saved: false }
   }
 }
@@ -245,6 +286,32 @@ async function savePastedImage(doc: DocumentTab, data: Uint8Array, mime: string)
     while (existsSync(file())) number++
     await writeFile(file(), data, { flag: 'wx' })
     return picked(doc, file())
+  } catch (error) {
+    dialog.showErrorBox(t('saveFailed'), (error as Error).message)
+    return null
+  }
+}
+
+/**
+ * A picture dropped on the document. It is copied to the "images" folder, as it
+ * may come from the desktop or a camera, unless it already is with the document.
+ */
+async function addImage(doc: DocumentTab, source: string): Promise<PickedFile | null> {
+  const extension = extname(source)
+  if (!doc.path || !IMAGE_EXTENSIONS.includes(extension.slice(1).toLowerCase())) return null
+  if (!/^(\.\.\/|\/|\w:)/.test(relativeFrom(doc.path, source))) return picked(doc, source)
+  try {
+    const folder = join(dirname(doc.path), 'images')
+    await mkdir(folder, { recursive: true })
+    for (let number = 1; ; number++) {
+      const target = join(folder, `${stem(source)}${number > 1 ? `-${number}` : ''}${extension}`)
+      try {
+        await copyFile(source, target, constants.COPYFILE_EXCL)
+        return { ...picked(doc, target), name: stem(source) }
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
+      }
+    }
   } catch (error) {
     dialog.showErrorBox(t('saveFailed'), (error as Error).message)
     return null

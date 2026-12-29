@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { AppCommand, MomarkApi, TabsState } from '../shared/api'
 import { DEFAULT_LOCALE, type Locale } from '../shared/i18n'
 
@@ -25,6 +25,10 @@ const api: MomarkApi = {
   reloadIfChanged: (tab) => ipcRenderer.invoke('document:reload-if-changed', tab),
   setDirty: (tab, dirty) => ipcRenderer.send('document:dirty', tab, dirty),
   openDocument: () => ipcRenderer.send('document:open'),
+  recentDocuments: () => ipcRenderer.invoke('recent:get'),
+  openRecent: (path) => ipcRenderer.send('recent:open', path),
+  keepDraft: (tab, text) => ipcRenderer.send('document:draft', tab, text),
+  setPosition: (tab, position) => ipcRenderer.send('document:position', tab, position),
   save: (tab, text, mode) => ipcRenderer.invoke('document:save', tab, text, mode),
   exportSingleFile: (tab, text) => ipcRenderer.invoke('document:export', tab, text),
   answerSaved: (tab, saved) => ipcRenderer.send('document:saved-before-closing', tab, saved),
@@ -32,6 +36,15 @@ const api: MomarkApi = {
   pickChapters: (tab) => ipcRenderer.invoke('chapter:pick', tab),
   pickImage: (tab) => ipcRenderer.invoke('image:pick', tab),
   savePastedImage: (tab, data, mime) => ipcRenderer.invoke('image:paste', tab, data, mime),
+  addImages: async (tab, files) => {
+    const images = files.map(async (file) => {
+      // Dragged from a web page, a picture has no path.
+      const path = webUtils.getPathForFile(file)
+      if (path) return ipcRenderer.invoke('image:add', tab, path)
+      return ipcRenderer.invoke('image:paste', tab, new Uint8Array(await file.arrayBuffer()), file.type)
+    })
+    return (await Promise.all(images)).filter(Boolean)
+  },
   openLink: (url, fromFile) => ipcRenderer.send('link:open', url, fromFile),
   onContextMenu: (listener) => on<[]>('context-menu', listener),
   showContextMenu: (labels) => ipcRenderer.send('context-menu:show', labels),
