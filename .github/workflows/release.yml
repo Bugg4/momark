@@ -31,6 +31,7 @@ jobs:
           name: test-results
           path: test-results
           if-no-files-found: ignore
+          retention-days: 1
 
   windows:
     runs-on: windows-latest
@@ -51,24 +52,36 @@ jobs:
       - name: Install it
         shell: pwsh
         run: |
-          $setup = Get-Item release/MoMark-Setup-*.exe
-          Start-Process $setup -ArgumentList '/S' -Wait
-          $program = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter MoMark.exe | Select-Object -First 1
+          Start-Process release/momark.exe -ArgumentList '/S' -Wait
+          $program = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter MoMark-editor.exe | Select-Object -First 1
           if (-not $program) { throw 'MoMark was not installed' }
           "MOMARK_EXE=$($program.FullName)" >> $env:GITHUB_ENV
       - name: Try the installed program
         run: pnpm test:windows
+      - name: Update it while it is open
+        shell: pwsh
+        run: |
+          Start-Process $env:MOMARK_EXE
+          Start-Sleep 5
+          if (-not (Get-Process MoMark-editor -ErrorAction SilentlyContinue)) { throw 'MoMark did not start' }
+          $setup = Start-Process release/momark.exe -ArgumentList '/S' -Wait -PassThru
+          if ($setup.ExitCode -ne 0) { throw "The update failed: $($setup.ExitCode)" }
+          if (-not (Test-Path $env:MOMARK_EXE)) { throw 'MoMark is gone after the update' }
+          if (Get-Process MoMark-editor -ErrorAction SilentlyContinue) { throw 'The old MoMark was not closed' }
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: failure()
         with:
-          name: windows-screenshots
+          name: windows-results
           path: test-results
           if-no-files-found: ignore
+          retention-days: 1
+      # Only to hand it to the next job, or to download it after a trial run.
       - uses: actions/upload-artifact@v7
         with:
-          name: installer
-          path: release/MoMark-Setup-*.exe
+          name: momark
+          path: release/momark.exe
           if-no-files-found: error
+          retention-days: 1
 
   release:
     if: github.ref_type == 'tag'
@@ -77,11 +90,19 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write
+      actions: write
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: installer
-      - run: gh release create "$GITHUB_REF_NAME" MoMark-Setup-*.exe --verify-tag --generate-notes --title "MoMark ${GITHUB_REF_NAME#v}"
+          name: momark
+      - run: gh release create "$GITHUB_REF_NAME" momark.exe --verify-tag --generate-notes --title "MoMark ${GITHUB_REF_NAME#v}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+      # It is in the release now: do not keep it twice.
+      - run: |
+          gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[].id' |
+            xargs -I{} gh api -X DELETE "repos/$GH_REPO/actions/artifacts/{}"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

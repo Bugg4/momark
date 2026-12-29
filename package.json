@@ -1,7 +1,7 @@
 {
   "name": "momark",
   "productName": "MoMark",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A simple WYSIWYG Markdown editor",
   "author": "Marco",
   "license": "MIT",
