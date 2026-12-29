@@ -51,6 +51,7 @@ import type { PickedFile } from '../../shared/api'
 import { t } from '../i18n'
 import { behaviour } from './behaviour'
 import { directivesRemark, includeSchema, tocInputRule, tocSchema } from './directives'
+import { ghosts } from './ghosts'
 import { ChapterView, ImageView, LiveViews, safeImageSchema, TocView } from './node-views'
 import { omissionsRemark, omittableHeadingSchema } from './omissions'
 import type { DocumentEditor, EditorHost, FormatAction, FormatState, MenuItem } from './types'
@@ -107,6 +108,7 @@ export class FormattedEditor implements DocumentEditor {
       .use($view(tocSchema.node, () => () => new TocView(live)))
       .use($view(imageSchema.node, () => (node) => new ImageView(node, host.getPath)))
       .use(behaviour(host, notify))
+      .use(ghosts)
       .use(history)
       .use(clipboard)
       .use(trailing)

@@ -3,13 +3,15 @@
   min-height: 100%;
 }
 .document {
-  max-width: 800px;
+  max-width: 848px;
   min-height: 100%;
   margin: 0 auto;
-  padding: 40px 48px 35vh;
+  /* The sides have room for the ghosts of headings. */
+  padding: 40px clamp(48px, 7vw, 72px) 35vh;
   outline: none;
   font-size: 17px;
-  line-height: 1.65;
+  /* Enough room between the lines for the ghosts of inline formatting. */
+  line-height: 1.8;
   white-space: pre-wrap;
   overflow-wrap: break-word;
 }
@@ -25,18 +27,78 @@
   font-weight: 650;
   scroll-margin-top: 20px;
 }
-/* Left out of the contents: a mark in the margin. */
-.document [data-omitted] {
-  position: relative;
-}
-.document [data-omitted]::before {
+/* Left out of the contents: a mark after the text, where it is in nobody's way. */
+.document [data-omitted]::after {
   content: '⊘';
   position: absolute;
-  top: 0;
-  left: -20px;
+  margin-left: 10px;
   color: var(--muted);
-  /* Smaller, but as tall as a line of the heading. */
-  font: 400 0.6em / 2.083 var(--ui);
+  /* A fixed size, on the middle of the heading's line. */
+  font: 400 15px / 1lh var(--ui);
+}
+
+/*
+ * Ghosts: the Markdown characters behind the formatting at the cursor; see
+ * ghosts.ts. All are out of the flow, so the text never moves.
+ */
+.document :is(h1, h2, h3, h4, h5, h6, pre) {
+  position: relative;
+}
+.ProseMirror-focused [data-ghost]::before,
+.ProseMirror-focused pre[data-ghost]::after,
+.ProseMirror-focused [data-ghost-before]::before,
+.ProseMirror-focused [data-ghost-after]::after {
+  position: absolute;
+  color: var(--muted);
+  white-space: pre;
+  pointer-events: none;
+}
+/* In the margin, with the size and the space it has in the source. */
+.ProseMirror-focused [data-ghost]::before {
+  content: attr(data-ghost);
+  right: 100%;
+  opacity: 0.75;
+}
+/* The fences go in the padding above and below the code. */
+.ProseMirror-focused pre[data-ghost]::before,
+.ProseMirror-focused pre[data-ghost]::after {
+  right: auto;
+  left: 16px;
+  font: 12px/18px var(--mono);
+}
+.ProseMirror-focused pre[data-ghost]::before {
+  top: 0;
+}
+.ProseMirror-focused pre[data-ghost]::after {
+  content: '```';
+  bottom: 0;
+}
+/* On the line they would cover the words next to them: they go just above it. */
+.ProseMirror-focused [data-ghost-before]::before,
+.ProseMirror-focused [data-ghost-after]::after {
+  margin-top: -2px;
+  font: 600 16px/14px var(--mono);
+}
+/* A backtick is drawn at the top of its line. */
+.ProseMirror-focused code [data-ghost-before]::before,
+.ProseMirror-focused code [data-ghost-after]::after {
+  margin-top: 3px;
+  font-size: 20px;
+}
+/* Addresses are long. */
+.ProseMirror-focused [data-ghost-before*='[']::before,
+.ProseMirror-focused [data-ghost-after*='](']::after {
+  max-width: 300px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 400 11px/12px var(--mono);
+}
+.ProseMirror-focused [data-ghost-before]::before {
+  content: attr(data-ghost-before);
+  translate: -100%;
+}
+.ProseMirror-focused [data-ghost-after]::after {
+  content: attr(data-ghost-after);
 }
 .document h1 {
   font-size: 2em;
@@ -80,7 +142,7 @@
   font: 0.88em var(--mono);
 }
 .document pre {
-  padding: 14px 16px;
+  padding: 18px 16px;
   overflow-x: auto;
   border-radius: 7px;
   background: var(--desk);
