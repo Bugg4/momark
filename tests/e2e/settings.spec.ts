@@ -34,7 +34,11 @@ test('categories, search and closing', async ({ momark }) => {
   await expect(page.locator('.document')).toBeFocused()
 
   await openSettings(page, 'General')
-  await expect(labels).toHaveText(['Language', 'Show the contents panel'])
+  await expect(labels).toHaveText([
+    'Language',
+    'Show the contents panel',
+    'Show the panel of imported documents',
+  ])
   await page.mouse.click(5, 300) // Outside.
   await expect(page.locator('dialog')).toHaveCount(0)
 

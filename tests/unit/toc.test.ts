@@ -40,7 +40,7 @@ test('omission comments: above, trailing, other spelling, nested, not before oth
     `> ${OMIT_COMMENT}\n> ## D`,
     `${OMIT_COMMENT}\n\ntext\n\n## E`,
   ].join('\n\n')
-  const outline = await readOutline(text, null, async () => null)
+  const { items: outline } = await readOutline(text, null, async () => null)
   expect(outline.map((item) => [item.text, item.kind === 'heading' && item.omitted])).toEqual([
     ['A', true],
     ['B', true],
@@ -56,7 +56,7 @@ test('the outline follows chapters and knows where things are', async () => {
     '/b/ch/1.md': '[toc]\n\n## One\n\n!include [Two](2.md)\n\n!include [Loop](../main.md)\n',
     '/b/ch/2.md': '### Two\n',
   }
-  const outline = await readOutline(main, '/b/main.md', async (path) => files[path] ?? null)
+  const { items: outline, imports } = await readOutline(main, '/b/main.md', async (path) => files[path] ?? null)
   const include = main.indexOf('!include')
   expect(outline.map(({ kind, text, offset, chapter }) => [kind, text, offset, chapter])).toEqual([
     ['heading', 'Book', main.indexOf('# Book'), null],
@@ -64,6 +64,18 @@ test('the outline follows chapters and knows where things are', async () => {
     ['heading', 'One', include, '/b/ch/1.md'],
     ['heading', 'Two', include, '/b/ch/2.md'],
     ['figure', 'Cat', main.indexOf('![Cat]'), null],
+  ])
+  expect(imports).toEqual([
+    {
+      label: 'One',
+      url: 'ch/1.md',
+      from: '/b/main.md',
+      problem: null,
+      children: [
+        { label: 'Two', url: '2.md', from: '/b/ch/1.md', problem: null, children: [] },
+        { label: 'Loop', url: '../main.md', from: '/b/ch/1.md', problem: 'loop', children: [] },
+      ],
+    },
   ])
 })
 

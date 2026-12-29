@@ -3,6 +3,7 @@ import { pathKey, resolveFrom } from '../core/paths'
 import { DEFAULT_SETTINGS } from '../core/settings'
 import type { AppCommand, OpenedDocument, SaveMode } from '../shared/api'
 import { ImageLabelDialog } from './components/ImageLabelDialog'
+import { ImportsPanel } from './components/ImportsPanel'
 import { LinkDialog } from './components/LinkDialog'
 import { SettingsDialog } from './components/SettingsDialog'
 import { TocPanel } from './components/TocPanel'
@@ -12,7 +13,7 @@ import { SourceEditor } from './editor/source'
 import type { DocumentEditor, EditorHost, FormatState, MenuItem, Outline } from './editor/types'
 import { fontStack } from './fonts'
 import { t } from './i18n'
-import { changeSettings, getSettings, useSettings } from './settings'
+import { changeSettings, getSettings, useNarrowWindow, useSettings } from './settings'
 
 const { momark } = window
 
@@ -53,10 +54,15 @@ export function DocumentView({ id, active }: Props) {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [outline, setOutline] = useState<Outline>({
     entries: [],
+    imports: [],
     settings: DEFAULT_SETTINGS,
     levels: [],
   })
   const settings = useSettings()
+  // Two panels would leave no room for the text.
+  const narrow = useNarrowWindow()
+  const [importsOverride, setImportsOverride] = useState(false)
+  const importsOpen = narrow ? importsOverride : settings.importsOpen
 
   const updateDirty = useCallback(() => {
     const now = startedDirty.current || (editor.current?.isChanged() ?? false)
@@ -212,6 +218,10 @@ export function DocumentView({ id, active }: Props) {
         return void toggleSource()
       case 'togglePanel':
         return changeSettings({ panelOpen: !getSettings().panelOpen })
+      case 'toggleImports':
+        // In a small window it is opened for a moment, not for good.
+        if (narrow) return setImportsOverride(!importsOpen)
+        return changeSettings({ importsOpen: !importsOpen })
       case 'settings':
         return setSettingsOpen(true)
       case 'undo':
@@ -325,6 +335,11 @@ export function DocumentView({ id, active }: Props) {
           ref={container}
           className={sourceMode ? 'page source' : 'page'}
           style={{ '--document-font': fontStack(outline.settings.font) } as CSSProperties}
+        />
+        <ImportsPanel
+          open={importsOpen}
+          imports={outline.imports}
+          onToggle={() => run('toggleImports')}
         />
       </div>
       {notice && (

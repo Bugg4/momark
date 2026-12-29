@@ -103,6 +103,7 @@ export function installMenu() {
         submenu: [
           command(`${t('viewDocument')} / ${t('viewSource')}`, 'toggleSource', 'CmdOrCtrl+/'),
           command(t('tocPanel'), 'togglePanel', 'CmdOrCtrl+Shift+L'),
+          command(t('imports'), 'toggleImports', 'CmdOrCtrl+Shift+D'),
           { type: 'separator' },
           tab(t('nextTab'), 'next', 'Ctrl+Tab'),
           tab(t('previousTab'), 'previous', 'Ctrl+Shift+Tab'),

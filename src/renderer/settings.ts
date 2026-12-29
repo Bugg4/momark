@@ -5,7 +5,10 @@ import { useSyncExternalStore } from 'react'
  * document is in the document: see core/settings.ts.
  */
 export interface Settings {
+  /** The table of contents, on the left. */
   panelOpen: boolean
+  /** The imported documents, on the right. */
+  importsOpen: boolean
 }
 
 const KEY = 'settings'
@@ -14,10 +17,10 @@ const listeners = new Set<() => void>()
 
 function read(): Settings {
   try {
-    const stored = JSON.parse(localStorage.getItem(KEY) ?? '{}') as { panelOpen?: unknown } | null
-    return { panelOpen: stored?.panelOpen !== false }
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Record<string, unknown> | null
+    return { panelOpen: stored?.panelOpen !== false, importsOpen: stored?.importsOpen !== false }
   } catch {
-    return { panelOpen: true } // Damaged settings are not worth an error message.
+    return { panelOpen: true, importsOpen: true } // Damaged settings are not worth an error message.
   }
 }
 
@@ -41,3 +44,14 @@ const subscribe = (listener: () => void) => {
 }
 
 export const useSettings = () => useSyncExternalStore(subscribe, getSettings)
+
+const narrowWindow = window.matchMedia('(width < 900px)')
+
+export const useNarrowWindow = () =>
+  useSyncExternalStore(
+    (listener) => {
+      narrowWindow.addEventListener('change', listener)
+      return () => narrowWindow.removeEventListener('change', listener)
+    },
+    () => narrowWindow.matches,
+  )

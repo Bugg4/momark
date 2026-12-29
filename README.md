@@ -41,6 +41,8 @@ keys of Google Chrome: Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+Tab, Ctrl+1…9, Ctrl+
 Up/Down (with Shift to move the tab), Ctrl+N for a window. The main process owns the
 list of tabs (`main/windows.ts`); the page keeps one `DocumentView` alive for each.
 
+A second panel, on the right (Ctrl+Shift+D), has the tree of the imported documents.
+
 Headings can be numbered (`1.2.3`, `A.B.C`, `A.b.c`…), across chapters too. The
 numbers are only shown; the export writes them (`core/numbering.ts`).
 

@@ -1,3 +1,4 @@
+import type { ImportNode } from '../../core/imports'
 import type { DocumentSettings } from '../../core/settings'
 import type { TocEntry } from '../../core/toc'
 import type { PickedFile } from '../../shared/api'
@@ -44,6 +45,7 @@ export type OutlineEntry = Omit<TocEntry, 'item'>
 
 export interface Outline {
   entries: OutlineEntry[]
+  imports: ImportNode[]
   settings: DocumentSettings
   /** Levels of all headings, also those that are not listed. */
   levels: number[]

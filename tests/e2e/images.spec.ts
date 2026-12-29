@@ -27,7 +27,7 @@ async function drag(page: Page, dx: number, drop = true) {
 
 test('drag the corner, undo, cancel, and go back to the original size', async ({ momark }) => {
   const { app, page } = momark
-  await (await app.browserWindow(page)).evaluate((w) => w.setSize(1200, 900))
+  await (await app.browserWindow(page)).evaluate((w) => w.setSize(1400, 900))
   await expect.poll(() => width(page)).toBe(640)
   await expect(page.locator('.chapter img')).toHaveCSS('width', '50px')
 

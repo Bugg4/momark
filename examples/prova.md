@@ -94,7 +94,7 @@ Un indirizzo semplice: https://commonmark.org. Un [altro documento](libro.md), c
 
 ## Capitoli importati
 
-Nel sorgente c'è solo il riferimento al file. Un clic sul capitolo lo apre in una nuova scheda; Ctrl+W la chiude e torna qui.
+Nel sorgente c'è solo il riferimento al file. Un clic sul capitolo lo apre in una nuova scheda; Ctrl+W la chiude e torna qui. Il pannello a destra mostra l'albero dei documenti importati.
 
 !include [Primo capitolo](capitoli/01-primo.md)
 

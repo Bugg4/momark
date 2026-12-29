@@ -6,6 +6,7 @@ import { EditorView } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import { basicSetup } from 'codemirror'
 import { INCLUDE_KEYWORD } from '../../core/directives'
+import type { ImportNode } from '../../core/imports'
 import { splitFrontMatter } from '../../core/frontmatter'
 import { OMIT_COMMENT } from '../../core/omissions'
 import { type OutlineItem, readOutline } from '../../core/outline'
@@ -66,6 +67,7 @@ export class SourceEditor implements DocumentEditor {
   private readonly view: EditorView
   private saved: EditorState['doc']
   private outline: OutlineItem[] = []
+  private imports: ImportNode[] = []
   private entries: TocEntry<OutlineItem>[] = []
   private timer: ReturnType<typeof setTimeout> | undefined
   private run = 0
@@ -121,7 +123,8 @@ export class SourceEditor implements DocumentEditor {
     const outline = await readOutline(this.getText(), this.host.getPath(), window.momark.readChapter)
     // Changed meanwhile: the timer is running again.
     if (run !== this.run || doc !== this.view.state.doc) return
-    this.outline = outline.map((item) => (item.kind === 'contents' ? { ...item, text: t('toc') } : item))
+    this.imports = outline.imports
+    this.outline = outline.items.map((item) => (item.kind === 'contents' ? { ...item, text: t('toc') } : item))
     this.refreshOutline()
   }
 
@@ -130,6 +133,7 @@ export class SourceEditor implements DocumentEditor {
     this.entries = selectEntries(this.outline, settings.toc)
     this.host.onOutline({
       entries: this.entries.map(({ kind, text, number, depth }) => ({ kind, text, number, depth })),
+      imports: this.imports,
       settings,
       levels: this.outline.flatMap((item) => (item.kind === 'heading' ? [item.depth] : [])),
     })

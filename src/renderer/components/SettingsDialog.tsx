@@ -60,7 +60,7 @@ interface Props {
 export function SettingsDialog({ outline, onSettings, onClose }: Props) {
   const { settings, levels } = outline
   const { font, toc, numbering } = settings
-  const { panelOpen } = useSettings()
+  const { panelOpen, importsOpen } = useSettings()
   const dialog = useRef<HTMLDialogElement>(null)
   const [category, setCategory] = useState<Category>('appearance')
   const [search, setSearch] = useState('')
@@ -203,6 +203,13 @@ export function SettingsDialog({ outline, onSettings, onClose }: Props) {
       label: t('tocPanelShow'),
       hint: t('tocPanelHint'),
       control: checkbox('panel', panelOpen, (open) => changeSettings({ panelOpen: open })),
+    },
+    {
+      id: 'imports',
+      category: 'general',
+      label: t('importsPanelShow'),
+      hint: t('importsPanelHint'),
+      control: checkbox('imports', importsOpen, (open) => changeSettings({ importsOpen: open })),
     },
   ]
 

@@ -5,7 +5,7 @@ import { resolveFrom } from '../../core/paths'
 import type { DocumentSettings } from '../../core/settings'
 import { numberItems, selectEntries, type TocEntry, type TocItem } from '../../core/toc'
 import { t } from '../i18n'
-import { message, openChapterAt, renderChapter, type Sources } from './chapters'
+import { message, openChapterAt, readImports, renderChapter, type Sources } from './chapters'
 import type { EditorHost, OutlineEntry } from './types'
 
 type Target = TocItem & { element: HTMLElement }
@@ -69,7 +69,7 @@ export class LiveViews {
       const entries = this.entries.map(({ kind, text, number, depth }) => ({ kind, text, number, depth }))
       for (const toc of this.tocs) toc.draw(entries)
       const levels = targets.flatMap((target) => (target.kind === 'heading' ? [target.depth] : []))
-      this.host.onOutline({ entries, settings, levels })
+      this.host.onOutline({ entries, imports: readImports(root), settings, levels })
     })
   }
 
@@ -118,6 +118,7 @@ export class ChapterView implements NodeView {
     edit.textContent = t('editChapter')
     this.dom.title = t('chapterHint')
     this.dom.dataset.include = url
+    this.dom.dataset.label = label
     this.dom.addEventListener('mousedown', ({ clientX, clientY }) => (this.pressed = [clientX, clientY]))
     this.dom.addEventListener('click', this.onClick)
     bar.append(name, edit)

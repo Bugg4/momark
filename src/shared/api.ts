@@ -17,7 +17,7 @@ export interface PickedFile {
 export type SaveMode = 'save' | 'saveAs' | 'saveFirst'
 
 /** Things the native menu (or the main process) asks the page to do. */
-export type AppCommand = 'save' | 'saveAs' | 'export' | 'undo' | 'redo' | 'toggleSource' | 'togglePanel' | 'settings' | 'saveBeforeClosing'
+export type AppCommand = 'save' | 'saveAs' | 'export' | 'undo' | 'redo' | 'toggleSource' | 'togglePanel' | 'toggleImports' | 'settings' | 'saveBeforeClosing'
 
 export interface TabInfo {
   id: number

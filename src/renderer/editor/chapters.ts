@@ -2,6 +2,7 @@ import { parserCtx, schemaCtx } from '@milkdown/kit/core'
 import type { Ctx } from '@milkdown/kit/ctx'
 import { DOMSerializer } from '@milkdown/kit/prose/model'
 import { splitFrontMatter } from '../../core/frontmatter'
+import type { ImportNode, ImportProblem } from '../../core/imports'
 import { isExternal, pathKey, resolveFrom } from '../../core/paths'
 import { ASSET_SCHEME } from '../../shared/api'
 import { t } from '../i18n'
@@ -27,6 +28,35 @@ export function openChapterAt(element: Element) {
   if (chapter) window.momark.openLink(chapter.dataset.include!, chapter.dataset.from || null)
 }
 
+/** Says that a file cannot be shown, and why, for the tree of the imports. */
+function problemMessage(problem: ImportProblem, url: string): HTMLElement {
+  const element = message(t(problem === 'loop' ? 'chapterLoop' : 'chapterMissing', { url }), 'error')
+  element.dataset.problem = problem
+  return element
+}
+
+/** The tree of the documents imported in a rendered document. */
+export function readImports(root: Element): ImportNode[] {
+  const top: ImportNode[] = []
+  const nodes = new Map<Element, ImportNode>()
+  for (const element of root.querySelectorAll<HTMLElement>('[data-include]')) {
+    const { label = '', include = '', from } = element.dataset
+    const content = element.querySelector<HTMLElement>(':scope > .chapter-body') ?? element
+    const problem = content.querySelector<HTMLElement>(':scope > [data-problem]')?.dataset.problem
+    const node: ImportNode = {
+      label,
+      url: include,
+      from: from || null,
+      problem: (problem as ImportProblem | undefined) ?? null,
+      children: [],
+    }
+    nodes.set(element, node)
+    const parent = nodes.get(element.parentElement!.closest('[data-include]')!)
+    ;(parent?.children ?? top).push(node)
+  }
+  return top
+}
+
 /** Files a rendered chapter was made from, to know when to render it again. */
 export type Sources = Map<string, string | null>
 
@@ -39,10 +69,10 @@ export async function renderChapter(
   chain: string[] = fromFile ? [pathKey(fromFile)] : [],
 ): Promise<Node> {
   const path = resolveFrom(fromFile, url)
-  if (path && chain.includes(pathKey(path))) return message(t('chapterLoop', { url }), 'error')
+  if (path && chain.includes(pathKey(path))) return problemMessage('loop', url)
   const text = path && (await window.momark.readChapter(path))
   if (path) sources.set(path, text)
-  if (!path || text === null) return message(t('chapterMissing', { url }), 'error')
+  if (!path || text === null) return problemMessage('missing', url)
 
   const { body } = splitFrontMatter(text)
   if (!body.trim()) return message(t('chapterEmpty'), 'info')
