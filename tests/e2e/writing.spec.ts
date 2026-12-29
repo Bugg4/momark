@@ -108,7 +108,7 @@ test.describe('notes', () => {
     // It comes first, so it is number 1.
     await expect
       .poll(() => momark.read('a.md'))
-      .toBe('One two[^1] three.\n\nLast[^2].\n\n[^2]: Old.\n\n[^1]: New\n\n    with two lines.\n')
+      .toBe('One two[^1] three.\n\nLast[^2].\n\n[^1]: New\n\n    with two lines.\n\n[^2]: Old.\n')
 
     await choose(momark, 'Edit the note…')
     await page.locator('.document sup').nth(1).hover()
@@ -121,6 +121,31 @@ test.describe('notes', () => {
     await page.locator('.document sup').first().click({ button: 'right' })
     await momark.command('save')
     await expect.poll(() => momark.read('a.md')).toBe('One two three.\n\nLast[^1].\n\n[^1]: Newer.\n')
+  })
+
+  test.describe('in the middle of the document', () => {
+    const scattered = '# A\n\n[^b]: Named.\n\nx[^2] y[^b]\n\n[^2]: Second.\n\n## B\n\nlast words\n'
+    test.use({ files: { 'a.md': scattered } })
+    test('are gathered at its end, in order', async ({ momark }) => {
+      const { page } = momark
+      await page.locator('.document').focus()
+      await page.keyboard.press('Control+Home')
+      await page.keyboard.press('End')
+      await momark.command('note')
+      await page.getByRole('textbox', { name: 'Note' }).fill('First.')
+      await page.keyboard.press('Enter')
+      await expect(page.locator('.document')).toBeFocused()
+      // The cursor is still after the new number.
+      await page.keyboard.type('!')
+      await momark.command('save')
+      await expect
+        .poll(() => momark.read('a.md'))
+        .toBe('# A[^1]!\n\nx[^2] y[^b]\n\n## B\n\nlast words\n\n[^1]: First.\n\n[^2]: Second.\n\n[^b]: Named.\n')
+      await momark.command('undo')
+      await momark.command('undo')
+      await momark.command('save')
+      await expect.poll(() => momark.read('a.md')).toBe(scattered)
+    })
   })
 
   test('also from the menu, where the cursor is', async ({ momark }) => {
