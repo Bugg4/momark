@@ -1,0 +1,72 @@
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { test as base, _electron, type ElectronApplication, type Page } from '@playwright/test'
+
+export interface App {
+  app: ElectronApplication
+  page: Page
+  dir: string
+  /** Run a File/Edit/View command the way the native menu does. */
+  command(name: string, page?: Page): Promise<void>
+  read(name: string): Promise<string>
+  write(name: string, content: string | Uint8Array): Promise<void>
+  /** Answer the next native dialogs. */
+  onOpenDialog(...names: string[]): Promise<void>
+  onSaveDialog(name: string): Promise<void>
+  onMessageBox(response: number): Promise<void>
+}
+
+interface Options {
+  files: Record<string, string | Uint8Array>
+  open: string | null
+  language: string
+}
+
+export const test = base.extend<Options & { momark: App }>({
+  files: [{}, { option: true }],
+  open: [null, { option: true }],
+  language: ['en', { option: true }],
+  momark: async ({ files, open, language }, use) => {
+    const dir = await mkdtemp(join(tmpdir(), 'momark-'))
+    const write = async (name: string, content: string | Uint8Array) => {
+      await mkdir(dirname(join(dir, name)), { recursive: true })
+      await writeFile(join(dir, name), content)
+    }
+    for (const [name, content] of Object.entries(files)) await write(name, content)
+    const app = await _electron.launch({
+      args: ['--ozone-platform=headless', '.', ...(open ? [join(dir, open)] : [])],
+      env: { ...(process.env as Record<string, string>), MOMARK_USER_DATA: join(dir, '.profile'), MOMARK_LOCALE: language },
+    })
+    const page = await app.firstWindow()
+    await page.locator('.document, .cm-editor').waitFor()
+    await use({
+      app,
+      page,
+      dir,
+      write,
+      read: (name) => readFile(join(dir, name), 'utf8'),
+      command: async (name, target = page) => {
+        const window = await app.browserWindow(target)
+        await window.evaluate((w, command) => w.webContents.send('command', command), name)
+      },
+      onOpenDialog: (...names) =>
+        app.evaluate(({ dialog }, filePaths) => {
+          dialog.showOpenDialog = (async () => ({ canceled: false, filePaths })) as never
+        }, names.map((name) => join(dir, name))),
+      onSaveDialog: (name) =>
+        app.evaluate(({ dialog }, filePath) => {
+          dialog.showSaveDialog = (async () => ({ canceled: false, filePath })) as never
+        }, join(dir, name)),
+      onMessageBox: (response) =>
+        app.evaluate(({ dialog }, answer) => {
+          dialog.showMessageBox = (async () => ({ response: answer })) as never
+        }, response),
+    })
+    await app.evaluate(({ app }) => app.exit(0)).catch(() => {})
+    await app.close().catch(() => {})
+    await rm(dir, { recursive: true, force: true })
+  },
+})
+
+export { expect } from '@playwright/test'

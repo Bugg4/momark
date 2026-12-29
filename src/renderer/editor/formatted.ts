@@ -1,0 +1,298 @@
+import {
+  commandsCtx,
+  defaultValueCtx,
+  Editor,
+  editorViewCtx,
+  editorViewOptionsCtx,
+  preserveSourceCtx,
+  remarkStringifyOptionsCtx,
+  rootCtx,
+} from '@milkdown/kit/core'
+import { clipboard } from '@milkdown/kit/plugin/clipboard'
+import { history } from '@milkdown/kit/plugin/history'
+import { trailing } from '@milkdown/kit/plugin/trailing'
+import {
+  commonmark,
+  createCodeBlockCommand,
+  imageSchema,
+  insertHrCommand,
+  insertImageCommand,
+  removeLinkCommand,
+  remarkPreserveEmptyLinePlugin,
+  setLinkCommand,
+  toggleBlockquoteCommand,
+  toggleBulletListCommand,
+  toggleEmphasisCommand,
+  toggleInlineCodeCommand,
+  toggleOrderedListCommand,
+  toggleStrongCommand,
+  turnIntoTextCommand,
+  wrapInHeadingCommand,
+} from '@milkdown/kit/preset/commonmark'
+import {
+  addColAfterCommand,
+  addRowAfterCommand,
+  getGfmFormat,
+  gfm,
+  insertTableCommand,
+  toggleStrikethroughCommand,
+  toggleTaskListCommand,
+} from '@milkdown/kit/preset/gfm'
+import { redo, undo } from '@milkdown/kit/prose/history'
+import type { Node } from '@milkdown/kit/prose/model'
+import { type Command, TextSelection } from '@milkdown/kit/prose/state'
+import { deleteColumn, deleteRow, deleteTable, isInTable, selectedRect } from '@milkdown/kit/prose/tables'
+import type { EditorView } from '@milkdown/kit/prose/view'
+import { $view, getMarkdown } from '@milkdown/kit/utils'
+import { splitFrontMatter } from '../../core/frontmatter'
+import { baseName, encodeUrl } from '../../core/paths'
+import { STRINGIFY_OPTIONS } from '../../core/style'
+import type { PickedFile } from '../../shared/api'
+import { t } from '../i18n'
+import { behaviour } from './behaviour'
+import { directivesRemark, includeSchema, tocInputRule, tocSchema } from './directives'
+import { ChapterView, ImageView, LiveViews, safeImageSchema, TocView } from './node-views'
+import { omissionsRemark, omittableHeadingSchema } from './omissions'
+import type { DocumentEditor, EditorHost, FormatAction, FormatState, MenuItem } from './types'
+
+/** The WYSIWYG editor: Milkdown plus imported chapters and a live table of contents. */
+export class FormattedEditor implements DocumentEditor {
+  private saved: Node
+
+  private constructor(
+    private readonly editor: Editor,
+    private readonly view: EditorView,
+    private readonly live: LiveViews,
+    private readonly host: EditorHost,
+    /** YAML front matter is kept aside, untouched. */
+    private readonly frontMatter: string,
+  ) {
+    this.saved = view.state.doc
+  }
+
+  static async create(parent: HTMLElement, text: string, host: EditorHost): Promise<FormattedEditor> {
+    const { frontMatter, body } = splitFrontMatter(text)
+    let view: EditorView | null = null
+    const live = new LiveViews(() => view?.dom ?? null, host)
+    const notify = () => {
+      if (!view) return
+      live.updateTocs()
+      host.onChange()
+      host.onFormat(self.format())
+    }
+
+    const editor = Editor.make()
+      .config((ctx) => {
+        ctx.set(rootCtx, parent)
+        ctx.set(defaultValueCtx, body)
+        ctx.set(preserveSourceCtx, true)
+        ctx.update(remarkStringifyOptionsCtx, (options) => ({
+          ...options,
+          ...STRINGIFY_OPTIONS,
+          handlers: { ...options.handlers, ...STRINGIFY_OPTIONS.handlers },
+        }))
+        ctx.set(editorViewOptionsCtx, {
+          attributes: { class: 'document', spellcheck: 'true', 'aria-label': t('viewDocument') },
+        })
+      })
+      .use(directivesRemark)
+      .use(omissionsRemark)
+      // Without this plugin, empty lines are not written as <br /> tags.
+      .use(commonmark.filter((plugin) => !remarkPreserveEmptyLinePlugin.includes(plugin as never)))
+      .use(gfm)
+      .use(safeImageSchema)
+      .use(omittableHeadingSchema)
+      .use([includeSchema, tocSchema, tocInputRule].flat())
+      .use($view(includeSchema.node, (ctx) => (node) => new ChapterView(ctx, node, live)))
+      .use($view(tocSchema.node, () => () => new TocView(live)))
+      .use($view(imageSchema.node, () => (node) => new ImageView(node, host.getPath)))
+      .use(behaviour(host, notify))
+      .use(history)
+      .use(clipboard)
+      .use(trailing)
+
+    try {
+      await editor.create()
+    } catch (error) {
+      await editor.destroy().catch(() => {})
+      parent.replaceChildren()
+      throw error
+    }
+    view = editor.ctx.get(editorViewCtx)
+    const self = new FormattedEditor(editor, view, live, host, frontMatter)
+    live.updateTocs()
+    host.onFormat(self.format())
+    return self
+  }
+
+  getText = () => this.frontMatter + this.editor.action(getMarkdown())
+  isChanged = () => !this.view.state.doc.eq(this.saved)
+  markSaved = () => void (this.saved = this.view.state.doc)
+  focus = () => this.view.focus()
+  undo = () => this.run(undo)
+  redo = () => this.run(redo)
+  refreshChapters = () => this.live.refreshChapters()
+  refreshOutline = () => this.live.updateTocs()
+  reveal = (index: number) => this.live.reveal(index)
+
+  menuForEntry(index: number): MenuItem[] {
+    const element = this.live.elementOf(index)
+    return element ? this.menuFor(element) : []
+  }
+
+  menuFor(target: Element): MenuItem[] {
+    const element = target.closest<HTMLElement>('h1, h2, h3, h4, h5, h6, img')
+    if (!element || !this.view.dom.contains(element)) return []
+    if (element.closest('.chapter')) {
+      const file = element.dataset.from
+      if (!file) return []
+      const url = encodeUrl(baseName(file))
+      return [{ label: t('editChapter'), run: () => window.momark.openLink(url, file) }]
+    }
+    return element.tagName === 'IMG' ? this.imageMenu(element) : this.headingMenu(element)
+  }
+
+  private headingMenu(element: HTMLElement): MenuItem[] {
+    const omitted = element.hasAttribute('data-omitted')
+    const run = () => {
+      if (!element.isConnected) return
+      const $inside = this.view.state.doc.resolve(this.view.posAtDOM(element, 0))
+      if ($inside.parent.type.name !== 'heading') return
+      const attrs = { ...$inside.parent.attrs, omitted: !omitted }
+      this.view.dispatch(this.view.state.tr.setNodeMarkup($inside.before(), undefined, attrs))
+    }
+    return [{ label: t(omitted ? 'tocInclude' : 'tocExclude'), run }]
+  }
+
+  private imageMenu(element: HTMLElement): MenuItem[] {
+    const apply = (alt: string) => {
+      if (!element.isConnected) return
+      const at = this.view.posAtDOM(element, 0)
+      const node = this.view.state.doc.nodeAt(at)
+      if (node?.type.name !== 'image') return
+      this.view.dispatch(this.view.state.tr.setNodeMarkup(at, undefined, { ...node.attrs, alt }))
+    }
+    const run = () => this.host.onEditImageLabel(element.dataset.label ?? '', apply)
+    return [{ label: t('imageLabelEdit'), run }]
+  }
+
+  destroy() {
+    this.live.destroy()
+    void this.editor.destroy()
+  }
+
+  private run(command: Command) {
+    command(this.view.state, this.view.dispatch, this.view)
+    this.focus()
+  }
+
+  private format(): FormatState {
+    const { state } = this.view
+    const format = getGfmFormat(this.editor.ctx, state)
+    const inTable = isInTable(state)
+    return {
+      strong: format.strong,
+      emphasis: format.emphasis,
+      strikethrough: format.strikethrough,
+      inlineCode: format.inlineCode,
+      blockquote: format.blockquote,
+      codeBlock: format.block === 'code_block',
+      headingLevel: format.headingLevel,
+      list: format.list,
+      link: format.link && {
+        href: format.link.href,
+        text: state.doc.textBetween(format.link.from, format.link.to),
+      },
+      inTable,
+      inTableHeader: inTable && selectedRect(state).top === 0,
+    }
+  }
+
+  apply(action: FormatAction) {
+    const commands = this.editor.ctx.get(commandsCtx)
+    const actions: Record<FormatAction, () => unknown> = {
+      strong: () => commands.call(toggleStrongCommand.key),
+      emphasis: () => commands.call(toggleEmphasisCommand.key),
+      strikethrough: () => commands.call(toggleStrikethroughCommand.key),
+      inlineCode: () => commands.call(toggleInlineCodeCommand.key),
+      blockquote: () => commands.call(toggleBlockquoteCommand.key),
+      codeBlock: () =>
+        commands.call(this.format().codeBlock ? turnIntoTextCommand.key : createCodeBlockCommand.key),
+      bullet: () => commands.call(toggleBulletListCommand.key),
+      ordered: () => commands.call(toggleOrderedListCommand.key),
+      task: () => commands.call(toggleTaskListCommand.key),
+      divider: () => commands.call(insertHrCommand.key),
+      table: () => commands.call(insertTableCommand.key, { row: 3, col: 3 }),
+      addRow: () => commands.call(addRowAfterCommand.key),
+      addColumn: () => commands.call(addColAfterCommand.key),
+      deleteRow: () => this.deleteRow(),
+      deleteColumn: () => this.deleteColumn(),
+      deleteTable: () => this.run(deleteTable),
+    }
+    actions[action]()
+    this.focus()
+  }
+
+  /** A Markdown table needs its header and at least one more row. */
+  private deleteRow() {
+    const rect = selectedRect(this.view.state)
+    if (rect.top === 0) return
+    this.run(rect.map.height - (rect.bottom - rect.top) < 2 ? deleteTable : deleteRow)
+  }
+
+  private deleteColumn() {
+    const rect = selectedRect(this.view.state)
+    this.run(rect.right - rect.left >= rect.map.width ? deleteTable : deleteColumn)
+  }
+
+  /** 0 means normal text. */
+  setHeading(level: number) {
+    const commands = this.editor.ctx.get(commandsCtx)
+    if (level) commands.call(wrapInHeadingCommand.key, level)
+    else commands.call(turnIntoTextCommand.key)
+    this.focus()
+  }
+
+  selectedText() {
+    const { from, to } = this.view.state.selection
+    return this.view.state.doc.textBetween(from, to, ' ')
+  }
+
+  /** Returns false if the address is not acceptable. */
+  setLink(href: string, text: string): boolean {
+    const done = this.editor.ctx.get(commandsCtx).call(setLinkCommand.key, { href, text })
+    if (done) this.focus()
+    return done
+  }
+
+  removeLink() {
+    this.editor.ctx.get(commandsCtx).call(removeLinkCommand.key)
+    this.focus()
+  }
+
+  insertImage({ url, name }: PickedFile) {
+    this.editor.ctx.get(commandsCtx).call(insertImageCommand.key, { src: url, alt: name })
+    this.focus()
+  }
+
+  insertToc = () => this.insertBlocks([tocSchema.type(this.editor.ctx).create()])
+  insertIncludes = (files: PickedFile[]) =>
+    this.insertBlocks(
+      files.map(({ url, name }) => includeSchema.type(this.editor.ctx).create({ url, label: name })),
+    )
+
+  /** Insert at top level: after the current block, or in place of an empty paragraph. */
+  private insertBlocks(nodes: Node[]) {
+    const { state } = this.view
+    const { $to } = state.selection
+    const block = $to.depth ? $to.node(1) : null
+    const end = $to.depth ? $to.after(1) : $to.pos
+    const replaces = block?.type.name === 'paragraph' && block.content.size === 0
+    const start = replaces ? $to.before(1) : end
+    const tr = state.tr.replaceWith(start, end, nodes)
+    const after = start + nodes.reduce((size, node) => size + node.nodeSize, 0)
+    if (!tr.doc.resolve(after).nodeAfter?.isTextblock) tr.insert(after, state.schema.nodes.paragraph!.create())
+    this.view.dispatch(tr.setSelection(TextSelection.create(tr.doc, after + 1)).scrollIntoView())
+    this.focus()
+  }
+}

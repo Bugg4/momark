@@ -1,0 +1,279 @@
+/* The formatted document. */
+.milkdown {
+  min-height: 100%;
+}
+.document {
+  max-width: 800px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 40px 48px 35vh;
+  outline: none;
+  font-size: 17px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.document > :first-child {
+  margin-top: 0;
+}
+.document :is(p, ul, ol, blockquote, pre, table) {
+  margin: 0 0 0.85em;
+}
+.document :is(h1, h2, h3, h4, h5, h6) {
+  margin: 1.5em 0 0.5em;
+  line-height: 1.25;
+  font-weight: 650;
+  scroll-margin-top: 20px;
+}
+/* Left out of the contents: a mark in the margin. */
+.document [data-omitted] {
+  position: relative;
+}
+.document [data-omitted]::before {
+  content: '⊘';
+  position: absolute;
+  top: 0;
+  left: -20px;
+  color: var(--muted);
+  /* Smaller, but as tall as a line of the heading. */
+  font: 400 0.6em / 2.083 var(--ui);
+}
+.document h1 {
+  font-size: 2em;
+}
+.document h2 {
+  font-size: 1.5em;
+}
+.document h3 {
+  font-size: 1.22em;
+}
+.document h4 {
+  font-size: 1.05em;
+}
+.document :is(h5, h6) {
+  font-size: 0.95em;
+  color: var(--muted);
+}
+.document a {
+  color: var(--accent);
+  text-underline-offset: 2px;
+}
+.document img {
+  max-width: 100%;
+  vertical-align: bottom;
+}
+.document hr {
+  margin: 1.8em 0;
+  border: 0;
+  border-top: 2px solid var(--line);
+}
+.document blockquote {
+  margin-left: 0;
+  padding-left: 18px;
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+}
+.document code {
+  padding: 0.12em 0.35em;
+  border-radius: 4px;
+  background: var(--hover);
+  font: 0.88em var(--mono);
+}
+.document pre {
+  padding: 14px 16px;
+  overflow-x: auto;
+  border-radius: 7px;
+  background: var(--desk);
+  line-height: 1.5;
+}
+.document pre code {
+  padding: 0;
+  background: none;
+}
+.document span[data-type='html'] {
+  color: var(--muted);
+  font: 0.85em var(--mono);
+}
+
+/* Lists */
+.document :is(ul, ol) {
+  padding-left: 28px;
+}
+.document li > :is(p, ul, ol) {
+  margin-bottom: 0.2em;
+}
+.document li[data-item-type='task'] {
+  position: relative;
+  list-style: none;
+  /* The checkbox area; CHECKBOX_WIDTH in behaviour.ts. */
+  margin-left: -28px;
+  padding-left: 28px;
+}
+.document li[data-item-type='task']::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.36em;
+  width: 17px;
+  height: 17px;
+  border: 1.5px solid var(--muted);
+  border-radius: 4px;
+  cursor: pointer;
+}
+.document li[data-checked='true']::before {
+  content: '✓';
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--paper);
+  font: 700 13px/14px var(--ui);
+  text-align: center;
+}
+.document li[data-checked='true'] > p {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+/* Tables */
+.document .tableWrapper {
+  overflow-x: auto;
+}
+.document table {
+  min-width: 50%;
+  border-collapse: collapse;
+}
+.document :is(th, td) {
+  position: relative;
+  min-width: 70px;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+.document th {
+  background: var(--desk);
+  font-weight: 600;
+}
+.document :is(th, td) p {
+  margin: 0;
+}
+.document .selectedCell {
+  background: var(--accent-soft);
+}
+
+/* Footnotes */
+.document dl[data-type='footnote_definition'] {
+  display: flex;
+  gap: 10px;
+  margin: 0 0 0.5em;
+  font-size: 0.9em;
+}
+.document dl[data-type='footnote_definition'] :is(dd, p) {
+  margin: 0;
+}
+.document sup {
+  color: var(--accent);
+}
+
+/* Table of contents */
+.document .toc {
+  margin: 0 0 1.4em;
+  padding: 14px 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  font-size: 0.94em;
+  user-select: none;
+}
+.document .toc ol {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.document .toc li {
+  padding-left: calc(var(--level) * 20px);
+}
+.document .toc button {
+  padding: 1px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-align: left;
+  cursor: pointer;
+}
+.document .toc .figure button {
+  font-style: italic;
+}
+.document .toc button:hover {
+  text-decoration: underline;
+}
+
+/* Imported chapters */
+.document .chapter {
+  margin: 0 -22px 1.2em;
+  padding: 0 20px 6px;
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  white-space: normal;
+}
+.document .chapter:hover {
+  border-color: var(--muted);
+}
+.document .chapter > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 -10px 6px 0;
+  padding-top: 6px;
+  color: var(--muted);
+  font: 13px var(--ui);
+}
+.document .chapter > header button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: var(--accent);
+  cursor: pointer;
+}
+.document .chapter > header button:hover {
+  background: var(--accent-soft);
+}
+.document .chapter-body > :first-child {
+  margin-top: 0;
+}
+.document .chapter-message {
+  color: var(--muted);
+  font-size: 0.92em;
+}
+.document .chapter-message.error {
+  color: var(--error);
+}
+.document .ProseMirror-selectednode:is(.chapter, .toc, img, hr) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.document .placeholder::before {
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+/* ProseMirror needs these for the cursor next to blocks without text. */
+.ProseMirror-gapcursor {
+  display: none;
+  position: absolute;
+  pointer-events: none;
+}
+.ProseMirror-gapcursor::after {
+  content: '';
+  position: absolute;
+  top: -2px;
+  width: 20px;
+  border-top: 1px solid var(--ink);
+}
+.ProseMirror-focused .ProseMirror-gapcursor {
+  display: block;
+}

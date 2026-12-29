@@ -1,0 +1,41 @@
+import { headingSchema } from '@milkdown/kit/preset/commonmark'
+import { $remark } from '@milkdown/kit/utils'
+import { remarkOmissions } from '../../core/omissions'
+
+export const omissionsRemark = $remark('momarkOmissions', () => remarkOmissions)
+
+/** Headings remember whether they are left out of the contents. */
+export const omittableHeadingSchema = headingSchema.extendSchema((previous) => (ctx) => {
+  const base = previous(ctx)
+  return {
+    ...base,
+    attrs: { ...base.attrs, omitted: { default: false, validate: 'boolean' } },
+    parseDOM: base.parseDOM?.map((rule) => ({
+      ...rule,
+      getAttrs: (dom: HTMLElement) => ({
+        ...(rule.getAttrs?.(dom as never) || {}),
+        omitted: dom.hasAttribute('data-omitted'),
+      }),
+    })),
+    toDOM: (node) => {
+      const [tag, attrs, content] = base.toDOM!(node) as unknown as [string, Record<string, unknown>, 0]
+      return [tag, { ...attrs, 'data-omitted': node.attrs.omitted ? '' : null }, content]
+    },
+    parseMarkdown: {
+      ...base.parseMarkdown,
+      runner: (state, node, type) => {
+        const omitted = (node.data as { omitFromToc?: boolean } | undefined)?.omitFromToc ?? false
+        state.openNode(type, { level: node.depth, omitted }).next(node.children).closeNode()
+      },
+    },
+    toMarkdown: {
+      ...base.toMarkdown,
+      runner: (state, node) => {
+        const { content, lastChild } = node
+        const text = lastChild?.type.name === 'hardbreak' ? content.cut(0, content.size - 1) : content
+        const data = { omitFromToc: node.attrs.omitted }
+        state.openNode('heading', undefined, { depth: node.attrs.level, data }).next(text).closeNode()
+      },
+    },
+  }
+})

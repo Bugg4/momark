@@ -1,0 +1,55 @@
+# MoMark
+
+A simple WYSIWYG Markdown editor for Windows (GFM + CommonMark), with documents
+made of chapters and a table of contents that updates itself. Italian and English.
+
+## Chapters and contents
+
+Two additions to standard Markdown, each on its own line:
+
+```markdown
+[toc]
+
+!include [Chapter 1](chapters/one.md)
+```
+
+The document view shows the chapters' content in place, read-only; the file keeps
+only the reference. Chapters can include other files. **File → Export as single
+file** writes one standard Markdown file with everything filled in.
+
+## Development
+
+Needs Node 26+ and pnpm.
+
+| Command | |
+| --- | --- |
+| `pnpm install` | Install dependencies |
+| `pnpm dev` | Run with live reload |
+| `pnpm start` | Run the last build |
+| `pnpm test` | Unit tests |
+| `pnpm test:e2e` | Build, then test the real app (no windows shown) |
+| `pnpm dist:win` | Windows installer, in `release/` (needs Wine on Linux) |
+
+If Electron's binary is missing, run `node node_modules/electron/install.js`.
+
+## Layout
+
+| Folder | |
+| --- | --- |
+| `src/core` | Pure Markdown logic: includes, export, paths. No Electron, no DOM |
+| `src/main` | Electron main process: windows, files, dialogs, menu |
+| `src/preload` | The only bridge between the two sides |
+| `src/shared` | API types and translations |
+| `src/renderer` | React interface; `editor/` has the Milkdown and CodeMirror editors |
+| `tests` | `unit` (Vitest) and `e2e` (Playwright) |
+
+To move to Tauri, reimplement `MomarkApi` (`src/shared/api.ts`); the renderer and
+core stay as they are.
+
+## Check on a real Windows PC before releasing
+
+1. The installer runs ("Unknown publisher" → More info → Run anyway) and the app starts.
+2. Double-clicking a `.md` file opens it, also while MoMark is already open.
+3. Open, save, import a chapter, insert an image, paste a screenshot.
+4. Accented letters, right-click spelling suggestions, 125–150% display scaling.
+5. Closing with unsaved changes asks first.

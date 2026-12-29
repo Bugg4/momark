@@ -1,0 +1,22 @@
+appId: app.momark.editor
+productName: MoMark
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  # Everything is bundled into out/, so no node_modules are shipped.
+  - '!node_modules/**'
+electronLanguages: [en-US, it]
+fileAssociations:
+  - ext: [md, markdown]
+    name: Markdown document
+    role: Editor
+win:
+  icon: build/icon.png
+  target: nsis
+nsis:
+  oneClick: true
+  perMachine: false
+  createDesktopShortcut: true
+  artifactName: MoMark-Setup-${version}.exe

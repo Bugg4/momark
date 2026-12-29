@@ -1,0 +1,22 @@
+import type { Heading, Image, ImageReference, Root } from 'mdast'
+import { toString } from 'mdast-util-to-string'
+import remarkGfm from 'remark-gfm'
+import remarkParse from 'remark-parse'
+import { unified } from 'unified'
+import { remarkDirectives } from './directives'
+import { remarkOmissions } from './omissions'
+
+const parser = unified().use(remarkParse).use(remarkGfm)
+
+/** Parse Markdown, without front matter, including MoMark's additions. */
+export function parseMarkdown(body: string): Root {
+  const tree = parser.parse(body)
+  remarkDirectives()(tree)
+  remarkOmissions()(tree)
+  return tree
+}
+
+export const headingText = (node: Heading) => toString(node, { includeImageAlt: false, includeHtml: false })
+
+export const figureLabel = (node: Image | ImageReference) =>
+  node.alt || ('title' in node && node.title) || ''

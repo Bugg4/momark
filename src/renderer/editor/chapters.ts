@@ -1,0 +1,70 @@
+import { parserCtx, schemaCtx } from '@milkdown/kit/core'
+import type { Ctx } from '@milkdown/kit/ctx'
+import { DOMSerializer } from '@milkdown/kit/prose/model'
+import { splitFrontMatter } from '../../core/frontmatter'
+import { isExternal, pathKey, resolveFrom } from '../../core/paths'
+import { ASSET_SCHEME } from '../../shared/api'
+import { t } from '../i18n'
+
+/** Address the page can load a picture from, or null if it must not. */
+export function imageAddress(src: string, fromFile: string | null): string | null {
+  if (/^(https:|data:image\/)/i.test(src)) return src
+  if (isExternal(src)) return null
+  const path = resolveFrom(fromFile, src)
+  return path && `${ASSET_SCHEME}://local/${encodeURIComponent(path)}`
+}
+
+export function message(text: string, kind: 'info' | 'error'): HTMLElement {
+  const element = document.createElement('p')
+  element.className = `chapter-message ${kind}`
+  element.textContent = text
+  return element
+}
+
+/** Files a rendered chapter was made from, to know when to render it again. */
+export type Sources = Map<string, string | null>
+
+/** Render an included file, and whatever it includes in turn, as read-only DOM. */
+export async function renderChapter(
+  ctx: Ctx,
+  url: string,
+  fromFile: string | null,
+  sources: Sources,
+  chain: string[] = fromFile ? [pathKey(fromFile)] : [],
+): Promise<Node> {
+  const path = resolveFrom(fromFile, url)
+  if (path && chain.includes(pathKey(path))) return message(t('chapterLoop', { url }), 'error')
+  const text = path && (await window.momark.readChapter(path))
+  if (path) sources.set(path, text)
+  if (!path || text === null) return message(t('chapterMissing', { url }), 'error')
+
+  const { body } = splitFrontMatter(text)
+  if (!body.trim()) return message(t('chapterEmpty'), 'info')
+  let content: DocumentFragment
+  try {
+    const doc = ctx.get(parserCtx)(body)
+    content = DOMSerializer.fromSchema(ctx.get(schemaCtx)).serializeFragment(doc.content) as DocumentFragment
+  } catch {
+    const source = document.createElement('pre')
+    source.textContent = body
+    return source
+  }
+
+  for (const toc of content.querySelectorAll('nav[data-toc]')) toc.remove()
+  for (const image of content.querySelectorAll<HTMLImageElement>('img[data-src]')) {
+    const address = imageAddress(image.dataset.src!, path)
+    if (address) image.src = address
+  }
+  // Links are relative to this file, and headings are changed in it.
+  for (const element of content.querySelectorAll<HTMLElement>('a, h1, h2, h3, h4, h5, h6')) {
+    element.dataset.from = path
+  }
+  await Promise.all(
+    [...content.querySelectorAll<HTMLElement>('div[data-include]')].map(async (nested) =>
+      nested.replaceChildren(
+        await renderChapter(ctx, nested.dataset.include!, path, sources, [...chain, pathKey(path)]),
+      ),
+    ),
+  )
+  return content
+}

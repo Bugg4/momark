@@ -1,0 +1,154 @@
+import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
+import { redo, undo } from '@codemirror/commands'
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
+import { EditorState } from '@codemirror/state'
+import { EditorView } from '@codemirror/view'
+import { tags } from '@lezer/highlight'
+import { basicSetup } from 'codemirror'
+import { INCLUDE_KEYWORD } from '../../core/directives'
+import { OMIT_COMMENT } from '../../core/omissions'
+import { type OutlineItem, readOutline } from '../../core/outline'
+import { baseName, encodeUrl } from '../../core/paths'
+import { selectEntries, type TocEntry } from '../../core/toc'
+import type { PickedFile } from '../../shared/api'
+import { t } from '../i18n'
+import type { DocumentEditor, EditorHost, MenuItem } from './types'
+
+/** Uses the colours of app.css, so it follows light and dark mode. */
+const colours = HighlightStyle.define([
+  { tag: tags.heading, fontWeight: '700' },
+  { tag: tags.strong, fontWeight: '700' },
+  { tag: tags.emphasis, fontStyle: 'italic' },
+  { tag: tags.strikethrough, textDecoration: 'line-through' },
+  { tag: [tags.link, tags.url, tags.atom], color: 'var(--accent)' },
+  { tag: [tags.processingInstruction, tags.quote, tags.meta, tags.comment], color: 'var(--muted)' },
+])
+
+/** Reading a whole document takes a moment: wait for a pause in the typing. */
+const OUTLINE_DELAY = 200
+
+const markdownLink = ({ name, url }: PickedFile) => `[${name.replace(/([\\[\]])/g, '\\$1')}](${url})`
+
+/** Plain Markdown source, with syntax colours. */
+export class SourceEditor implements DocumentEditor {
+  private readonly view: EditorView
+  private saved: EditorState['doc']
+  private outline: OutlineItem[] = []
+  private entries: TocEntry<OutlineItem>[] = []
+  private timer: ReturnType<typeof setTimeout> | undefined
+  private run = 0
+
+  constructor(
+    parent: HTMLElement,
+    text: string,
+    private readonly host: EditorHost,
+  ) {
+    this.view = new EditorView({
+      parent,
+      state: EditorState.create({
+        doc: text,
+        extensions: [
+          basicSetup,
+          syntaxHighlighting(colours),
+          markdown({ base: markdownLanguage }),
+          EditorView.lineWrapping,
+          EditorView.contentAttributes.of({ spellcheck: 'true' }),
+          EditorView.updateListener.of((update) => {
+            if (!update.docChanged) return
+            host.onChange()
+            // Until it is read again, keep the entries on their headings.
+            for (const item of this.outline) item.offset = update.changes.mapPos(item.offset, 1)
+            clearTimeout(this.timer)
+            this.timer = setTimeout(this.refreshChapters, OUTLINE_DELAY)
+          }),
+        ],
+      }),
+    })
+    this.saved = this.view.state.doc
+    void this.refreshChapters()
+  }
+
+  getText = () => this.view.state.doc.toString()
+  isChanged = () => !this.view.state.doc.eq(this.saved)
+  markSaved = () => void (this.saved = this.view.state.doc)
+  focus = () => this.view.focus()
+  undo = () => void undo(this.view)
+  redo = () => void redo(this.view)
+
+  destroy() {
+    clearTimeout(this.timer)
+    this.run++
+    this.view.destroy()
+  }
+
+  refreshChapters = async () => {
+    const run = ++this.run
+    const doc = this.view.state.doc
+    const outline = await readOutline(this.getText(), this.host.getPath(), window.momark.readChapter)
+    // Changed meanwhile: the timer is running again.
+    if (run !== this.run || doc !== this.view.state.doc) return
+    this.outline = outline.map((item) => (item.kind === 'contents' ? { ...item, text: t('toc') } : item))
+    this.refreshOutline()
+  }
+
+  refreshOutline() {
+    this.entries = selectEntries(this.outline, this.host.getTocOptions())
+    this.host.onOutline(this.entries.map(({ kind, text, depth }) => ({ kind, text, depth })))
+  }
+
+  reveal(index: number) {
+    const entry = this.entries[index]
+    if (!entry) return
+    this.view.dispatch({
+      selection: { anchor: entry.item.offset },
+      effects: EditorView.scrollIntoView(entry.item.offset, { y: 'start', yMargin: 20 }),
+    })
+    this.focus()
+  }
+
+  menuFor = () => []
+
+  menuForEntry(index: number): MenuItem[] {
+    const item = this.entries[index]?.item
+    if (item?.kind !== 'heading') return []
+    const { chapter } = item
+    if (chapter) {
+      const url = encodeUrl(baseName(chapter))
+      return [{ label: t('editChapter'), run: () => window.momark.openLink(url, chapter) }]
+    }
+    const run = () => {
+      // Inside a quote or a list, repeat what comes before the heading.
+      const line = this.view.state.doc.lineAt(item.offset)
+      const prefix = line.text.slice(0, item.offset - line.from).replace(/[^\s>]/g, ' ')
+      this.view.dispatch({ changes: { from: item.offset, insert: `${OMIT_COMMENT}\n${prefix}` } })
+    }
+    return [{ label: t('tocExclude'), run }]
+  }
+
+  insertToc = () => this.insertBlock('[toc]')
+  insertIncludes = (files: PickedFile[]) =>
+    this.insertBlock(files.map((file) => INCLUDE_KEYWORD + markdownLink(file)).join('\n\n'))
+
+  insertImage(file: PickedFile) {
+    this.view.dispatch(this.view.state.replaceSelection(`!${markdownLink(file)}`))
+    this.focus()
+  }
+
+  /** Insert below the current line, separated by blank lines. */
+  private insertBlock(block: string) {
+    const { doc, selection } = this.view.state
+    const line = doc.lineAt(selection.main.head)
+    const empty = !line.text.trim()
+    const previous = line.number > 1 ? doc.line(line.number - 1).text.trim() : ''
+    const next = line.number < doc.lines ? doc.line(line.number + 1).text.trim() : ''
+    const before = empty ? (previous ? '\n' : '') : '\n\n'
+    const insert = before + block + (next ? '\n' : '') + (line.number === doc.lines ? '\n' : '')
+    const from = empty ? line.from : line.to
+    this.view.dispatch({
+      changes: { from, to: line.to, insert },
+      selection: { anchor: from + insert.length },
+      scrollIntoView: true,
+    })
+    this.focus()
+  }
+}
