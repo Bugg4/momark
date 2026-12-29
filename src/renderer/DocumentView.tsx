@@ -82,6 +82,7 @@ export function DocumentView({ id, active }: Props) {
         onOutline: (next) => setOutline(unlessSame(next)),
         onEditImageLabel: (label, onSubmit) => setImageLabel({ label, onSubmit }),
       }
+      const position = editor.current?.getPosition()
       editor.current?.destroy()
       editor.current = null
       const parent = container.current!
@@ -100,7 +101,8 @@ export function DocumentView({ id, active }: Props) {
       }
       editor.current ??= new SourceEditor(parent, text, host)
       setSourceMode(editor.current instanceof SourceEditor)
-      parent.scrollTop = 0
+      if (position) editor.current.restorePosition(position)
+      else parent.scrollTop = 0
       updateDirty()
       if (isActive.current) editor.current.focus()
     },

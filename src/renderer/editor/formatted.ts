@@ -57,19 +57,23 @@ import { ghosts } from './ghosts'
 import { ImageView, imageWithSizeSchema, setImage } from './images'
 import { ChapterView, LiveViews, TocView } from './node-views'
 import { omissionsRemark, omittableHeadingSchema } from './omissions'
+import { getPosition, restorePosition } from './places'
 import { fittableTableSchema, tablesRemark } from './tables'
-import type { Alignment, DocumentEditor, EditorHost, FormatAction, FormatState, MenuItem } from './types'
+import type { Alignment, DocumentEditor, EditorHost, FormatAction, FormatState, MenuItem, Position } from './types'
 
 /** The WYSIWYG editor: Milkdown plus imported chapters and a live table of contents. */
 export class FormattedEditor implements DocumentEditor {
   private saved: Node
   private savedHeader: string
+  private stopSettling = () => {}
 
   private constructor(
     private readonly editor: Editor,
     private readonly view: EditorView,
     private readonly live: LiveViews,
     private readonly host: EditorHost,
+    /** What scrolls. */
+    private readonly page: HTMLElement,
     /** YAML front matter is kept aside. */
     private readonly header: { text: string },
   ) {
@@ -137,7 +141,7 @@ export class FormattedEditor implements DocumentEditor {
       throw error
     }
     view = editor.ctx.get(editorViewCtx)
-    const self = new FormattedEditor(editor, view, live, host, header)
+    const self = new FormattedEditor(editor, view, live, host, parent, header)
     live.updateTocs()
     host.onFormat(self.format())
     return self
@@ -228,7 +232,13 @@ export class FormattedEditor implements DocumentEditor {
     return items
   }
 
+  getPosition = () => getPosition(this.view, this.page)
+  restorePosition(position: Position) {
+    this.stopSettling = restorePosition(this.view, this.page, position)
+  }
+
   destroy() {
+    this.stopSettling()
     this.live.destroy()
     void this.editor.destroy()
   }

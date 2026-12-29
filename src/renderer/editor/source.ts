@@ -12,10 +12,11 @@ import { OMIT_COMMENT } from '../../core/omissions'
 import { type OutlineItem, readOutline } from '../../core/outline'
 import { baseName, encodeUrl } from '../../core/paths'
 import { type DocumentSettings, readSettings, writeSettings } from '../../core/settings'
+import { placeToSource, sourceToPlace } from '../../core/places'
 import { selectEntries, type TocEntry } from '../../core/toc'
 import type { PickedFile } from '../../shared/api'
 import { t } from '../i18n'
-import type { DocumentEditor, EditorHost, MenuItem } from './types'
+import type { DocumentEditor, EditorHost, MenuItem, Position } from './types'
 
 /** Uses the colours of app.css, so it follows light and dark mode. */
 const colours = HighlightStyle.define([
@@ -110,6 +111,29 @@ export class SourceEditor implements DocumentEditor {
   resume = () => this.focus()
   undo = () => void undo(this.view)
   redo = () => void redo(this.view)
+
+  getPosition(): Position {
+    const text = this.getText()
+    const page = this.view.scrollDOM.getBoundingClientRect()
+    const { head } = this.view.state.selection.main
+    const y = this.view.coordsAtPos(head)?.top
+    const visible = y !== undefined && y >= page.top && y < page.bottom
+    const first = this.view.posAtCoords({ x: page.left + page.width / 2, y: page.top + 4 }, false)
+    const anchor = visible ? head : this.view.state.doc.lineAt(first).from
+    return {
+      cursor: sourceToPlace(text, head),
+      anchor: sourceToPlace(text, anchor),
+      top: (this.view.coordsAtPos(anchor)?.top ?? page.top) - page.top,
+    }
+  }
+
+  restorePosition({ cursor, anchor, top }: Position) {
+    const text = this.getText()
+    this.view.dispatch({
+      selection: { anchor: placeToSource(text, cursor) },
+      effects: EditorView.scrollIntoView(placeToSource(text, anchor), { y: 'start', yMargin: top }),
+    })
+  }
 
   destroy() {
     clearTimeout(this.timer)

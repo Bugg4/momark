@@ -1,4 +1,5 @@
 import type { ImportNode } from '../../core/imports'
+import type { Place } from '../../core/places'
 import type { DocumentSettings } from '../../core/settings'
 import type { TocEntry } from '../../core/toc'
 import type { PickedFile } from '../../shared/api'
@@ -59,6 +60,15 @@ export interface MenuItem {
   run(): void
 }
 
+/** Where the user is, to go there in the other view. */
+export interface Position {
+  cursor: Place
+  /** What to keep at the same height: the cursor, or the first line if it is out of view. */
+  anchor: Place
+  /** Of the anchor, from the top of the page, in pixels. */
+  top: number
+}
+
 /** What both the formatted and the source editor can do. */
 export interface DocumentEditor {
   getText(): string
@@ -77,6 +87,8 @@ export interface DocumentEditor {
   /** Read the imported chapters again if they changed. */
   refreshChapters(): Promise<void>
   /** Kept in the document itself, as front matter. */
+  getPosition(): Position
+  restorePosition(position: Position): void
   setSettings(settings: DocumentSettings): void
   /** Scroll to a line of the table of contents. */
   reveal(index: number): void
