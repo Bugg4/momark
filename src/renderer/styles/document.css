@@ -343,6 +343,16 @@
   color: var(--accent);
 }
 
+/* Numbers go to the note, and back to the text. */
+.document sup[data-type='footnote_reference'],
+.document dl[data-type='footnote_definition'] > dt,
+.document dl[data-type='footnote_definition']::before {
+  cursor: pointer;
+  user-select: none;
+}
+.document sup[data-type='footnote_reference']:hover {
+  text-decoration: underline;
+}
 /* The number of a note in the whole document, instead of its name in its own file: see notes.ts. */
 .document sup[data-note] {
   font-size: 0;

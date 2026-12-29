@@ -139,7 +139,7 @@ export class ChapterView implements NodeView {
   private onClick = ({ target, clientX, clientY }: MouseEvent) => {
     const [x, y] = this.pressed
     // Links do their own thing, and dragging selects text to copy.
-    if (!(target instanceof Element) || target.closest('a')) return
+    if (!(target instanceof Element) || target.closest('a, sup[data-type]')) return
     if (Math.hypot(clientX - x, clientY - y) < 4) openChapterAt(target)
   }
 

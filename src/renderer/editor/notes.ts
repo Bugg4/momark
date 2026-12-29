@@ -1,9 +1,8 @@
 import type { Node } from '@milkdown/kit/prose/model'
-import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
+import { Plugin, PluginKey, Selection, TextSelection } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view'
 import { $prose } from '@milkdown/kit/utils'
 import { t } from '../i18n'
-import { openChapterAt } from './chapters'
 import { flushSelection } from './selection'
 
 const REFERENCE = 'sup[data-type="footnote_reference"]'
@@ -78,13 +77,51 @@ function readNotes(root: Element): Note[] {
   return notes
 }
 
+/**
+ * Whether a click there goes back to the text: on the number of a note in the
+ * list, or anywhere on one of a chapter, which is not written here.
+ */
+export const leadsToText = (element: Element) =>
+  element.matches(`${DEFINITION}, ${DEFINITION} > dt, ${CHAPTER_NOTES} *`) && !element.closest('a')
+
+const numberOf = (element: HTMLElement) => element.dataset.note ?? element.dataset.label
+
+/** Go from a number in the text to its note, and from a note to the text. */
+export function followNote(view: EditorView, clicked: Element): boolean {
+  const reference = clicked.closest<HTMLElement>(REFERENCE)
+  const definition = leadsToText(clicked) ? clicked.closest<HTMLElement>(DEFINITION) : null
+  const from = reference ?? definition
+  if (!from) return false
+  const target = [...view.dom.querySelectorAll<HTMLElement>(reference ? DEFINITION : REFERENCE)].find(
+    // The notes inside chapters are hidden: their copies are in the list.
+    (element) => numberOf(element) === numberOf(from) && !element.matches('.chapter-body dl, dl sup'),
+  )
+  if (!target) return true
+
+  // The cursor goes along, where it can: at the end of the note, or after the number.
+  if (!target.closest(`.chapter, ${CHAPTER_NOTES}`)) {
+    const { doc, tr } = view.state
+    const at = view.posAtDOM(target.querySelector('dd') ?? target, 0)
+    const selection = reference
+      ? Selection.near(doc.resolve(doc.resolve(at).end(1)), -1)
+      : TextSelection.create(doc, at + 1)
+    view.dispatch(tr.setSelection(selection))
+    view.focus()
+  }
+  target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  // Drawn by the browser alone: the editor would undo a change to the element.
+  const colour = getComputedStyle(view.dom).getPropertyValue('--accent-soft')
+  target.animate([{ backgroundColor: colour }, { backgroundColor: colour, offset: 0.5 }, {}], 1600)
+  return true
+}
+
 function copyNote({ number, chapter, definition }: Note): HTMLElement {
   const copy = definition!.cloneNode(true) as HTMLElement
   copy.dataset.note = String(number)
-  // As in the chapter itself; see openChapterAt.
+  // As in the chapter itself, for its links and the right-click menu.
   copy.dataset.include = chapter!.dataset.include
   copy.dataset.from = chapter!.dataset.from
-  copy.title = t('chapterHint')
+  copy.title = t('noteHint')
   return copy
 }
 
@@ -96,9 +133,6 @@ function listWidget(pos: number, notes: Note[]): Decoration {
     const list = document.createElement('div')
     list.className = CHAPTER_NOTES.slice(1)
     list.append(...copies.map((copy) => copy.cloneNode(true)))
-    list.addEventListener('click', ({ target }) => {
-      if (target instanceof Element && !target.closest('a')) openChapterAt(target)
-    })
     return list
   }
   return Decoration.widget(pos, create, {

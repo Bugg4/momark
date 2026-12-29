@@ -107,6 +107,7 @@ const en = {
 
   linkOpen: 'Open the link',
   linkHint: 'Ctrl+click to open',
+  noteHint: 'Click to go to the text',
   linkText: 'Text',
   linkAddress: 'Address',
   linkInvalid: 'This address cannot be used',
@@ -289,6 +290,7 @@ const it: Messages = {
 
   linkOpen: 'Apri il collegamento',
   linkHint: 'Ctrl+clic per aprire',
+  noteHint: 'Clicca per andare al testo',
   linkText: 'Testo',
   linkAddress: 'Indirizzo',
   linkInvalid: 'Questo indirizzo non può essere usato',

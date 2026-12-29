@@ -4,6 +4,7 @@ import { $prose } from '@milkdown/kit/utils'
 import { inlineCodeSchema } from '@milkdown/kit/preset/commonmark'
 import { t } from '../i18n'
 import { noteText } from './footnotes'
+import { followNote, leadsToText } from './notes'
 import type { EditorHost } from './types'
 import { toggleUnderline } from './underline'
 
@@ -49,7 +50,8 @@ export const behaviour = (host: EditorHost, onUpdate: () => void) =>
             mouseover: ({ state, dom }, { target }) => {
               // On the element around the editor, which would undo a change to the link itself.
               const link = (target as HTMLElement).closest?.('a')
-              dom.parentElement!.title = link && !link.dataset.from ? t('linkHint') : ''
+              const hint = link && !link.dataset.from ? 'linkHint' : leadsToText(target as Element) && 'noteHint'
+              dom.parentElement!.title = hint ? t(hint) : ''
               const note = (target as HTMLElement).closest?.<HTMLElement>('sup[data-type="footnote_reference"]')
               if (note && !note.closest('.chapter')) note.title = noteText(state.doc, note.dataset.label ?? '')
               return false
@@ -61,7 +63,8 @@ export const behaviour = (host: EditorHost, onUpdate: () => void) =>
               event.preventDefault()
               return true
             },
-            click: (_view, event) => {
+            click: (view, event) => {
+              if (event.target instanceof Element && followNote(view, event.target)) return true
               const link = (event.target as HTMLElement).closest?.('a')
               if (!link) return false
               event.preventDefault()

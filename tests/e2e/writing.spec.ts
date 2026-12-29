@@ -259,12 +259,60 @@ test.describe('notes', () => {
         .poll(() => momark.read('all.md').catch(() => ''))
         .toContain('Three[^5].\n\n[^1]: New.\n\n[^2]: First.\n\n[^3]: Second.\n\n[^4]: Inside.\n\n[^5]: Third.\n')
 
-      // On its own, the chapter has its own numbers; a note in the list opens it.
-      await page.locator('.chapter-notes').getByText('Second.').click()
+      // On its own, the chapter has its own numbers.
+      await page.locator('.chapter').getByText('and more').click()
       await expect(page.locator('.tab[aria-selected="true"]')).toContainText('c.md')
       await expect.poll(() => drawn(page, references)).toEqual(['1', '2'])
       await expect.poll(() => drawn(page, list)).toEqual(['1 Second.', '2 Inside.'])
       expect(await momark.read('c.md')).toBe('Two[^1] and more.\n\n!include [D](d.md)\n\n[^1]: Second.\n')
+    })
+  })
+
+  test.describe('in a long document', () => {
+    const filler = 'text\n\n'.repeat(60)
+    test.use({
+      files: {
+        'a.md': `Start[^1].\n\n!include [C](c.md)\n\n${filler}[^1]: Own.\n`,
+        'c.md': 'Chapter[^1].\n\n[^1]: Of the chapter.\n',
+      },
+    })
+    test('their numbers go to the note and back', async ({ momark }) => {
+      const { page } = momark
+      const own = page.locator('.document > dl')
+      const listed = page.locator('.chapter-notes dl')
+      const inText = page.locator('.document > p sup')
+      const inChapter = page.locator('.chapter p sup')
+      await expect(listed).toHaveCount(1)
+      await expect(own).not.toBeInViewport()
+      await expect(inText).toHaveCSS('cursor', 'pointer')
+
+      await inText.click()
+      await expect(own).toBeInViewport()
+      await page.keyboard.type(' More')
+      await expect(own).toContainText('Own. More')
+      await own.locator('dt').hover()
+      await expect(page.locator('.milkdown')).toHaveAttribute('title', 'Click to go to the text')
+      await own.locator('dt').click()
+      await expect(inText).toBeInViewport()
+      await expect(own).not.toBeInViewport()
+      await page.keyboard.type('!')
+      await expect(page.locator('.document > p').first()).toHaveText('Start1!.')
+
+      // Drawn by the style: the element itself is empty, so aim at what is seen.
+      const box = await inChapter.evaluate((sup) => {
+        const { x, y } = sup.getBoundingClientRect()
+        for (let dy = -14; dy < 14; dy++) {
+          if (document.elementFromPoint(x + 3, y + dy) === sup) return { x: x + 3, y: y + dy + 2 }
+        }
+        return null
+      })
+      expect(box).not.toBeNull()
+      await page.mouse.click(box!.x, box!.y)
+      await expect(listed).toBeInViewport()
+      await expect(inChapter).not.toBeInViewport()
+      await listed.getByText('Of the chapter.').click()
+      await expect(inChapter).toBeInViewport()
+      await expect(page.locator('.tab')).toHaveCount(1)
     })
   })
 
