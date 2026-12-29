@@ -163,6 +163,37 @@ test.describe('navigation', () => {
   })
 })
 
+test('headings and their entries light each other up, in both views', async ({ momark }) => {
+  const { page } = momark
+  /** Texts of what is lit up now, without the cursor of the source view. */
+  const lit = () =>
+    page.evaluate(() =>
+      document
+        .getAnimations()
+        .filter((animation) => !(animation instanceof CSSTransition || animation instanceof CSSAnimation))
+        .map((animation) => ((animation.effect as KeyframeEffect).target as Element).textContent),
+    )
+  await expect(panel(page)).toHaveCount(4)
+  await page.locator('.document > h3').click()
+  await expect.poll(lit).toEqual(['Deep'])
+  await expect.poll(lit).toEqual([])
+  await panel(page).getByText('One').click()
+  await expect.poll(lit).toEqual(['One'])
+  await expect.poll(lit).toEqual([])
+  // Neither text that is not a heading, nor selecting.
+  await page.locator('.document li').first().click()
+  await page.locator('.document > h3').dblclick()
+  await page.getByRole('button', { name: 'Source' }).click()
+  await expect(page.locator('.cm-content')).toBeVisible()
+  await expect(panel(page)).toHaveCount(4)
+  await expect.poll(lit).toEqual([])
+  await page.locator('.cm-line', { hasText: '### Deep' }).click()
+  await expect.poll(lit).toEqual(['Deep'])
+  await expect.poll(lit).toEqual([])
+  await panel(page).getByText('One').click()
+  await expect.poll(lit).toEqual(['## One'])
+})
+
 test('the panel also works in the source', async ({ momark }) => {
   const { page } = momark
   await page.getByRole('button', { name: 'Source' }).click()

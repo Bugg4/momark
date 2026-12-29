@@ -114,6 +114,8 @@ export interface EditorHost {
   onFormat(format: FormatState): void
   onPasteImage(file: File): void
   onOutline(outline: Outline): void
+  /** A heading was clicked; `index` is its entry in the outline. */
+  onHeadingClick(index: number): void
   /** Ask the user for some text. */
   ask(question: TextQuestion): void
 }

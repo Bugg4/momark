@@ -7,6 +7,7 @@ import { numberItems, selectEntries, type TocEntry, type TocItem } from '../../c
 import { t } from '../i18n'
 import { message, openChapterAt, readImports, renderChapter, type Sources } from './chapters'
 import { CHAPTER_NOTES } from './notes'
+import { flash } from './flash'
 import type { EditorHost, OutlineEntry } from './types'
 
 type Target = TocItem & { element: HTMLElement }
@@ -94,7 +95,14 @@ export class LiveViews {
 
   elementOf = (index: number) => this.entries[index]?.item.element
 
-  reveal = (index: number) => this.elementOf(index)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  indexOf = (element: Element) => this.entries.findIndex(({ item }) => item.element === element)
+
+  reveal = (index: number) => {
+    const element = this.elementOf(index)
+    if (!element) return
+    element.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    flash(element)
+  }
 
   destroy() {
     cancelAnimationFrame(this.scheduled)

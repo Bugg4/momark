@@ -68,7 +68,9 @@ the right-click menu or with Ctrl+Alt+F, and number themselves. Those of importe
 chapters are numbered and listed with the others, on the page (`editor/notes.ts`) and
 in the export; the files keep their own numbers.
 Clicking a number goes to its note. Clicking the number of a note, or anywhere on a
-chapter's note, goes back to the text.
+chapter's note, goes back to the text, and lights up the word before the number (or the
+whole phrase, if it is bold, a link…): Markdown does not say which words a note is about.
+Headings and their entries in the panel light each other up too (`editor/flash.ts`).
 
 Justified text does not use the browser's line breaks, which leave wide gaps:
 `core/justify.ts` chooses them for the whole paragraph, as TeX does (Knuth–Plass),

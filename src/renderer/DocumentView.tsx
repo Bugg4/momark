@@ -10,6 +10,7 @@ import { TocPanel } from './components/TocPanel'
 import { Toolbar } from './components/Toolbar'
 import { FormattedEditor } from './editor/formatted'
 import { SourceEditor } from './editor/source'
+import { flash } from './editor/flash'
 import type { DocumentEditor, EditorHost, FormatState, MenuItem, Outline, TextQuestion } from './editor/types'
 import { fontStack } from './fonts'
 import { t } from './i18n'
@@ -80,6 +81,12 @@ export function DocumentView({ id, active }: Props) {
         onFormat: (next) => setFormat(unlessSame<FormatState | null>(next)),
         onPasteImage: (file) => void commands.current.pasteImage(file),
         onOutline: (next) => setOutline(unlessSame(next)),
+        onHeadingClick: (index) => {
+          const entry = container.current?.parentElement?.querySelector(`.toc-panel [data-toc-entry="${index}"]`)
+          if (!entry) return
+          entry.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+          flash(entry)
+        },
         ask: setQuestion,
       }
       const position = editor.current?.getPosition()

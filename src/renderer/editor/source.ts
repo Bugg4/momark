@@ -16,6 +16,7 @@ import { placeToSource, sourceToPlace } from '../../core/places'
 import { selectEntries, type TocEntry } from '../../core/toc'
 import type { PickedFile } from '../../shared/api'
 import { t } from '../i18n'
+import { flash } from './flash'
 import type { DocumentEditor, EditorHost, MenuItem, Position } from './types'
 
 /** Uses the colours of app.css, so it follows light and dark mode. */
@@ -100,6 +101,15 @@ export class SourceEditor implements DocumentEditor {
         ],
       }),
     })
+    this.view.contentDOM.addEventListener('mouseup', ({ button }) => {
+      const { main } = this.view.state.selection
+      if (button || !main.empty) return
+      const { from, to } = this.view.state.doc.lineAt(main.head)
+      const index = this.entries.findIndex(
+        ({ item }) => item.kind === 'heading' && !item.chapter && item.offset >= from && item.offset <= to,
+      )
+      if (index >= 0) host.onHeadingClick(index)
+    })
     this.saved = this.view.state.doc
     void this.refreshChapters()
   }
@@ -177,6 +187,14 @@ export class SourceEditor implements DocumentEditor {
       effects: EditorView.scrollIntoView(entry.item.offset, { y: 'start', yMargin: 20 }),
     })
     this.focus()
+    // Once the line is on the page.
+    this.view.requestMeasure({
+      read: (view) => view.domAtPos(entry.item.offset).node,
+      write: (node) => {
+        const line = (node instanceof Element ? node : node.parentElement)?.closest('.cm-line')
+        if (line) flash(line)
+      },
+    })
   }
 
   menuFor = () => []

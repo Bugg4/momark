@@ -164,6 +164,14 @@ export class FormattedEditor implements DocumentEditor {
     }
     view = editor.ctx.get(editorViewCtx)
     justifier = new Justifier(view, () => readSettings(header.text).justify, live.updateTocs)
+    // Not on click: the first press redraws formatted text, and the click would be lost.
+    view.dom.addEventListener('mouseup', ({ target, button }) => {
+      const heading = (target as Element).closest('h1, h2, h3, h4, h5, h6')
+      // Those of chapters open the chapter. Selecting text is not a click.
+      if (button || !heading || heading.closest('.chapter') || !getSelection()?.isCollapsed) return
+      const index = live.indexOf(heading)
+      if (index >= 0) host.onHeadingClick(index)
+    })
     const self = new FormattedEditor(editor, view, live, justifier, host, parent, header)
     live.updateTocs()
     host.onFormat(self.format())

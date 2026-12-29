@@ -324,6 +324,14 @@
   background: var(--accent-soft);
 }
 
+/* Lights up text for a moment: see flash.ts. */
+.flash {
+  position: absolute;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--accent) 25%, transparent);
+  pointer-events: none;
+}
+
 /* Footnotes */
 .document dl[data-type='footnote_definition'] {
   display: flex;

@@ -3,6 +3,7 @@ import { Plugin, PluginKey, Selection, TextSelection } from '@milkdown/kit/prose
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view'
 import { $prose } from '@milkdown/kit/utils'
 import { t } from '../i18n'
+import { flash, flashSource } from './flash'
 import { flushSelection } from './selection'
 
 const REFERENCE = 'sup[data-type="footnote_reference"]'
@@ -109,9 +110,8 @@ export function followNote(view: EditorView, clicked: Element): boolean {
     view.focus()
   }
   target.scrollIntoView({ behavior: 'smooth', block: 'center' })
-  // Drawn by the browser alone: the editor would undo a change to the element.
-  const colour = getComputedStyle(view.dom).getPropertyValue('--accent-soft')
-  target.animate([{ backgroundColor: colour }, { backgroundColor: colour, offset: 0.5 }, {}], 1600)
+  if (reference) flash(target)
+  else flashSource(target)
   return true
 }
 

@@ -330,6 +330,48 @@ test.describe('notes', () => {
     })
   })
 
+  test.describe('about words and phrases', () => {
+    test.use({
+      files: {
+        'a.md':
+          'A plain word.[^1] Then **two words**[^2] and one l’altro[^3][^4].\n\n!include [C](c.md)\n\n' +
+          '[^1]: 1\n\n[^2]: 2\n\n[^3]: 3\n\n[^4]: 4\n',
+        'c.md': 'In the chapter[^1].\n\n[^1]: 5\n',
+      },
+    })
+    test('light them up', async ({ momark }) => {
+      const { page } = momark
+      const notes = page.locator('.document > dl > dt, .chapter-notes dd')
+      await expect(notes).toHaveCount(5)
+      const veils = page.locator('.flash')
+      const width = (text: string) =>
+        page.evaluate((text) => {
+          const walker = document.createTreeWalker(document.querySelector('.document')!, NodeFilter.SHOW_TEXT)
+          while (walker.nextNode()) {
+            const node = walker.currentNode as Text
+            const at = node.data.indexOf(text)
+            if (at < 0 || !node.parentElement!.closest('p')) continue
+            const range = document.createRange()
+            range.setStart(node, at)
+            range.setEnd(node, at + text.length)
+            const { x, width } = range.getBoundingClientRect()
+            return [Math.round(x), Math.round(width)]
+          }
+          return null
+        }, text)
+      for (const [i, text] of ['word', 'two words', 'l’altro', 'l’altro', 'chapter'].entries()) {
+        await notes.nth(i).click()
+        await expect(veils).toHaveCount(1)
+        const box = await veils.evaluate((veil) => {
+          const { x, width } = veil.getBoundingClientRect()
+          return [Math.round(x), Math.round(width)]
+        })
+        expect(box).toEqual(await width(text))
+        await expect(veils).toHaveCount(0)
+      }
+    })
+  })
+
   test('also from the menu, where the cursor is', async ({ momark }) => {
     const { page } = momark
     await page.getByText('One two three.').click()
