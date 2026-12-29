@@ -27,6 +27,11 @@
   font-weight: 650;
   scroll-margin-top: 20px;
 }
+/* Automatic numbers: see numbers.ts. */
+.document [data-number]::before {
+  content: attr(data-number);
+  margin-right: 0.45em;
+}
 /* Left out of the contents: a mark after the text, where it is in nobody's way. */
 .document [data-omitted]::after {
   content: '⊘';
@@ -44,7 +49,7 @@
 .document :is(h1, h2, h3, h4, h5, h6, pre) {
   position: relative;
 }
-.ProseMirror-focused [data-ghost]::before,
+.ProseMirror-focused pre[data-ghost]::before,
 .ProseMirror-focused pre[data-ghost]::after,
 .ProseMirror-focused [data-ghost-before]::before,
 .ProseMirror-focused [data-ghost-after]::after {
@@ -53,20 +58,26 @@
   white-space: pre;
   pointer-events: none;
 }
-/* In the margin, with the size and the space it has in the source. */
-.ProseMirror-focused [data-ghost]::before {
+/*
+ * In the margin, with the size and the space it has in the source. Markers are
+ * made for that, and leave ::before to the number.
+ */
+.document :is(h1, h2, h3, h4, h5, h6) {
+  display: list-item;
+  list-style: none outside;
+}
+.ProseMirror-focused :is(h1, h2, h3, h4, h5, h6)[data-ghost]::marker {
   content: attr(data-ghost);
-  right: 100%;
-  opacity: 0.75;
+  color: color-mix(in srgb, var(--muted) 75%, transparent);
 }
 /* The fences go in the padding above and below the code. */
 .ProseMirror-focused pre[data-ghost]::before,
 .ProseMirror-focused pre[data-ghost]::after {
-  right: auto;
   left: 16px;
   font: 12px/18px var(--mono);
 }
 .ProseMirror-focused pre[data-ghost]::before {
+  content: attr(data-ghost);
   top: 0;
 }
 .ProseMirror-focused pre[data-ghost]::after {

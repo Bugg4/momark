@@ -1,15 +1,17 @@
 import GithubSlugger from 'github-slugger'
-import type { Image, ImageReference, List, Parent, Root, RootContent } from 'mdast'
+import type { Heading, Image, ImageReference, List, Parent, Root, RootContent } from 'mdast'
 import remarkGfm from 'remark-gfm'
 import remarkStringify from 'remark-stringify'
 import { unified } from 'unified'
 import { visit } from 'unist-util-visit'
 import type { Include, Toc } from './directives'
 import { splitFrontMatter } from './frontmatter'
+import { type Numbering, numberHeadings } from './numbering'
 import { figureLabel, headingText, parseMarkdown } from './parse'
 import { encodeUrl, isExternal, pathKey, relativeFrom, resolveFrom } from './paths'
+import { DEFAULT_SETTINGS, readSettings, writeSettings } from './settings'
 import { STRINGIFY_OPTIONS } from './style'
-import { DEFAULT_TOC_OPTIONS, selectEntries, type TocItem, type TocOptions } from './toc'
+import { selectEntries, type TocItem, type TocOptions } from './toc'
 
 export interface ExportProblem {
   url: string
@@ -26,7 +28,6 @@ export async function exportSingleFile(
   sourcePath: string,
   targetPath: string,
   read: ReadFile,
-  toc: TocOptions = DEFAULT_TOC_OPTIONS,
   tocTitle = 'Contents',
 ): Promise<{ markdown: string; problems: ExportProblem[] }> {
   const { frontMatter, body } = splitFrontMatter(markdown)
@@ -65,8 +66,12 @@ export async function exportSingleFile(
   }
 
   const tree = await load(body, sourcePath, [pathKey(sourcePath)], true)
+  // Numbers and contents become text, so the settings must go: numbers would
+  // appear twice.
+  const { toc, numbering } = readSettings(frontMatter)
+  if (numbering) writeNumbers(tree, numbering)
   fillTocs(tree, toc, tocTitle)
-  return { markdown: frontMatter + writer.stringify(tree), problems }
+  return { markdown: writeSettings(frontMatter, DEFAULT_SETTINGS) + writer.stringify(tree), problems }
 }
 
 function dropTocs(tree: Root) {
@@ -106,6 +111,26 @@ function renameClashingIds(tree: Root, used: Set<string>) {
     node.identifier = id
     node.label = id
     if ('referenceType' in node) node.referenceType = 'full'
+  })
+}
+
+function writeNumbers(tree: Root, numbering: Numbering) {
+  const headings: Heading[] = []
+  visit(tree, 'heading', (node) => void headings.push(node))
+  const slugs = () => {
+    const slugger = new GithubSlugger()
+    return headings.map((node) => slugger.slug(headingText(node)))
+  }
+  const before = slugs()
+  numberHeadings(headings.map(({ depth }) => depth), numbering).forEach((number, i) => {
+    if (number) headings[i]!.children.unshift({ type: 'text', value: `${number} ` })
+  })
+  // The address of a heading comes from its text: update the links to it.
+  const after = slugs()
+  const moved = new Map(before.map((slug, i) => [`#${slug}`, `#${after[i]}`]))
+  visit(tree, (node) => {
+    if (node.type !== 'link' && node.type !== 'definition') return
+    node.url = moved.get(node.url) ?? node.url
   })
 }
 

@@ -20,10 +20,7 @@ file** writes one standard Markdown file with everything filled in.
 
 The panel beside the document lists the same headings as `[toc]`, in both views
 (Ctrl+Shift+L shows or hides it). Its options — deepest level, the contents
-itself, image labels — apply to the panel, to `[toc]` and to the export. They are
-preferences of the program, not stored in the document.
-
-Right-click a heading to leave it out. This writes a comment above it, which other
+itself, image labels — apply to the panel, to `[toc]` and to the export. Right-click a heading to leave it out. This writes a comment above it, which other
 tools such as Markdown All in One also understand:
 
 ```markdown
@@ -43,6 +40,21 @@ Each document has a tab, and clicking an imported chapter opens it in one, with 
 keys of Google Chrome: Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+Tab, Ctrl+1…9, Ctrl+Page
 Up/Down (with Shift to move the tab), Ctrl+N for a window. The main process owns the
 list of tabs (`main/windows.ts`); the page keeps one `DocumentView` alive for each.
+
+Headings can be numbered (`1.2.3`, `A.B.C`, `A.b.c`…), across chapters too. The
+numbers are only shown; the export writes them (`core/numbering.ts`).
+
+These settings belong to each document. They are in its front matter, all under one
+key and only if they differ from the defaults (`core/settings.ts`):
+
+```yaml
+momark:
+  toc-depth: 3
+  toc-self: true
+  toc-images: true
+  heading-numbering: 1.2.3
+  heading-numbering-from: 2
+```
 
 ## Development
 

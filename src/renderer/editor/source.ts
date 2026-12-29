@@ -6,9 +6,11 @@ import { EditorView } from '@codemirror/view'
 import { tags } from '@lezer/highlight'
 import { basicSetup } from 'codemirror'
 import { INCLUDE_KEYWORD } from '../../core/directives'
+import { splitFrontMatter } from '../../core/frontmatter'
 import { OMIT_COMMENT } from '../../core/omissions'
 import { type OutlineItem, readOutline } from '../../core/outline'
 import { baseName, encodeUrl } from '../../core/paths'
+import { type DocumentSettings, readSettings, writeSettings } from '../../core/settings'
 import { selectEntries, type TocEntry } from '../../core/toc'
 import type { PickedFile } from '../../shared/api'
 import { t } from '../i18n'
@@ -123,9 +125,20 @@ export class SourceEditor implements DocumentEditor {
     this.refreshOutline()
   }
 
-  refreshOutline() {
-    this.entries = selectEntries(this.outline, this.host.getTocOptions())
-    this.host.onOutline(this.entries.map(({ kind, text, depth }) => ({ kind, text, depth })))
+  private refreshOutline() {
+    const settings = readSettings(splitFrontMatter(this.getText()).frontMatter)
+    this.entries = selectEntries(this.outline, settings.toc)
+    this.host.onOutline({
+      entries: this.entries.map(({ kind, text, number, depth }) => ({ kind, text, number, depth })),
+      settings,
+      levels: this.outline.flatMap((item) => (item.kind === 'heading' ? [item.depth] : [])),
+    })
+  }
+
+  setSettings(settings: DocumentSettings) {
+    const { frontMatter } = splitFrontMatter(this.getText())
+    const insert = writeSettings(frontMatter, settings)
+    this.view.dispatch({ changes: { from: 0, to: frontMatter.length, insert } })
   }
 
   reveal(index: number) {

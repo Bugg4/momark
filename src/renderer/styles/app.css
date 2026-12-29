@@ -270,6 +270,9 @@ input {
 .toc-options label:has(select) {
   flex-wrap: wrap;
 }
+.toc-panel .toc-number {
+  color: var(--muted);
+}
 .toc-options select {
   flex: 1 0 auto;
   height: 28px;

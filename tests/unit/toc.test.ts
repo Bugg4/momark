@@ -68,8 +68,9 @@ test('the outline follows chapters and knows where things are', async () => {
 })
 
 test('export follows the options and keeps the comments', async () => {
-  const text = `# Book\n\n[toc]\n\n## One\n\nsee ![A cat](c.png)\n\n${OMIT_COMMENT}\n## One\n\n## One\n`
-  const { markdown } = await exportSingleFile(text, '/b/m.md', '/b/o.md', async () => null, all, 'Indice')
+  const settings = '---\nmomark:\n  toc-self: true\n  toc-images: true\n---\n\n'
+  const text = `${settings}# Book\n\n[toc]\n\n## One\n\nsee ![A cat](c.png)\n\n${OMIT_COMMENT}\n## One\n\n## One\n`
+  const { markdown } = await exportSingleFile(text, '/b/m.md', '/b/o.md', async () => null, 'Indice')
   expect(markdown).toBe(
     [
       '# Book\n',

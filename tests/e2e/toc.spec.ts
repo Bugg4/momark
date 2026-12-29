@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { type App, expect, test } from './helpers'
+import { type App, current, expect, test } from './helpers'
 
 const MAIN = `# Book
 
@@ -59,19 +59,9 @@ test('the panel can be hidden, and stays so', async ({ momark }) => {
   await expect(panel(page)).toHaveCount(4)
 })
 
-test('options change the panel, the document and other windows', async ({ momark }) => {
-  const { app, page } = momark
+test('options change the panel, the contents and the export, and stay in the document', async ({ momark }) => {
+  const { page } = momark
   await expect(panel(page)).toHaveCount(4)
-  const opened = app.waitForEvent('window')
-  await page.keyboard.press('Control+t')
-  await app.evaluate(({ BrowserWindow, Menu }) => {
-    const file = Menu.getApplicationMenu()!.items[0]!.submenu!
-    const item = file.items.find(({ label }) => label === 'New window')!
-    item.click(undefined, BrowserWindow.getAllWindows()[0])
-  })
-  const other = await opened
-  await page.keyboard.press('Control+w')
-
   await page.getByRole('button', { name: 'Contents options' }).click()
   await page.getByLabel('Show down to').selectOption('2')
   await expect(panel(page)).toHaveText(['Book', 'One', 'Two'])
@@ -81,13 +71,24 @@ test('options change the panel, the document and other windows', async ({ momark
   await expect(panel(page)).toHaveText(expected)
   await expect(page.locator('.document .toc li')).toHaveText(expected)
 
-  await other.getByRole('button', { name: 'Contents options' }).click()
-  await expect(other.getByLabel('Show down to')).toHaveValue('2')
-
   await momark.onSaveDialog('all.md')
   await momark.command('export')
   await expect.poll(() => momark.read('all.md').catch(() => '')).toContain('    - [Cat](#figure-cat)')
-  expect(await momark.read('all.md')).not.toContain('[Deep](')
+  const exported = await momark.read('all.md')
+  expect(exported).not.toContain('[Deep](')
+  expect(exported).not.toContain('momark:')
+
+  await momark.command('save')
+  const settings = '---\nmomark:\n  toc-depth: 2\n  toc-self: true\n  toc-images: true\n---\n\n'
+  await expect.poll(() => momark.read('main.md')).toBe(settings + MAIN)
+  await page.reload()
+  await expect(panel(page)).toHaveText(expected)
+
+  // Other documents have their own.
+  await page.locator('.chapter').click()
+  await expect(page.locator('.tab')).toHaveCount(2)
+  await current(page).getByRole('button', { name: 'Contents options' }).click()
+  await expect(current(page).getByLabel('Show down to')).toHaveValue('6')
 })
 
 test('an excluded heading stays excluded when its text and level change', async ({ momark }) => {

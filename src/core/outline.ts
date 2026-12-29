@@ -3,7 +3,8 @@ import { visit } from 'unist-util-visit'
 import { splitFrontMatter } from './frontmatter'
 import { figureLabel, headingText, parseMarkdown } from './parse'
 import { pathKey, resolveFrom } from './paths'
-import type { TocItem } from './toc'
+import { readSettings } from './settings'
+import { numberItems, type TocItem } from './toc'
 
 export type OutlineItem = TocItem & {
   /** Where it is in the main document's text; for chapters, where they are imported. */
@@ -46,5 +47,7 @@ export async function readOutline(
 
   const { frontMatter, body } = splitFrontMatter(markdown)
   const chain = [path ? pathKey(path) : '']
-  return collect(parseMarkdown(body), path, chain, (offset) => frontMatter.length + offset)
+  const items = await collect(parseMarkdown(body), path, chain, (offset) => frontMatter.length + offset)
+  numberItems(items, readSettings(frontMatter).numbering)
+  return items
 }

@@ -5,7 +5,6 @@ import { dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, shell } fr
 import { exportSingleFile } from '../core/export'
 import { baseName, encodeUrl, isExternal, pathKey, relativeFrom, resolveFrom, stem } from '../core/paths'
 import { rebaseMarkdown } from '../core/rebase'
-import type { TocOptions } from '../core/toc'
 import type { OpenedDocument, PickedFile, SaveMode, SaveResult } from '../shared/api'
 import { IMAGE_EXTENSIONS } from './assets'
 import { DEFAULT_FORMAT, loadFile, modifiedAt, saveFile } from './files'
@@ -173,7 +172,7 @@ async function mayOverwrite(doc: DocumentTab) {
   return response === 0
 }
 
-async function exportDocument(doc: DocumentTab, text: string, toc: TocOptions) {
+async function exportDocument(doc: DocumentTab, text: string) {
   if (!doc.path) return
   const { filePath } = await dialog.showSaveDialog(doc.window, {
     defaultPath: join(dirname(doc.path), `${stem(doc.path)} (${t('exportSuffix')}).md`),
@@ -181,14 +180,7 @@ async function exportDocument(doc: DocumentTab, text: string, toc: TocOptions) {
   })
   if (!filePath) return
   try {
-    const { markdown, problems } = await exportSingleFile(
-      text,
-      doc.path,
-      filePath,
-      readChapter,
-      toc,
-      t('toc'),
-    )
+    const { markdown, problems } = await exportSingleFile(text, doc.path, filePath, readChapter, t('toc'))
     // Exporting over an open document or a chapter would destroy the original.
     if (allDocuments().some((other) => other.path && pathKey(other.path) === pathKey(filePath))) {
       throw new Error(baseName(filePath))

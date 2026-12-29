@@ -1,20 +1,22 @@
 import { Image, PanelLeftClose, PanelLeftOpen, Settings2 } from 'lucide-react'
 import { useState } from 'react'
-import type { TocOptions } from '../../core/toc'
-import type { OutlineEntry } from '../editor/types'
+import { isPattern, PATTERNS, suggestStart } from '../../core/numbering'
+import type { DocumentSettings } from '../../core/settings'
+import type { Outline } from '../editor/types'
 import { t } from '../i18n'
 
 interface Props {
   open: boolean
-  entries: OutlineEntry[]
-  options: TocOptions
+  outline: Outline
   onToggle(): void
-  onOptions(options: TocOptions): void
+  onSettings(settings: DocumentSettings): void
   onSelect(index: number): void
 }
 
 /** The table of contents beside the document. */
-export function TocPanel({ open, entries, options, onToggle, onOptions, onSelect }: Props) {
+export function TocPanel({ open, outline, onToggle, onSettings, onSelect }: Props) {
+  const { entries, settings, levels } = outline
+  const { toc, numbering } = settings
   const [showOptions, setShowOptions] = useState(false)
   const Toggle = open ? PanelLeftClose : PanelLeftOpen
   const label = t(open ? 'tocHide' : 'tocShow')
@@ -47,8 +49,8 @@ export function TocPanel({ open, entries, options, onToggle, onOptions, onSelect
           <label>
             {t('tocDepth')}
             <select
-              value={options.maxDepth}
-              onChange={(event) => onOptions({ ...options, maxDepth: Number(event.target.value) })}
+              value={toc.maxDepth}
+              onChange={(event) => onSettings({ ...settings, toc: { ...toc, maxDepth: Number(event.target.value) } })}
             >
               {[1, 2, 3, 4, 5, 6].map((level) => (
                 <option key={level} value={level}>
@@ -61,22 +63,59 @@ export function TocPanel({ open, entries, options, onToggle, onOptions, onSelect
             <label key={name}>
               <input
                 type="checkbox"
-                checked={options[name]}
-                onChange={(event) => onOptions({ ...options, [name]: event.target.checked })}
+                checked={toc[name]}
+                onChange={(event) => onSettings({ ...settings, toc: { ...toc, [name]: event.target.checked } })}
               />
               {t(name === 'includeSelf' ? 'tocSelf' : 'tocFigures')}
             </label>
           ))}
+          <label>
+            {t('numbering')}
+            <select
+              value={numbering?.pattern ?? ''}
+              onChange={({ target: { value } }) => {
+                const from = numbering?.from ?? suggestStart(levels)
+                onSettings({ ...settings, numbering: isPattern(value) ? { pattern: value, from } : null })
+              }}
+            >
+              <option value="">{t('numberingOff')}</option>
+              {Object.keys(PATTERNS).map((name) => (
+                <option key={name} value={name}>
+                  {name === 'outline' ? 'I. → A. → 1. → a.' : name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {numbering && (
+            <label>
+              {t('numberingFrom')}
+              <select
+                value={numbering.from}
+                onChange={(event) =>
+                  onSettings({ ...settings, numbering: { ...numbering, from: Number(event.target.value) } })
+                }
+              >
+                {[1, 2, 3, 4, 5, 6].map((level) => (
+                  <option key={level} value={level}>
+                    {t('heading', { level })}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
       )}
       {entries.length ? (
         <nav>
           <ol>
-            {entries.map(({ kind, text, depth }, i) => (
+            {entries.map(({ kind, text, number, depth }, i) => (
               <li key={i} style={{ paddingLeft: (depth - top) * 14 }}>
-                <button type="button" title={text} data-toc-entry={i} onClick={() => onSelect(i)}>
+                <button type="button" title={number ? `${number} ${text}` : text} data-toc-entry={i} onClick={() => onSelect(i)}>
                   {kind === 'figure' && <Image size={14} aria-hidden />}
-                  <span>{text}</span>
+                  <span>
+                    {number && <span className="toc-number">{number} </span>}
+                    {text}
+                  </span>
                 </button>
               </li>
             ))}

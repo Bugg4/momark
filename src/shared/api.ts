@@ -1,4 +1,3 @@
-import type { TocOptions } from '../core/toc'
 import type { Locale } from './i18n'
 
 export interface OpenedDocument {
@@ -63,7 +62,7 @@ export interface MomarkApi {
   openDocument(): void
   /** `saveFirst` explains why saving is needed before asking for a name. */
   save(tab: number, text: string, mode: SaveMode): Promise<SaveResult>
-  exportSingleFile(tab: number, text: string, toc: TocOptions): Promise<void>
+  exportSingleFile(tab: number, text: string): Promise<void>
   /** The answer to the `saveBeforeClosing` command. */
   answerSaved(tab: number, saved: boolean): void
   readChapter(path: string): Promise<string | null>

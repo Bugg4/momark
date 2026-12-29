@@ -1,3 +1,5 @@
+import { numberHeadings, type Numbering } from './numbering'
+
 /** What the user wants to see in the table of contents. */
 export interface TocOptions {
   /** Deepest heading level to list, 1 to 6. */
@@ -12,15 +14,24 @@ export const DEFAULT_TOC_OPTIONS: TocOptions = { maxDepth: 6, includeSelf: false
 
 /** Something in the document that may be listed, in document order. */
 export type TocItem =
-  | { kind: 'heading'; text: string; depth: number; omitted: boolean }
+  | { kind: 'heading'; text: string; depth: number; omitted: boolean; number?: string }
   | { kind: 'figure' | 'contents'; text: string }
 
 export interface TocEntry<T = unknown> {
   kind: TocItem['kind']
   text: string
+  /** Automatic number, or empty. */
+  number: string
   /** Heading level, or the level a figure or the contents are listed at. */
   depth: number
   item: T
+}
+
+/** Give all headings their number, also those that are not listed. */
+export function numberItems(items: TocItem[], numbering: Numbering | null) {
+  const headings = items.filter((item) => item.kind === 'heading')
+  const numbers = numbering ? numberHeadings(headings.map(({ depth }) => depth), numbering) : []
+  headings.forEach((heading, i) => (heading.number = numbers[i] ?? ''))
 }
 
 /**
@@ -52,6 +63,7 @@ export function selectEntries<T extends TocItem>(items: T[], options: TocOptions
     if (item.kind === 'heading') depth = current = item.depth
     else if (item.kind === 'figure') depth = current === null ? (following[i] ?? 1) : current + 1
     else depth = following[i] ?? current ?? 1
-    return { kind: item.kind, text: item.text.trim().replace(/\s+/g, ' '), depth, item }
+    const number = (item.kind === 'heading' && item.number) || ''
+    return { kind: item.kind, text: item.text.trim().replace(/\s+/g, ' '), number, depth, item }
   })
 }

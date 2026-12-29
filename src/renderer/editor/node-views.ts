@@ -2,7 +2,8 @@ import type { Ctx } from '@milkdown/kit/ctx'
 import type { Node } from '@milkdown/kit/prose/model'
 import type { NodeView } from '@milkdown/kit/prose/view'
 import { resolveFrom } from '../../core/paths'
-import { selectEntries, type TocEntry, type TocItem } from '../../core/toc'
+import type { DocumentSettings } from '../../core/settings'
+import { numberItems, selectEntries, type TocEntry, type TocItem } from '../../core/toc'
 import { t } from '../i18n'
 import { message, openChapterAt, renderChapter, type Sources } from './chapters'
 import type { EditorHost, OutlineEntry } from './types'
@@ -41,6 +42,9 @@ export class LiveViews {
   constructor(
     private readonly getRoot: () => HTMLElement | null,
     private readonly host: EditorHost,
+    private readonly getSettings: () => DocumentSettings,
+    /** Show the numbers of the headings that are edited here. */
+    private readonly setNumbers: (numbers: string[]) => void,
   ) {}
 
   getPath = () => this.host.getPath()
@@ -58,11 +62,27 @@ export class LiveViews {
       const root = this.getRoot()
       if (!root) return
       const targets = [...root.querySelectorAll<HTMLElement>(OUTLINE)].map(readTarget)
-      this.entries = selectEntries(targets, this.host.getTocOptions())
-      const outline = this.entries.map(({ kind, text, depth }) => ({ kind, text, depth }))
-      for (const toc of this.tocs) toc.draw(outline)
-      this.host.onOutline(outline)
+      const settings = this.getSettings()
+      numberItems(targets, settings.numbering)
+      this.showNumbers(targets)
+      this.entries = selectEntries(targets, settings.toc)
+      const entries = this.entries.map(({ kind, text, number, depth }) => ({ kind, text, number, depth }))
+      for (const toc of this.tocs) toc.draw(entries)
+      const levels = targets.flatMap((target) => (target.kind === 'heading' ? [target.depth] : []))
+      this.host.onOutline({ entries, settings, levels })
     })
+  }
+
+  private showNumbers(targets: Target[]) {
+    const own: string[] = []
+    for (const target of targets) {
+      if (target.kind !== 'heading') continue
+      const { element, number = '' } = target
+      if (!element.closest('.chapter')) own.push(number)
+      else if (number) element.dataset.number = number
+      else delete element.dataset.number
+    }
+    this.setNumbers(own)
   }
 
   elementOf = (index: number) => this.entries[index]?.item.element
@@ -171,13 +191,13 @@ export class TocView implements NodeView {
     if (!entries.length) return this.dom.replaceChildren(title, message(t('tocEmpty'), 'info'))
     const top = Math.min(...entries.map((entry) => entry.depth))
     const list = document.createElement('ol')
-    entries.forEach(({ kind, text, depth }, i) => {
+    entries.forEach(({ kind, text, number, depth }, i) => {
       const item = document.createElement('li')
       item.className = kind
       item.style.setProperty('--level', String(depth - top))
       const button = document.createElement('button')
       button.type = 'button'
-      button.textContent = text
+      button.textContent = number ? `${number} ${text}` : text
       button.dataset.tocEntry = String(i)
       button.addEventListener('click', () => this.live.reveal(i))
       item.append(button)

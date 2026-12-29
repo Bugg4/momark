@@ -1,4 +1,5 @@
-import type { TocEntry, TocOptions } from '../../core/toc'
+import type { DocumentSettings } from '../../core/settings'
+import type { TocEntry } from '../../core/toc'
 import type { PickedFile } from '../../shared/api'
 
 /** What the toolbar shows as active at the cursor. */
@@ -41,6 +42,13 @@ export type FormatAction =
 /** A line of the table of contents. */
 export type OutlineEntry = Omit<TocEntry, 'item'>
 
+export interface Outline {
+  entries: OutlineEntry[]
+  settings: DocumentSettings
+  /** Levels of all headings, also those that are not listed. */
+  levels: number[]
+}
+
 /** Something offered when clicking with the right mouse button. */
 export interface MenuItem {
   label: string
@@ -64,8 +72,8 @@ export interface DocumentEditor {
   insertImage(file: PickedFile): void
   /** Read the imported chapters again if they changed. */
   refreshChapters(): Promise<void>
-  /** The table of contents options changed. */
-  refreshOutline(): void
+  /** Kept in the document itself, as front matter. */
+  setSettings(settings: DocumentSettings): void
   /** Scroll to a line of the table of contents. */
   reveal(index: number): void
   menuForEntry(index: number): MenuItem[]
@@ -79,7 +87,6 @@ export interface EditorHost {
   onChange(): void
   onFormat(format: FormatState): void
   onPasteImage(file: File): void
-  getTocOptions(): TocOptions
-  onOutline(entries: OutlineEntry[]): void
+  onOutline(outline: Outline): void
   onEditImageLabel(label: string, apply: (label: string) => void): void
 }

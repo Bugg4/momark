@@ -2,7 +2,12 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './helpers'
 
 const LONG = 'some more words to make the line wrap '.repeat(4)
-const MAIN = `# Title
+const MAIN = `---
+momark:
+  heading-numbering: 1.2.3
+---
+
+# Title
 
 ###### Small **bold** title
 
@@ -30,10 +35,12 @@ let x
 const shown = (page: Page) =>
   page.evaluate(() =>
     [...document.querySelectorAll('.document *')].flatMap((element) =>
-      ['::before', '::after'].flatMap((pseudo) => {
+      ['::marker', '::before', '::after'].flatMap((pseudo) => {
+        // Before a heading there may be its number.
+        if (pseudo === '::before' && element.matches('h1, h2, h3, h4, h5, h6')) return []
         const { content } = getComputedStyle(element, pseudo)
         const isGhost = [...element.attributes].some(({ name }) => name.startsWith('data-ghost'))
-        return isGhost && content !== 'none' && content !== '"⊘"' ? [JSON.parse(content) as string] : []
+        return isGhost && content !== 'none' && content !== 'normal' && content !== '"⊘"' ? [JSON.parse(content) as string] : []
       }),
     ),
   )
@@ -66,6 +73,7 @@ test.describe('existing text', () => {
     await page.locator('.document h1').click()
     await page.evaluate(() => (document.activeElement as HTMLElement).blur())
     await expect.poll(() => shown(page)).toEqual([])
+    await expect(page.locator('.document [data-number]')).toHaveCount(3)
     const before = await layout(page)
 
     await page.locator('.document').focus()
@@ -107,22 +115,15 @@ test.describe('existing text', () => {
   test('the ghost of a heading is spaced like real text', async ({ momark }) => {
     const { page } = momark
     await page.locator('.document h1').click()
-    const [ghost, real] = await page.locator('.document h1').evaluate((h1) => {
-      const width = Number.parseFloat(getComputedStyle(h1, '::before').width)
-      const copy = h1.cloneNode() as HTMLElement
-      copy.removeAttribute('data-ghost')
-      copy.style.cssText = 'position: absolute; white-space: pre; width: max-content'
-      copy.textContent = '# '
-      h1.parentElement!.parentElement!.append(copy)
-      copy.className = ''
-      const style = getComputedStyle(h1)
-      copy.style.font = style.font
-      const result = [width, copy.getBoundingClientRect().width]
-      copy.remove()
-      return result as [number, number]
-    })
-    expect(ghost).toBeGreaterThan(10)
-    expect(Math.abs(ghost - real)).toBeLessThan(0.1)
+    const styles = await page.locator('.document h1').evaluate((h1) =>
+      [undefined, '::marker'].map((pseudo) => {
+        const { fontFamily, fontSize, fontWeight, letterSpacing } = getComputedStyle(h1, pseudo)
+        return [fontFamily, fontSize, fontWeight, letterSpacing]
+      }),
+    )
+    expect(styles[1]).toEqual(styles[0])
+    expect(await page.locator('.document h1').evaluate((h1) => getComputedStyle(h1, '::marker').whiteSpace)).toBe('pre')
+    expect(await shown(page)).toEqual(['# '])
   })
 })
 

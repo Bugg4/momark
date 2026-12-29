@@ -45,10 +45,12 @@ import { deleteColumn, deleteRow, deleteTable, isInTable, selectedRect } from '@
 import type { EditorView } from '@milkdown/kit/prose/view'
 import { $view, getMarkdown } from '@milkdown/kit/utils'
 import { splitFrontMatter } from '../../core/frontmatter'
+import { type DocumentSettings, readSettings, writeSettings } from '../../core/settings'
 import { STRINGIFY_OPTIONS } from '../../core/style'
 import type { PickedFile } from '../../shared/api'
 import { t } from '../i18n'
 import { behaviour } from './behaviour'
+import { headingNumbers, showNumbers } from './numbers'
 import { openChapterAt } from './chapters'
 import { directivesRemark, imagesRemark, includeSchema, tocInputRule, tocSchema } from './directives'
 import { ghosts } from './ghosts'
@@ -60,22 +62,30 @@ import type { Alignment, DocumentEditor, EditorHost, FormatAction, FormatState, 
 /** The WYSIWYG editor: Milkdown plus imported chapters and a live table of contents. */
 export class FormattedEditor implements DocumentEditor {
   private saved: Node
+  private savedHeader: string
 
   private constructor(
     private readonly editor: Editor,
     private readonly view: EditorView,
     private readonly live: LiveViews,
     private readonly host: EditorHost,
-    /** YAML front matter is kept aside, untouched. */
-    private readonly frontMatter: string,
+    /** YAML front matter is kept aside. */
+    private readonly header: { text: string },
   ) {
     this.saved = view.state.doc
+    this.savedHeader = header.text
   }
 
   static async create(parent: HTMLElement, text: string, host: EditorHost): Promise<FormattedEditor> {
     const { frontMatter, body } = splitFrontMatter(text)
     let view: EditorView | null = null
-    const live = new LiveViews(() => view?.dom ?? null, host)
+    const header = { text: frontMatter }
+    const live = new LiveViews(
+      () => view?.dom ?? null,
+      host,
+      () => readSettings(header.text),
+      (numbers) => view && showNumbers(view, numbers),
+    )
     const notify = () => {
       if (!view) return
       live.updateTocs()
@@ -111,6 +121,7 @@ export class FormattedEditor implements DocumentEditor {
       .use($view(imageSchema.node, () => (node, view, getPos) => new ImageView(node, view, getPos, host.getPath)))
       .use(behaviour(host, notify))
       .use(ghosts)
+      .use(headingNumbers)
       .use(history)
       .use(clipboard)
       .use(trailing)
@@ -123,15 +134,23 @@ export class FormattedEditor implements DocumentEditor {
       throw error
     }
     view = editor.ctx.get(editorViewCtx)
-    const self = new FormattedEditor(editor, view, live, host, frontMatter)
+    const self = new FormattedEditor(editor, view, live, host, header)
     live.updateTocs()
     host.onFormat(self.format())
     return self
   }
 
-  getText = () => this.frontMatter + this.editor.action(getMarkdown())
-  isChanged = () => !this.view.state.doc.eq(this.saved)
-  markSaved = () => void (this.saved = this.view.state.doc)
+  getText = () => this.header.text + this.editor.action(getMarkdown())
+  isChanged = () => this.header.text !== this.savedHeader || !this.view.state.doc.eq(this.saved)
+  markSaved = () => {
+    this.saved = this.view.state.doc
+    this.savedHeader = this.header.text
+  }
+  setSettings(settings: DocumentSettings) {
+    this.header.text = writeSettings(this.header.text, settings)
+    this.host.onChange()
+    this.live.updateTocs()
+  }
   focus = () => this.view.focus()
   resume() {
     // A chapter is selected by the click that opened it: typing would replace it.
@@ -146,7 +165,6 @@ export class FormattedEditor implements DocumentEditor {
   undo = () => this.run(undo)
   redo = () => this.run(redo)
   refreshChapters = () => this.live.refreshChapters()
-  refreshOutline = () => this.live.updateTocs()
   reveal = (index: number) => this.live.reveal(index)
 
   menuForEntry(index: number): MenuItem[] {

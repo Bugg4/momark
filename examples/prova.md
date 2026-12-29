@@ -1,5 +1,8 @@
 ---
 titolo: Documento di prova
+momark:
+  heading-numbering: 1.2.3
+  heading-numbering-from: 2
 ---
 
 # Documento di prova
@@ -27,6 +30,8 @@ Prova anche a scrivere: `## ` all'inizio di una riga vuota, oppure `**parola**`.
 ## Indice
 
 Il pannello a sinistra segue i titoli mentre scrivi. Le opzioni sono nel pulsante accanto a “Indice”.
+
+I numeri dei titoli sono automatici: non fanno parte del testo. Si scelgono, o si tolgono, nelle stesse opzioni, che restano salvate in cima al file.
 
 <!-- omit from toc -->
 ### Questo titolo è escluso

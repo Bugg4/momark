@@ -1,10 +1,11 @@
 import { useSyncExternalStore } from 'react'
-import { DEFAULT_TOC_OPTIONS, type TocOptions } from '../core/toc'
 
-/** Preferences for the whole program, shared by all its windows. */
+/**
+ * Preferences for the whole program, shared by all its windows. What is about a
+ * document is in the document: see core/settings.ts.
+ */
 export interface Settings {
   panelOpen: boolean
-  toc: TocOptions
 }
 
 const KEY = 'settings'
@@ -12,22 +13,11 @@ let current = read()
 const listeners = new Set<() => void>()
 
 function read(): Settings {
-  let stored: { panelOpen?: unknown; toc?: Partial<Record<keyof TocOptions, unknown>> } = {}
   try {
-    stored = JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? '{}') as { panelOpen?: unknown } | null
+    return { panelOpen: stored?.panelOpen !== false }
   } catch {
-    // Damaged settings are not worth an error message.
-  }
-  const { maxDepth, includeSelf, includeFigures } = stored.toc ?? {}
-  return {
-    panelOpen: stored.panelOpen !== false,
-    toc: {
-      maxDepth: [1, 2, 3, 4, 5, 6].includes(maxDepth as number)
-        ? (maxDepth as number)
-        : DEFAULT_TOC_OPTIONS.maxDepth,
-      includeSelf: includeSelf === true,
-      includeFigures: includeFigures === true,
-    },
+    return { panelOpen: true } // Damaged settings are not worth an error message.
   }
 }
 

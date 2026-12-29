@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { pathKey, resolveFrom } from '../core/paths'
+import { DEFAULT_SETTINGS } from '../core/settings'
 import type { AppCommand, OpenedDocument, SaveMode } from '../shared/api'
 import { ImageLabelDialog } from './components/ImageLabelDialog'
 import { LinkDialog } from './components/LinkDialog'
@@ -7,7 +8,7 @@ import { TocPanel } from './components/TocPanel'
 import { Toolbar } from './components/Toolbar'
 import { FormattedEditor } from './editor/formatted'
 import { SourceEditor } from './editor/source'
-import type { DocumentEditor, EditorHost, FormatState, MenuItem, OutlineEntry } from './editor/types'
+import type { DocumentEditor, EditorHost, FormatState, MenuItem, Outline } from './editor/types'
 import { t } from './i18n'
 import { changeSettings, getSettings, useSettings } from './settings'
 
@@ -47,10 +48,12 @@ export function DocumentView({ id, active }: Props) {
   const [linkDialog, setLinkDialog] = useState<{ href: string; text: string; existing: boolean } | null>(null)
 
   const [imageLabel, setImageLabel] = useState<{ label: string; onSubmit(label: string): void } | null>(null)
-  const [outline, setOutline] = useState<OutlineEntry[]>([])
+  const [outline, setOutline] = useState<Outline>({
+    entries: [],
+    settings: DEFAULT_SETTINGS,
+    levels: [],
+  })
   const settings = useSettings()
-
-  useEffect(() => editor.current?.refreshOutline(), [settings.toc])
 
   const updateDirty = useCallback(() => {
     const now = startedDirty.current || (editor.current?.isChanged() ?? false)
@@ -67,8 +70,7 @@ export function DocumentView({ id, active }: Props) {
         onChange: updateDirty,
         onFormat: (next) => setFormat(unlessSame<FormatState | null>(next)),
         onPasteImage: (file) => void commands.current.pasteImage(file),
-        getTocOptions: () => getSettings().toc,
-        onOutline: (entries) => setOutline(unlessSame(entries)),
+        onOutline: (next) => setOutline(unlessSame(next)),
         onEditImageLabel: (label, onSubmit) => setImageLabel({ label, onSubmit }),
       }
       editor.current?.destroy()
@@ -201,7 +203,7 @@ export function DocumentView({ id, active }: Props) {
         return void saveBeforeClosing().then((saved) => momark.answerSaved(id, saved))
       case 'export':
         return void exclusive(async () => {
-          if (await ensureSaved()) await momark.exportSingleFile(id, editor.current!.getText(), getSettings().toc)
+          if (await ensureSaved()) await momark.exportSingleFile(id, editor.current!.getText())
         })
       case 'toggleSource':
         return void toggleSource()
@@ -309,10 +311,13 @@ export function DocumentView({ id, active }: Props) {
       <div className="body">
         <TocPanel
           open={settings.panelOpen}
-          entries={outline}
-          options={settings.toc}
+          outline={outline}
           onToggle={() => run('togglePanel')}
-          onOptions={(toc) => changeSettings({ toc })}
+          onSettings={(next) => {
+            // At once, so that a second change starts from this one.
+            setOutline((old) => ({ ...old, settings: next }))
+            editor.current?.setSettings(next)
+          }}
           onSelect={(index) => editor.current?.reveal(index)}
         />
         <main ref={container} className={sourceMode ? 'page source' : 'page'} />
