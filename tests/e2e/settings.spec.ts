@@ -36,7 +36,7 @@ test('categories, search and closing', async ({ momark }) => {
   await openSettings(page, 'General')
   await expect(labels).toHaveText(['Language', 'Show the contents panel'])
   await page.mouse.click(5, 300) // Outside.
-  await expect(dialog).toHaveCount(0)
+  await expect(page.locator('dialog')).toHaveCount(0)
 
   // From the menu; switching tab closes it.
   await momark.command('settings')
