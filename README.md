@@ -119,6 +119,10 @@ Needs Node 26+ and pnpm.
 | `pnpm test:e2e` | Build, then test the real app (no windows shown) |
 | `pnpm dist:win` | Windows installer, in `release/` (needs Wine on Linux) |
 
+To release a version, push a tag: `git tag v0.2.0 && git push origin v0.2.0`. GitHub then runs
+the tests, builds the installer, tries it on Windows and publishes it with that version
+(`.github/workflows/release.yml`).
+
 If Electron's binary is missing, run `node node_modules/electron/install.js`.
 
 ## Layout

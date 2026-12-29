@@ -1,0 +1,87 @@
+# Builds the Windows installer and, for a tag such as v1.2.3, publishes it as a release.
+# Started by hand (Actions → Release → Run workflow), it only builds and checks it.
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node node_modules/electron/install.js
+      - run: pnpm test
+      - run: pnpm test:e2e
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: test-results
+          path: test-results
+          if-no-files-found: ignore
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Take the version from the tag
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: npm pkg set version="${GITHUB_REF_NAME#v}"
+      - run: pnpm dist:win --publish never
+      - name: Install it
+        shell: pwsh
+        run: |
+          $setup = Get-Item release/MoMark-Setup-*.exe
+          Start-Process $setup -ArgumentList '/S' -Wait
+          $program = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter MoMark.exe | Select-Object -First 1
+          if (-not $program) { throw 'MoMark was not installed' }
+          "MOMARK_EXE=$($program.FullName)" >> $env:GITHUB_ENV
+      - name: Try the installed program
+        run: pnpm test:windows
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-screenshots
+          path: test-results
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        with:
+          name: installer
+          path: release/MoMark-Setup-*.exe
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: [test, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: installer
+      - run: gh release create "$GITHUB_REF_NAME" MoMark-Setup-*.exe --verify-tag --generate-notes --title "MoMark ${GITHUB_REF_NAME#v}"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
