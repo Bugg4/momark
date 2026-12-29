@@ -29,11 +29,11 @@ Prova anche a scrivere: `## ` all'inizio di una riga vuota, oppure `**parola**`.
 
 ## Indice
 
-Il pannello a sinistra segue i titoli mentre scrivi. Le opzioni sono nel pulsante accanto a “Indice”.
+Il pannello a sinistra segue i titoli mentre scrivi. Cosa elencare si sceglie nelle impostazioni: l'ingranaggio in alto a destra, o Ctrl+virgola.
 
-I numeri dei titoli sono automatici: non fanno parte del testo. Si scelgono, o si tolgono, nelle stesse opzioni.
+I numeri dei titoli sono automatici: non fanno parte del testo. Si scelgono, o si tolgono, nelle impostazioni.
 
-Lì si sceglie anche il carattere del documento, fra quelli del computer. Tutte queste scelte restano salvate in cima al file.
+Lì c'è anche il carattere del documento, fra quelli del computer. Le scelte sotto “Questo documento” restano salvate in cima al file.
 
 <!-- omit from toc -->
 ### Questo titolo è escluso

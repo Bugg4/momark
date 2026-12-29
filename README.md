@@ -44,8 +44,8 @@ list of tabs (`main/windows.ts`); the page keeps one `DocumentView` alive for ea
 Headings can be numbered (`1.2.3`, `A.B.C`, `A.b.c`…), across chapters too. The
 numbers are only shown; the export writes them (`core/numbering.ts`).
 
-These settings belong to each document. They are in its front matter, all under one
-key and only if they differ from the defaults (`core/settings.ts`):
+The settings dialog (Ctrl+,) keeps those of the document in its front matter, all
+under one key and only if they differ from the defaults (`core/settings.ts`):
 
 ```yaml
 momark:

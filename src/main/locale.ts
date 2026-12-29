@@ -5,7 +5,8 @@ import { DEFAULT_LOCALE, isLocale, type Locale, type Translate, translator } fro
 
 const file = () => join(app.getPath('userData'), 'language')
 
-function readLocale(): Locale {
+/** The chosen language, used from the next start. */
+export function savedLocale(): Locale {
   if (isLocale(process.env.MOMARK_LOCALE)) return process.env.MOMARK_LOCALE
   try {
     const saved = readFileSync(file(), 'utf8')
@@ -19,9 +20,8 @@ function readLocale(): Locale {
 let current: Locale | undefined
 
 /** Stays the same while the program runs, so that all its windows agree. */
-export const currentLocale = (): Locale => (current ??= readLocale())
+export const currentLocale = (): Locale => (current ??= savedLocale())
 
-/** Used from the next start. */
 export const saveLocale = (locale: Locale) => writeFileSync(file(), locale)
 
 export const t: Translate = (key, values) => translator(currentLocale())(key, values)

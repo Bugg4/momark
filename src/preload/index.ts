@@ -12,6 +12,8 @@ function on<T extends unknown[]>(channel: string, listener: (...values: T) => vo
 
 const api: MomarkApi = {
   locale: (locale ?? DEFAULT_LOCALE) as Locale,
+  savedLanguage: () => ipcRenderer.invoke('language:get'),
+  saveLanguage: (locale) => ipcRenderer.invoke('language:save', locale),
   getTabs: () => ipcRenderer.invoke('tabs:get'),
   onTabs: (listener) => on<[TabsState]>('tabs', listener),
   selectTab: (tab) => ipcRenderer.send('tabs:select', tab),

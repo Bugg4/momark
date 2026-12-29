@@ -1,7 +1,7 @@
 import { type BaseWindow, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions } from 'electron'
 import type { AppCommand, TabAction } from '../shared/api'
 import { LANGUAGES, type Locale } from '../shared/i18n'
-import { currentLocale, saveLocale, t } from './locale'
+import { savedLocale, saveLocale, t } from './locale'
 import { type AppWindow, openPath, runTabAction, sendCommand, windowOf } from './windows'
 
 export const MARKDOWN_EXTENSIONS = ['md', 'markdown', 'mdown', 'txt']
@@ -18,14 +18,19 @@ export async function openWithDialog(from?: AppWindow) {
   for (const path of filePaths) await openPath(path, { from })
 }
 
-async function chooseLanguage(locale: Locale) {
+export function saveLanguage(locale: Locale): boolean {
   try {
     saveLocale(locale)
-    await dialog.showMessageBox({ type: 'info', message: t('languageChanged') })
+    installMenu() // It shows which one is chosen.
+    return true
   } catch (error) {
     dialog.showErrorBox(t('saveFailed'), (error as Error).message)
+    return false
   }
 }
+
+const chooseLanguage = (locale: Locale) =>
+  saveLanguage(locale) && dialog.showMessageBox({ type: 'info', message: t('languageChanged') })
 
 export function installMenu() {
   const appWindow = (window?: BaseWindow) =>
@@ -89,6 +94,8 @@ export function installMenu() {
           { role: 'paste', label: t('paste') },
           { role: 'pasteAndMatchStyle', label: t('pastePlain') },
           { role: 'selectAll', label: t('selectAll') },
+          { type: 'separator' },
+          command(t('settingsMenu'), 'settings', 'CmdOrCtrl+,'),
         ],
       },
       {
@@ -110,7 +117,7 @@ export function installMenu() {
             submenu: (Object.keys(LANGUAGES) as Locale[]).map((locale) => ({
               label: LANGUAGES[locale],
               type: 'radio',
-              checked: locale === currentLocale(),
+              checked: locale === savedLocale(),
               click: () => void chooseLanguage(locale),
             })),
           },

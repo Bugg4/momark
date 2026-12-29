@@ -249,7 +249,9 @@ function bringToFront({ window }: AppWindow) {
 export function createWindow(file: LoadedFile = BLANK) {
   const last = BrowserWindow.getFocusedWindow()?.getPosition()
   const window = new BrowserWindow({
-    width: 1200,
+    // Of the page: the toolbar fits on one line.
+    useContentSize: true,
+    width: 1240,
     height: 800,
     minWidth: 520,
     minHeight: 400,

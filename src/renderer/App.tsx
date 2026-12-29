@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import type { TabAction, TabsState } from '../shared/api'
 import { TabStrip } from './components/TabStrip'
 import { DocumentView } from './DocumentView'
+import { systemFonts } from './fonts'
 
 const { momark } = window
 
@@ -43,9 +44,14 @@ export function App() {
       event.stopPropagation()
       momark.runTabAction(action)
     }
+    const loadFonts = () => void systemFonts()
     window.addEventListener('keydown', onKey, true)
+    window.addEventListener('pointerup', loadFonts, { once: true })
+    window.addEventListener('keyup', loadFonts, { once: true })
     return () => {
       off()
+      window.removeEventListener('pointerup', loadFonts)
+      window.removeEventListener('keyup', loadFonts)
       window.removeEventListener('keydown', onKey, true)
     }
   }, [])

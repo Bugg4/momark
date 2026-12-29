@@ -76,4 +76,9 @@ export const current = (page: Page) => page.locator('.document-view:not(.hidden)
 export const tabs = (page: Page) => page.locator('.tab .tab-name')
 export const activeTab = (page: Page) => page.locator('.tab[aria-selected="true"] .tab-name')
 
+export async function openSettings(page: Page, category: string) {
+  await current(page).getByRole('button', { name: 'Settings' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: category, exact: true }).click()
+}
+
 export { expect } from '@playwright/test'

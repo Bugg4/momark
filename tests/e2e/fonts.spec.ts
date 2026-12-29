@@ -1,24 +1,21 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './helpers'
+import { expect, openSettings, test } from './helpers'
 
 const MAIN = '# T\n\ntext `code`\n\n!include [One](one.md)\n'
 test.use({ open: 'a.md', files: { 'a.md': MAIN, 'one.md': 'one\n' } })
 
 const fontOf = (page: Page, selector: string) =>
   page.locator(selector).first().evaluate((element) => getComputedStyle(element).fontFamily)
-const select = (page: Page) => page.getByLabel('Font')
+const select = (page: Page) => page.getByLabel('Font', { exact: true })
 
 test('the font is one of the system, and is kept in the document', async ({ momark }) => {
   const { page } = momark
   const usual = await fontOf(page, '.document h1')
-  await page.getByRole('button', { name: 'Document options' }).click()
+  await openSettings(page, 'Appearance')
   await expect.poll(() => select(page).locator('option').count()).toBeGreaterThan(1)
   const font = (await select(page).locator('option').nth(1).textContent())!
-  // However long their names are, the menus stay inside the panel.
-  const overflow = await page.locator('.toc-options select').evaluateAll((menus) => {
-    const { right } = document.querySelector('.toc-panel')!.getBoundingClientRect()
-    return menus.filter((menu) => menu.getBoundingClientRect().right > right - 10).length
-  })
+  // However long their names are, nothing is wider than the dialog.
+  const overflow = await page.locator('.settings-content').evaluate((e) => e.scrollWidth - e.clientWidth)
   expect(overflow).toBe(0)
   await select(page).selectOption(font)
   for (const selector of ['.document h1', '.document p', '.chapter-body p']) {
@@ -30,7 +27,7 @@ test('the font is one of the system, and is kept in the document', async ({ moma
 
   await page.reload()
   await expect.poll(() => fontOf(page, '.document h1')).toContain(font)
-  await page.getByRole('button', { name: 'Document options' }).click()
+  await openSettings(page, 'Appearance')
   await expect(select(page)).toHaveValue(font)
   await select(page).selectOption('Default')
   await expect.poll(() => fontOf(page, '.document h1')).toBe(usual)
@@ -43,8 +40,9 @@ test.describe('a font this computer does not have', () => {
   test.use({ files: { 'a.md': text, 'one.md': 'one\n' } })
   test('is reported and kept', async ({ momark }) => {
     const { page } = momark
-    await page.getByRole('button', { name: 'Document options' }).click()
+    await openSettings(page, 'Appearance')
     await expect(select(page).locator('option:checked')).toHaveText('No Such Font (not installed)')
+    await page.keyboard.press('Escape')
     await page.locator('.document h1').click()
     await page.keyboard.type('x')
     await momark.command('save')

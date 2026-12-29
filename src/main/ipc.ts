@@ -4,12 +4,13 @@ import { dirname, extname, join } from 'node:path'
 import { dialog, ipcMain, type IpcMainEvent, type IpcMainInvokeEvent, shell } from 'electron'
 import { exportSingleFile } from '../core/export'
 import { baseName, encodeUrl, isExternal, pathKey, relativeFrom, resolveFrom, stem } from '../core/paths'
+import { isLocale } from '../shared/i18n'
 import { rebaseMarkdown } from '../core/rebase'
 import type { OpenedDocument, PickedFile, SaveMode, SaveResult } from '../shared/api'
 import { IMAGE_EXTENSIONS } from './assets'
 import { DEFAULT_FORMAT, loadFile, modifiedAt, saveFile } from './files'
-import { t } from './locale'
-import { MARKDOWN_EXTENSIONS, openWithDialog } from './menu'
+import { savedLocale, t } from './locale'
+import { MARKDOWN_EXTENSIONS, openWithDialog, saveLanguage } from './menu'
 import { showContextMenu } from './context-menu'
 import {
   allDocuments,
@@ -59,6 +60,9 @@ export function registerIpc() {
   ipcMain.on('tabs:close', inWindow(closeTab))
   ipcMain.on('tabs:move', inWindow(moveTab))
   ipcMain.on('tabs:action', inWindow(runTabAction))
+
+  ipcMain.handle('language:get', savedLocale)
+  ipcMain.handle('language:save', (_event, locale: unknown) => isLocale(locale) && saveLanguage(locale))
 
   ipcMain.handle('document:get', inTab(getDocument))
   ipcMain.handle('document:reload-if-changed', inTab(reloadIfChanged))

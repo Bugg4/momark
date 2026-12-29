@@ -17,7 +17,7 @@ export interface PickedFile {
 export type SaveMode = 'save' | 'saveAs' | 'saveFirst'
 
 /** Things the native menu (or the main process) asks the page to do. */
-export type AppCommand = 'save' | 'saveAs' | 'export' | 'undo' | 'redo' | 'toggleSource' | 'togglePanel' | 'saveBeforeClosing'
+export type AppCommand = 'save' | 'saveAs' | 'export' | 'undo' | 'redo' | 'toggleSource' | 'togglePanel' | 'settings' | 'saveBeforeClosing'
 
 export interface TabInfo {
   id: number
@@ -49,6 +49,9 @@ export type TabAction =
 /** Functions whose first argument is `tab` are about the document in that tab. */
 export interface MomarkApi {
   locale: Locale
+  /** The language of the next start. */
+  savedLanguage(): Promise<Locale>
+  saveLanguage(locale: Locale): Promise<boolean>
   getTabs(): Promise<TabsState>
   onTabs(listener: (state: TabsState) => void): () => void
   selectTab(tab: number): void

@@ -4,6 +4,7 @@ import { DEFAULT_SETTINGS } from '../core/settings'
 import type { AppCommand, OpenedDocument, SaveMode } from '../shared/api'
 import { ImageLabelDialog } from './components/ImageLabelDialog'
 import { LinkDialog } from './components/LinkDialog'
+import { SettingsDialog } from './components/SettingsDialog'
 import { TocPanel } from './components/TocPanel'
 import { Toolbar } from './components/Toolbar'
 import { FormattedEditor } from './editor/formatted'
@@ -49,6 +50,7 @@ export function DocumentView({ id, active }: Props) {
   const [linkDialog, setLinkDialog] = useState<{ href: string; text: string; existing: boolean } | null>(null)
 
   const [imageLabel, setImageLabel] = useState<{ label: string; onSubmit(label: string): void } | null>(null)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [outline, setOutline] = useState<Outline>({
     entries: [],
     settings: DEFAULT_SETTINGS,
@@ -210,6 +212,8 @@ export function DocumentView({ id, active }: Props) {
         return void toggleSource()
       case 'togglePanel':
         return changeSettings({ panelOpen: !getSettings().panelOpen })
+      case 'settings':
+        return setSettingsOpen(true)
       case 'undo':
         return editor.current?.undo()
       case 'redo':
@@ -282,6 +286,7 @@ export function DocumentView({ id, active }: Props) {
       // An open dialog would keep the other tabs from working.
       setLinkDialog(null)
       setImageLabel(null)
+      setSettingsOpen(false)
     }
   }, [active])
 
@@ -312,13 +317,8 @@ export function DocumentView({ id, active }: Props) {
       <div className="body">
         <TocPanel
           open={settings.panelOpen}
-          outline={outline}
+          entries={outline.entries}
           onToggle={() => run('togglePanel')}
-          onSettings={(next) => {
-            // At once, so that a second change starts from this one.
-            setOutline((old) => ({ ...old, settings: next }))
-            editor.current?.setSettings(next)
-          }}
           onSelect={(index) => editor.current?.reveal(index)}
         />
         <main
@@ -331,6 +331,20 @@ export function DocumentView({ id, active }: Props) {
         <div className="notice" role="status">
           {notice}
         </div>
+      )}
+      {settingsOpen && (
+        <SettingsDialog
+          outline={outline}
+          onSettings={(next) => {
+            // At once, so that a second change starts from this one.
+            setOutline((old) => ({ ...old, settings: next }))
+            editor.current?.setSettings(next)
+          }}
+          onClose={() => {
+            setSettingsOpen(false)
+            editor.current?.focus()
+          }}
+        />
       )}
       {imageLabel && (
         <ImageLabelDialog

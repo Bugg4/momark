@@ -7,7 +7,10 @@ declare global {
 
 let families: Promise<string[]> | undefined
 
-/** Has to be called because of a click: the browser requires it. */
+/**
+ * The browser only answers after a click or a key, which opening the settings from
+ * the native menu is not: ask at the first one (see App) and remember.
+ */
 export function systemFonts(): Promise<string[]> {
   families ??= (window.queryLocalFonts?.() ?? Promise.resolve([])).then(
     (fonts) =>

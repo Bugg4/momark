@@ -140,11 +140,11 @@ input {
 .group {
   display: flex;
   gap: 1px;
-  padding-right: 7px;
-  margin-right: 7px;
+  padding-right: 5px;
+  margin-right: 5px;
   border-right: 1px solid var(--line);
 }
-.group:nth-last-child(2) {
+.group:nth-last-child(3) {
   border: 0;
 }
 .tool {
@@ -175,7 +175,7 @@ input {
 }
 .text-style {
   height: 32px;
-  width: 132px;
+  width: 124px;
   padding: 0 6px;
   border: 1px solid var(--line);
   border-radius: 5px;
@@ -187,6 +187,9 @@ input {
   padding: 2px;
   border-radius: 7px;
   background: var(--hover);
+}
+.toolbar-end {
+  margin-left: 6px;
 }
 .view-switch button {
   height: 28px;
@@ -246,42 +249,8 @@ input {
   margin-right: auto;
   font-weight: 600;
 }
-.toc-panel .tool[aria-expanded='true'] {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-.toc-options {
-  display: grid;
-  /* Not wider than the panel, however long the names of the fonts are. */
-  grid-template-columns: minmax(0, 1fr);
-  gap: 9px;
-  padding: 8px 16px 14px;
-  border-bottom: 1px solid var(--line);
-}
-.toc-options label {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-.toc-options input {
-  flex: none;
-  margin: 0;
-  accent-color: var(--accent);
-  translate: 0 1px;
-}
-.toc-options label:has(select) {
-  flex-wrap: wrap;
-}
 .toc-panel .toc-number {
   color: var(--muted);
-}
-.toc-options select {
-  flex: 1 1 110px;
-  min-width: 0;
-  height: 28px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--paper);
 }
 .toc-panel nav {
   flex: 1;
@@ -446,4 +415,135 @@ input {
 .dialog .danger {
   margin-right: auto;
   color: var(--error);
+}
+
+/* Settings */
+.dialog.settings {
+  width: min(800px, 94vw);
+  height: min(540px, 88vh);
+  padding: 0;
+  overflow: hidden;
+}
+/* Light, to see the changes behind it. */
+.dialog.settings::backdrop {
+  background: rgb(0 0 0 / 0.16);
+}
+.settings-layout {
+  position: relative;
+  display: grid;
+  grid-template-columns: clamp(160px, 30%, 220px) minmax(0, 1fr);
+  height: 100%;
+}
+.settings-layout > aside {
+  padding: 18px 12px;
+  overflow-y: auto;
+  border-right: 1px solid var(--line);
+  background: var(--desk);
+}
+.settings-layout aside h2 {
+  margin: 0 8px 12px;
+}
+.settings-search {
+  position: relative;
+  margin-bottom: 14px;
+}
+.settings-search svg {
+  position: absolute;
+  top: 9px;
+  left: 9px;
+  color: var(--muted);
+}
+.dialog .settings-search input {
+  height: 34px;
+  margin: 0;
+  padding-left: 32px;
+}
+.settings-layout aside h3 {
+  margin: 14px 8px 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+.settings-layout nav button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 0 8px;
+  border: 0;
+  text-align: left;
+}
+.settings-layout nav button[aria-current='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.settings-content {
+  padding: 18px 24px 24px;
+  overflow-y: auto;
+}
+.settings-content section + section {
+  margin-top: 26px;
+}
+.settings-content h3 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+.settings-content p {
+  margin: 0;
+  color: var(--muted);
+}
+.settings-note {
+  padding-bottom: 6px;
+  font-size: 13px;
+}
+.setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 13px 0;
+  border-top: 1px solid var(--line);
+}
+.setting > div {
+  flex: 1 1 210px;
+}
+.dialog .setting label {
+  margin: 0;
+  color: var(--ink);
+}
+.setting p {
+  font-size: 13px;
+}
+.setting select {
+  flex: 0 1 200px;
+  min-width: 0;
+  height: 34px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+}
+.setting select:disabled {
+  opacity: 0.5;
+}
+.dialog .setting input[type='checkbox'] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.settings-none {
+  padding: 40px 0;
+  text-align: center;
+}
+.dialog .settings-close {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
 }

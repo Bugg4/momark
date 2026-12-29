@@ -18,6 +18,7 @@ import {
   Quote,
   Redo2,
   Save,
+  Settings,
   SquareCode,
   Strikethrough,
   Table,
@@ -153,6 +154,9 @@ export function Toolbar(props: Props) {
               {t(source ? 'viewSource' : 'viewDocument')}
             </button>
           ))}
+        </div>
+        <div className="toolbar-end">
+          <Tool icon={Settings} label={t('settings')} shortcut="Ctrl+," onClick={() => onCommand('settings')} />
         </div>
       </div>
       {format?.inTable && (
