@@ -39,6 +39,11 @@ muted while the cursor is there, without moving the text (`editor/ghosts.ts`).
 Drag a picture's corner to resize it. Markdown has no sizes, so it is then written
 as `<img src="…" alt="…" width="300">`, which GitHub and others show correctly.
 
+Each document has a tab, and clicking an imported chapter opens it in one, with the
+keys of Google Chrome: Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+Tab, Ctrl+1…9, Ctrl+Page
+Up/Down (with Shift to move the tab), Ctrl+N for a window. The main process owns the
+list of tabs (`main/windows.ts`); the page keeps one `DocumentView` alive for each.
+
 ## Development
 
 Needs Node 26+ and pnpm.

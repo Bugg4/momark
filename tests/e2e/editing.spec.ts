@@ -71,10 +71,9 @@ test.describe('new document', () => {
     const { page } = momark
     await momark.onSaveDialog('a.md')
     await momark.write('t.md', '| a | b | c |\n| --- | --- | --: |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n')
-    const opened = page.waitForEvent('load')
     await momark.onOpenDialog('t.md')
     await page.getByRole('button', { name: 'Open…' }).click()
-    await opened
+    await expect(page.locator('.tab')).toHaveCount(1)
     const align = (name: string) => page.getByRole('button', { name })
     const cell = (text: string) => page.locator('th, td').getByText(text, { exact: true })
     const rows = async () => (await momark.read('t.md')).split('\n').map((row) => row.replace(/ +/g, ''))

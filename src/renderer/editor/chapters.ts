@@ -21,6 +21,12 @@ export function message(text: string, kind: 'info' | 'error'): HTMLElement {
   return element
 }
 
+/** Open the imported file that an element belongs to, which may be inside another one. */
+export function openChapterAt(element: Element) {
+  const chapter = element.closest<HTMLElement>('[data-include]')
+  if (chapter) window.momark.openLink(chapter.dataset.include!, chapter.dataset.from || null)
+}
+
 /** Files a rendered chapter was made from, to know when to render it again. */
 export type Sources = Map<string, string | null>
 
@@ -55,8 +61,8 @@ export async function renderChapter(
     const address = imageAddress(image.dataset.src!, path)
     if (address) image.src = address
   }
-  // Links are relative to this file, and headings are changed in it.
-  for (const element of content.querySelectorAll<HTMLElement>('a, h1, h2, h3, h4, h5, h6')) {
+  // What links and imports are relative to.
+  for (const element of content.querySelectorAll<HTMLElement>('a, div[data-include]')) {
     element.dataset.from = path
   }
   await Promise.all(

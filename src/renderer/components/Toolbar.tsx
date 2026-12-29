@@ -94,7 +94,7 @@ export function Toolbar(props: Props) {
     <header className="bars">
       <div className="toolbar" role="toolbar">
         <Group>
-          <Tool icon={FilePlus} label={t('new')} shortcut="Ctrl+N" onClick={props.onNew} />
+          <Tool icon={FilePlus} label={t('new')} shortcut="Ctrl+T" onClick={props.onNew} />
           <Tool icon={FolderOpen} label={t('open')} shortcut="Ctrl+O" onClick={props.onOpen} />
           <Tool icon={Save} label={t('save')} shortcut="Ctrl+S" onClick={() => onCommand('save')} />
         </Group>

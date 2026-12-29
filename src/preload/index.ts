@@ -1,35 +1,40 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { AppCommand, MomarkApi } from '../shared/api'
+import type { AppCommand, MomarkApi, TabsState } from '../shared/api'
 import { DEFAULT_LOCALE, type Locale } from '../shared/i18n'
 
 const locale = process.argv.find((arg) => arg.startsWith('--momark-locale='))?.split('=')[1]
 
-function on<T>(channel: string, listener: (value: T) => void) {
-  const handler = (_event: unknown, value: T) => listener(value)
+function on<T extends unknown[]>(channel: string, listener: (...values: T) => void) {
+  const handler = (_event: unknown, ...values: unknown[]) => listener(...(values as T))
   ipcRenderer.on(channel, handler)
   return () => void ipcRenderer.off(channel, handler)
 }
 
 const api: MomarkApi = {
   locale: (locale ?? DEFAULT_LOCALE) as Locale,
-  getDocument: () => ipcRenderer.invoke('document:get'),
-  reloadIfChanged: () => ipcRenderer.invoke('document:reload-if-changed'),
-  setDirty: (dirty) => ipcRenderer.send('document:dirty', dirty),
-  newDocument: () => ipcRenderer.send('document:new'),
+  getTabs: () => ipcRenderer.invoke('tabs:get'),
+  onTabs: (listener) => on<[TabsState]>('tabs', listener),
+  selectTab: (tab) => ipcRenderer.send('tabs:select', tab),
+  closeTab: (tab) => ipcRenderer.send('tabs:close', tab),
+  moveTab: (tab, index) => ipcRenderer.send('tabs:move', tab, index),
+  runTabAction: (action) => ipcRenderer.send('tabs:action', action),
+  getDocument: (tab) => ipcRenderer.invoke('document:get', tab),
+  reloadIfChanged: (tab) => ipcRenderer.invoke('document:reload-if-changed', tab),
+  setDirty: (tab, dirty) => ipcRenderer.send('document:dirty', tab, dirty),
   openDocument: () => ipcRenderer.send('document:open'),
-  save: (text, mode) => ipcRenderer.invoke('document:save', text, mode),
-  exportSingleFile: (text, toc) => ipcRenderer.invoke('document:export', text, toc),
-  closeWindow: () => ipcRenderer.send('window:close'),
+  save: (tab, text, mode) => ipcRenderer.invoke('document:save', tab, text, mode),
+  exportSingleFile: (tab, text, toc) => ipcRenderer.invoke('document:export', tab, text, toc),
+  answerSaved: (tab, saved) => ipcRenderer.send('document:saved-before-closing', tab, saved),
   readChapter: (path) => ipcRenderer.invoke('chapter:read', path),
-  pickChapters: () => ipcRenderer.invoke('chapter:pick'),
-  pickImage: () => ipcRenderer.invoke('image:pick'),
-  savePastedImage: (data, mime) => ipcRenderer.invoke('image:paste', data, mime),
+  pickChapters: (tab) => ipcRenderer.invoke('chapter:pick', tab),
+  pickImage: (tab) => ipcRenderer.invoke('image:pick', tab),
+  savePastedImage: (tab, data, mime) => ipcRenderer.invoke('image:paste', tab, data, mime),
   openLink: (url, fromFile) => ipcRenderer.send('link:open', url, fromFile),
-  onContextMenu: (listener) => on<void>('context-menu', listener),
+  onContextMenu: (listener) => on<[]>('context-menu', listener),
   showContextMenu: (labels) => ipcRenderer.send('context-menu:show', labels),
-  onContextMenuChoice: (listener) => on<number>('context-menu:choice', listener),
-  onCommand: (listener) => on<AppCommand>('command', listener),
-  onFileSaved: (listener) => on<void>('file-saved', listener),
+  onContextMenuChoice: (listener) => on<[number]>('context-menu:choice', listener),
+  onCommand: (listener) => on<[number, AppCommand]>('command', listener),
+  onFileSaved: (listener) => on<[]>('file-saved', listener),
 }
 
 contextBridge.exposeInMainWorld('momark', api)

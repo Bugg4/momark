@@ -1,4 +1,4 @@
-import { expect, test } from './helpers'
+import { activeTab, current, expect, tabs, test } from './helpers'
 
 const PIXEL = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
@@ -42,17 +42,47 @@ test.describe('main document', () => {
     await expect.poll(() => momark.read('main.md')).toBe(MAIN.replace('# Libro', '# Libro nuovo'))
   })
 
-  test('editing a chapter in its own window updates the main document', async ({ momark }) => {
-    const { app, page } = momark
-    const opened = app.waitForEvent('window')
+  test('editing a chapter in its own tab updates the main document', async ({ momark }) => {
+    const { page } = momark
     await page.getByRole('button', { name: 'Edit chapter' }).first().click()
-    const chapter = await opened
-    await chapter.locator('.document').getByText('Testo uno.').click()
-    await chapter.keyboard.press('End')
-    await chapter.keyboard.type(' Aggiunta.')
-    await momark.command('save', chapter)
+    await expect(activeTab(page)).toHaveText('1.md')
+    await current(page).locator('.document').getByText('Testo uno.').click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' Aggiunta.')
+    await momark.command('save')
+    await page.keyboard.press('Control+w')
+    await expect(activeTab(page)).toHaveText('main.md')
     await expect(page.locator('.chapter').first()).toContainText('Testo uno. Aggiunta.')
     expect(await momark.read('main.md')).toBe(MAIN)
+  })
+
+  test('clicking a chapter opens it, or the one inside it, next to the document', async ({ momark }) => {
+    const { page } = momark
+    await page.getByText('Testo due.').click()
+    await expect(tabs(page)).toHaveText(['main.md', '2.md'])
+    await expect(activeTab(page)).toHaveText('2.md')
+    await expect(current(page).locator('.document')).toContainText('Testo due.')
+    await page.keyboard.press('Control+w')
+
+    // Back in the main document, typing must not replace the chapter.
+    await expect(activeTab(page)).toHaveText('main.md')
+    await expect(page.locator('.document')).toBeFocused()
+    await page.keyboard.type('x')
+    await expect(page.locator('.document > .chapter')).toHaveCount(2)
+    await momark.command('undo')
+
+    // Selecting text to copy is not a click. A double click opens it once.
+    const text = (await page.getByText('Testo uno.').boundingBox())!
+    await page.mouse.move(text.x + 2, text.y + 10)
+    await page.mouse.down()
+    await page.mouse.move(text.x + 60, text.y + 10)
+    await page.mouse.up()
+    await page.waitForTimeout(200)
+    await expect(tabs(page)).toHaveCount(1)
+    await page.getByText('Testo uno.').dblclick()
+    await expect(activeTab(page)).toHaveText('1.md')
+    await page.waitForTimeout(200)
+    await expect(tabs(page)).toHaveText(['main.md', '1.md'])
   })
 
   test('changes made by other programs are picked up', async ({ momark }) => {
@@ -153,6 +183,7 @@ test.describe('new document', () => {
       clipboardData.items.add(new File([bytes], 'x.png', { type: 'image/png' }))
       element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
     }, PIXEL.toString('base64'))
+    await expect(page.locator('.document .image img')).toHaveCount(1)
     await momark.command('save')
     await expect
       .poll(() => momark.read('libro.md').catch(() => ''))

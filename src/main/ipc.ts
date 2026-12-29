@@ -11,15 +11,20 @@ import { IMAGE_EXTENSIONS } from './assets'
 import { DEFAULT_FORMAT, loadFile, modifiedAt, saveFile } from './files'
 import { t } from './locale'
 import { MARKDOWN_EXTENSIONS, openWithDialog } from './menu'
+import { showContextMenu } from './context-menu'
 import {
   allDocuments,
-  closeNow,
-  createWindow,
-  type DocumentWindow,
-  documentOf,
+  allWindows,
+  type AppWindow,
+  closeTab,
+  type DocumentTab,
+  moveTab,
   openPath,
-  showContextMenu,
-  updateTitle,
+  publishTab,
+  runTabAction,
+  selectTab,
+  tabsState,
+  windowOf,
 } from './windows'
 
 const isMarkdown = (path: string) => MARKDOWN_EXTENSIONS.includes(extname(path).slice(1).toLowerCase())
@@ -32,36 +37,67 @@ const readChapter = async (path: string): Promise<string | null> => {
   )
 }
 
-export function registerIpc() {
-  type Handler = (doc: DocumentWindow, ...args: never[]) => unknown
-  const bind = (handler: Handler) => (event: IpcMainEvent | IpcMainInvokeEvent, ...args: unknown[]) => {
-    const doc = documentOf(event.sender.id)
-    return doc && handler(doc, ...(args as never[]))
+type IpcEvent = IpcMainEvent | IpcMainInvokeEvent
+
+/** Handlers about a window. */
+const inWindow =
+  (handler: (win: AppWindow, ...args: never[]) => unknown) =>
+  (event: IpcEvent, ...args: unknown[]) => {
+    const win = windowOf(event.sender.id)
+    return win && handler(win, ...(args as never[]))
   }
-  const handle = (channel: string, handler: Handler) => ipcMain.handle(channel, bind(handler))
-  const on = (channel: string, handler: Handler) => ipcMain.on(channel, bind(handler))
 
-  handle('document:get', (doc): OpenedDocument => ({ path: doc.path, text: doc.text }))
-  handle('document:reload-if-changed', reloadIfChanged)
-  handle('document:save', save)
-  handle('document:export', exportDocument)
-  handle('chapter:read', (_doc, path: string) => readChapter(path))
-  handle('chapter:pick', pickChapters)
-  handle('image:pick', pickImage)
-  handle('image:paste', savePastedImage)
-
-  on('document:dirty', (doc, dirty: boolean) => {
-    doc.dirty = dirty
-    updateTitle(doc)
+/** Handlers about the document in a tab. */
+const inTab = (handler: (doc: DocumentTab, ...args: never[]) => unknown) =>
+  inWindow((win, id: number, ...args) => {
+    const doc = win.tabs.find((tab) => tab.id === id)
+    return doc && handler(doc, ...args)
   })
-  on('document:new', () => createWindow())
-  on('document:open', (doc) => openWithDialog(doc.window))
-  on('window:close', closeNow)
-  on('link:open', openLink)
-  on('context-menu:show', showContextMenu)
+
+export function registerIpc() {
+  ipcMain.handle('tabs:get', inWindow(tabsState))
+  ipcMain.on('tabs:select', inWindow(selectTab))
+  ipcMain.on('tabs:close', inWindow(closeTab))
+  ipcMain.on('tabs:move', inWindow(moveTab))
+  ipcMain.on('tabs:action', inWindow(runTabAction))
+
+  ipcMain.handle('document:get', inTab(getDocument))
+  ipcMain.handle('document:reload-if-changed', inTab(reloadIfChanged))
+  ipcMain.handle('document:save', inTab(trackSave))
+  ipcMain.handle('document:export', inTab(exportDocument))
+  ipcMain.handle('chapter:pick', inTab(pickChapters))
+  ipcMain.handle('image:pick', inTab(pickImage))
+  ipcMain.handle('image:paste', inTab(savePastedImage))
+  ipcMain.on('document:dirty', inTab(setDirty))
+  ipcMain.on(
+    'document:saved-before-closing',
+    inTab((doc, saved: boolean) => doc.onSaved?.(saved)),
+  )
+
+  ipcMain.handle(
+    'chapter:read',
+    inWindow((_win, path: string) => readChapter(path)),
+  )
+  ipcMain.on(
+    'document:open',
+    inWindow((win) => openWithDialog(win)),
+  )
+  ipcMain.on('link:open', inWindow(openLink))
+  ipcMain.on('context-menu:show', inWindow(showContextMenu))
 }
 
-async function reloadIfChanged(doc: DocumentWindow): Promise<OpenedDocument | null> {
+function getDocument(doc: DocumentTab): OpenedDocument {
+  setDirty(doc, false) // The page starts again from the file.
+  return { path: doc.path, text: doc.text }
+}
+
+function setDirty(doc: DocumentTab, dirty: boolean) {
+  if (doc.dirty === dirty) return
+  doc.dirty = dirty
+  publishTab(doc)
+}
+
+async function reloadIfChanged(doc: DocumentTab): Promise<OpenedDocument | null> {
   if (!doc.path || doc.dirty) return null
   try {
     if ((await modifiedAt(doc.path)) === doc.mtime) return null
@@ -73,7 +109,13 @@ async function reloadIfChanged(doc: DocumentWindow): Promise<OpenedDocument | nu
   }
 }
 
-async function save(doc: DocumentWindow, text: string, mode: SaveMode): Promise<SaveResult> {
+function trackSave(doc: DocumentTab, text: string, mode: SaveMode): Promise<SaveResult> {
+  const saving = save(doc, text, mode)
+  doc.saving = saving
+  return saving
+}
+
+async function save(doc: DocumentTab, text: string, mode: SaveMode): Promise<SaveResult> {
   const oldPath = doc.path
   if (mode === 'saveFirst' && !oldPath) {
     const { response } = await dialog.showMessageBox(doc.window, {
@@ -96,8 +138,8 @@ async function save(doc: DocumentWindow, text: string, mode: SaveMode): Promise<
     const content = moved ? rebaseMarkdown(text, oldPath, path) : text
     const mtime = await saveFile(path, content, doc.format)
     Object.assign(doc, { path, text: content, mtime, dirty: false })
-    updateTitle(doc)
-    for (const { window } of allDocuments()) window.webContents.send('file-saved')
+    publishTab(doc)
+    for (const { window } of allWindows()) window.webContents.send('file-saved')
     return { saved: true, path, text: content }
   } catch (error) {
     dialog.showErrorBox(t('saveFailed'), `${path}\n\n${(error as Error).message}`)
@@ -106,7 +148,7 @@ async function save(doc: DocumentWindow, text: string, mode: SaveMode): Promise<
 }
 
 /** Suggest the first heading as file name, as word processors do. */
-async function askWhereToSave(doc: DocumentWindow, text: string) {
+async function askWhereToSave(doc: DocumentTab, text: string) {
   const heading = /^#{1,6}[ \t]+(.+?)[ \t#]*$/m.exec(text)?.[1]
   const name = heading?.replace(/[\\/:*?"<>|`[\]]/g, '').trim().slice(0, 60)
   const { filePath } = await dialog.showSaveDialog(doc.window, {
@@ -116,7 +158,7 @@ async function askWhereToSave(doc: DocumentWindow, text: string) {
   return filePath || null
 }
 
-async function mayOverwrite(doc: DocumentWindow) {
+async function mayOverwrite(doc: DocumentTab) {
   const now = await modifiedAt(doc.path!).catch(() => null)
   if (now === null || now === doc.mtime) return true
   const { response } = await dialog.showMessageBox(doc.window, {
@@ -131,7 +173,7 @@ async function mayOverwrite(doc: DocumentWindow) {
   return response === 0
 }
 
-async function exportDocument(doc: DocumentWindow, text: string, toc: TocOptions) {
+async function exportDocument(doc: DocumentTab, text: string, toc: TocOptions) {
   if (!doc.path) return
   const { filePath } = await dialog.showSaveDialog(doc.window, {
     defaultPath: join(dirname(doc.path), `${stem(doc.path)} (${t('exportSuffix')}).md`),
@@ -165,12 +207,12 @@ async function exportDocument(doc: DocumentWindow, text: string, toc: TocOptions
   }
 }
 
-const picked = (doc: DocumentWindow, path: string): PickedFile => ({
+const picked = (doc: DocumentTab, path: string): PickedFile => ({
   url: encodeUrl(relativeFrom(doc.path!, path)),
   name: stem(path),
 })
 
-async function pickChapters(doc: DocumentWindow): Promise<PickedFile[]> {
+async function pickChapters(doc: DocumentTab): Promise<PickedFile[]> {
   if (!doc.path) return []
   const { filePaths } = await dialog.showOpenDialog(doc.window, {
     defaultPath: dirname(doc.path),
@@ -180,7 +222,7 @@ async function pickChapters(doc: DocumentWindow): Promise<PickedFile[]> {
   return filePaths.map((path) => picked(doc, path))
 }
 
-async function pickImage(doc: DocumentWindow): Promise<PickedFile | null> {
+async function pickImage(doc: DocumentTab): Promise<PickedFile | null> {
   if (!doc.path) return null
   const { filePaths } = await dialog.showOpenDialog(doc.window, {
     defaultPath: dirname(doc.path),
@@ -191,7 +233,7 @@ async function pickImage(doc: DocumentWindow): Promise<PickedFile | null> {
 }
 
 /** Pasted pictures are stored in an "images" folder next to the document. */
-async function savePastedImage(doc: DocumentWindow, data: Uint8Array, mime: string) {
+async function savePastedImage(doc: DocumentTab, data: Uint8Array, mime: string) {
   const extension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }[mime]
   if (!doc.path || !extension) return null
   try {
@@ -208,12 +250,12 @@ async function savePastedImage(doc: DocumentWindow, data: Uint8Array, mime: stri
   }
 }
 
-function openLink(doc: DocumentWindow, url: string, fromFile: string | null) {
+function openLink(win: AppWindow, url: string, fromFile: string | null) {
   if (/^(https?|mailto):/i.test(url)) return void shell.openExternal(url)
   if (isExternal(url)) return
-  const path = resolveFrom(fromFile ?? doc.path, url)
+  const path = resolveFrom(fromFile, url)
   if (!path) return
   // Never launch other files from a link: just show where they are.
-  if (isMarkdown(path)) void openPath(path, doc.window)
+  if (isMarkdown(path)) void openPath(path, { from: win, beside: true })
   else shell.showItemInFolder(path)
 }

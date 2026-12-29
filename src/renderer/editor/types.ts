@@ -55,6 +55,8 @@ export interface DocumentEditor {
   /** The current content is now what is on disk. */
   markSaved(): void
   focus(): void
+  /** Its tab is on screen again. */
+  resume(): void
   undo(): void
   redo(): void
   insertToc(): void

@@ -40,16 +40,16 @@ import {
 } from '@milkdown/kit/preset/gfm'
 import { redo, undo } from '@milkdown/kit/prose/history'
 import type { Node } from '@milkdown/kit/prose/model'
-import { type Command, TextSelection } from '@milkdown/kit/prose/state'
+import { type Command, NodeSelection, Selection, TextSelection } from '@milkdown/kit/prose/state'
 import { deleteColumn, deleteRow, deleteTable, isInTable, selectedRect } from '@milkdown/kit/prose/tables'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import { $view, getMarkdown } from '@milkdown/kit/utils'
 import { splitFrontMatter } from '../../core/frontmatter'
-import { baseName, encodeUrl } from '../../core/paths'
 import { STRINGIFY_OPTIONS } from '../../core/style'
 import type { PickedFile } from '../../shared/api'
 import { t } from '../i18n'
 import { behaviour } from './behaviour'
+import { openChapterAt } from './chapters'
 import { directivesRemark, imagesRemark, includeSchema, tocInputRule, tocSchema } from './directives'
 import { ghosts } from './ghosts'
 import { ImageView, imageWithSizeSchema, setImage } from './images'
@@ -133,6 +133,16 @@ export class FormattedEditor implements DocumentEditor {
   isChanged = () => !this.view.state.doc.eq(this.saved)
   markSaved = () => void (this.saved = this.view.state.doc)
   focus = () => this.view.focus()
+  resume() {
+    // A chapter is selected by the click that opened it: typing would replace it.
+    const { selection, doc, tr } = this.view.state
+    if (selection instanceof NodeSelection && selection.node.type.name === 'include') {
+      const text = Selection.findFrom(doc.resolve(selection.to), 1, true)
+      const place = text ?? Selection.findFrom(doc.resolve(selection.from), -1, true)
+      if (place) this.view.dispatch(tr.setSelection(place))
+    }
+    this.focus()
+  }
   undo = () => this.run(undo)
   redo = () => this.run(redo)
   refreshChapters = () => this.live.refreshChapters()
@@ -145,15 +155,25 @@ export class FormattedEditor implements DocumentEditor {
   }
 
   menuFor(target: Element): MenuItem[] {
+    if (!this.view.dom.contains(target)) return []
+    const chapter = target.closest<HTMLElement>('.chapter')
+    if (chapter) return this.chapterMenu(target, chapter)
     const element = target.closest<HTMLElement>('h1, h2, h3, h4, h5, h6, img')
-    if (!element || !this.view.dom.contains(element)) return []
-    if (element.closest('.chapter')) {
-      const file = element.dataset.from
-      if (!file) return []
-      const url = encodeUrl(baseName(file))
-      return [{ label: t('editChapter'), run: () => window.momark.openLink(url, file) }]
-    }
+    if (!element) return []
     return element.tagName === 'IMG' ? this.imageMenu(element) : this.headingMenu(element)
+  }
+
+  private chapterMenu(target: Element, chapter: HTMLElement): MenuItem[] {
+    const remove = () => {
+      if (!chapter.isConnected) return
+      const at = this.view.posAtDOM(chapter, 0)
+      const node = this.view.state.doc.nodeAt(at)
+      if (node?.type.name === 'include') this.view.dispatch(this.view.state.tr.delete(at, at + node.nodeSize))
+    }
+    return [
+      { label: t('editChapter'), run: () => openChapterAt(target) },
+      { label: t('removeChapter'), run: remove },
+    ]
   }
 
   private headingMenu(element: HTMLElement): MenuItem[] {

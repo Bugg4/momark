@@ -63,9 +63,14 @@ test('options change the panel, the document and other windows', async ({ momark
   const { app, page } = momark
   await expect(panel(page)).toHaveCount(4)
   const opened = app.waitForEvent('window')
-  await page.getByRole('button', { name: 'Edit chapter' }).click()
+  await page.keyboard.press('Control+t')
+  await app.evaluate(({ BrowserWindow, Menu }) => {
+    const file = Menu.getApplicationMenu()!.items[0]!.submenu!
+    const item = file.items.find(({ label }) => label === 'New window')!
+    item.click(undefined, BrowserWindow.getAllWindows()[0])
+  })
   const other = await opened
-  await expect(panel(other)).toHaveText(['Two'])
+  await page.keyboard.press('Control+w')
 
   await page.getByRole('button', { name: 'Contents options' }).click()
   await page.getByLabel('Show down to').selectOption('2')
@@ -123,7 +128,7 @@ test('excluding from the panel, and undoing it', async ({ momark }) => {
   await expect(panel(page)).toHaveText(['Book', 'One', 'Deep', 'Two'])
   await chooseFromMenu(momark, null)
   await panel(page).getByText('Two').click({ button: 'right' })
-  await expect.poll(() => menus(momark)).toEqual([['Edit chapter']])
+  await expect.poll(() => menus(momark)).toEqual([['Edit chapter', 'Remove from this document']])
 })
 
 test('image labels can be changed', async ({ momark }) => {

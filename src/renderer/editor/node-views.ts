@@ -4,7 +4,7 @@ import type { NodeView } from '@milkdown/kit/prose/view'
 import { resolveFrom } from '../../core/paths'
 import { selectEntries, type TocEntry, type TocItem } from '../../core/toc'
 import { t } from '../i18n'
-import { message, renderChapter, type Sources } from './chapters'
+import { message, openChapterAt, renderChapter, type Sources } from './chapters'
 import type { EditorHost, OutlineEntry } from './types'
 
 type Target = TocItem & { element: HTMLElement }
@@ -79,6 +79,7 @@ export class ChapterView implements NodeView {
   private readonly body = document.createElement('div')
   private sources: Sources = new Map()
   private run = 0
+  private pressed = [0, 0] as [number, number]
 
   constructor(
     private readonly ctx: Ctx,
@@ -95,8 +96,10 @@ export class ChapterView implements NodeView {
     const edit = document.createElement('button')
     edit.type = 'button'
     edit.textContent = t('editChapter')
-    edit.addEventListener('click', this.open)
-    this.dom.addEventListener('dblclick', this.open)
+    this.dom.title = t('chapterHint')
+    this.dom.dataset.include = url
+    this.dom.addEventListener('mousedown', ({ clientX, clientY }) => (this.pressed = [clientX, clientY]))
+    this.dom.addEventListener('click', this.onClick)
     bar.append(name, edit)
     this.body.className = 'chapter-body'
     this.body.append(message(t('loading'), 'info'))
@@ -105,10 +108,16 @@ export class ChapterView implements NodeView {
     void this.render()
   }
 
-  private open = () => window.momark.openLink(this.node.attrs.url, this.live.getPath())
+  private onClick = ({ target, clientX, clientY }: MouseEvent) => {
+    const [x, y] = this.pressed
+    // Links do their own thing, and dragging selects text to copy.
+    if (!(target instanceof Element) || target.closest('a')) return
+    if (Math.hypot(clientX - x, clientY - y) < 4) openChapterAt(target)
+  }
 
   private async render() {
     const run = ++this.run
+    this.dom.dataset.from = this.live.getPath() ?? ''
     const sources: Sources = new Map()
     const content = await renderChapter(this.ctx, this.node.attrs.url, this.live.getPath(), sources)
     if (run !== this.run) return

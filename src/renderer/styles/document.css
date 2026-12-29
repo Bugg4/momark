@@ -313,6 +313,7 @@
   border: 1px dashed var(--line);
   border-radius: 8px;
   white-space: normal;
+  cursor: pointer;
 }
 .document .chapter:hover {
   border-color: var(--muted);

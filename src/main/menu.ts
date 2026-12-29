@@ -1,12 +1,12 @@
 import { type BaseWindow, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions } from 'electron'
-import type { AppCommand } from '../shared/api'
+import type { AppCommand, TabAction } from '../shared/api'
 import { LANGUAGES, type Locale } from '../shared/i18n'
 import { currentLocale, saveLocale, t } from './locale'
-import { createWindow, openPath, sendCommand } from './windows'
+import { type AppWindow, openPath, runTabAction, sendCommand, windowOf } from './windows'
 
 export const MARKDOWN_EXTENSIONS = ['md', 'markdown', 'mdown', 'txt']
 
-export async function openWithDialog(from?: BrowserWindow) {
+export async function openWithDialog(from?: AppWindow) {
   const options: Electron.OpenDialogOptions = {
     properties: ['openFile', 'multiSelections'],
     filters: [
@@ -14,8 +14,8 @@ export async function openWithDialog(from?: BrowserWindow) {
       { name: t('allFiles'), extensions: ['*'] },
     ],
   }
-  const { filePaths } = await (from ? dialog.showOpenDialog(from, options) : dialog.showOpenDialog(options))
-  for (const path of filePaths) await openPath(path, from)
+  const { filePaths } = await (from ? dialog.showOpenDialog(from.window, options) : dialog.showOpenDialog(options))
+  for (const path of filePaths) await openPath(path, { from })
 }
 
 async function chooseLanguage(locale: Locale) {
@@ -28,7 +28,8 @@ async function chooseLanguage(locale: Locale) {
 }
 
 export function installMenu() {
-  const asBrowser = (window?: BaseWindow) => (window instanceof BrowserWindow ? window : undefined)
+  const appWindow = (window?: BaseWindow) =>
+    window instanceof BrowserWindow ? windowOf(window.webContents.id) : undefined
   const command = (
     label: string,
     name: AppCommand,
@@ -38,31 +39,43 @@ export function installMenu() {
     label,
     accelerator,
     click: (_item, window) => {
-      const target = asBrowser(window)
+      const target = appWindow(window)
       if (target) sendCommand(target, name)
     },
     ...extra,
   })
   // The page handles these keys itself, so that they also work in text fields.
   const pageHandlesKey = { registerAccelerator: false }
+  const tab = (label: string, action: TabAction, accelerator: string): MenuItemConstructorOptions => ({
+    label,
+    accelerator,
+    ...pageHandlesKey,
+    click: (_item, window) => {
+      const target = appWindow(window)
+      if (target) runTabAction(target, action)
+    },
+  })
 
   Menu.setApplicationMenu(
     Menu.buildFromTemplate([
       {
         label: t('file'),
         submenu: [
-          { label: t('new'), accelerator: 'CmdOrCtrl+N', click: () => createWindow() },
+          tab(t('newTab'), 'new', 'CmdOrCtrl+T'),
+          { ...tab(t('newWindow'), 'newWindow', 'CmdOrCtrl+N'), registerAccelerator: true },
           {
             label: t('open'),
             accelerator: 'CmdOrCtrl+O',
-            click: (_item, window) => void openWithDialog(asBrowser(window)),
+            click: (_item, window) => void openWithDialog(appWindow(window)),
           },
+          tab(t('reopenTab'), 'reopen', 'CmdOrCtrl+Shift+T'),
           { type: 'separator' },
           command(t('save'), 'save', 'CmdOrCtrl+S'),
           command(t('saveAs'), 'saveAs', 'CmdOrCtrl+Shift+S'),
           command(t('export'), 'export', 'CmdOrCtrl+Shift+E'),
           { type: 'separator' },
-          { role: 'close', label: t('close') },
+          tab(t('closeTab'), 'close', 'CmdOrCtrl+W'),
+          tab(t('closeWindow'), 'closeWindow', 'CmdOrCtrl+Shift+W'),
         ],
       },
       {
@@ -83,6 +96,9 @@ export function installMenu() {
         submenu: [
           command(`${t('viewDocument')} / ${t('viewSource')}`, 'toggleSource', 'CmdOrCtrl+/'),
           command(t('tocPanel'), 'togglePanel', 'CmdOrCtrl+Shift+L'),
+          { type: 'separator' },
+          tab(t('nextTab'), 'next', 'Ctrl+Tab'),
+          tab(t('previousTab'), 'previous', 'Ctrl+Shift+Tab'),
           { type: 'separator' },
           { role: 'zoomIn', label: t('zoomIn') },
           { role: 'zoomOut', label: t('zoomOut') },

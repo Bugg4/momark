@@ -49,7 +49,8 @@ export const test = base.extend<Options & { momark: App }>({
       read: (name) => readFile(join(dir, name), 'utf8'),
       command: async (name, target = page) => {
         const window = await app.browserWindow(target)
-        await window.evaluate((w, command) => w.webContents.send('command', command), name)
+        const tab = Number(await target.locator('.tab[aria-selected="true"]').getAttribute('data-tab'))
+        await window.evaluate((w, args) => w.webContents.send('command', ...args), [tab, name] as const)
       },
       onOpenDialog: (...names) =>
         app.evaluate(({ dialog }, filePaths) => {
@@ -69,5 +70,10 @@ export const test = base.extend<Options & { momark: App }>({
     await rm(dir, { recursive: true, force: true })
   },
 })
+
+/** The document on screen, when there are several tabs. */
+export const current = (page: Page) => page.locator('.document-view:not(.hidden)')
+export const tabs = (page: Page) => page.locator('.tab .tab-name')
+export const activeTab = (page: Page) => page.locator('.tab[aria-selected="true"] .tab-name')
 
 export { expect } from '@playwright/test'

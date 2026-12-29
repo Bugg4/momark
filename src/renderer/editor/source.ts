@@ -103,6 +103,7 @@ export class SourceEditor implements DocumentEditor {
   isChanged = () => !this.view.state.doc.eq(this.saved)
   markSaved = () => void (this.saved = this.view.state.doc)
   focus = () => this.view.focus()
+  resume = () => this.focus()
   undo = () => void undo(this.view)
   redo = () => void redo(this.view)
 
