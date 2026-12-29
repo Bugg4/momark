@@ -33,6 +33,9 @@ muted while the cursor is there, without moving the text (`editor/ghosts.ts`).
 
 `examples/prova.md` shows every feature.
 
+A table that is too wide scrolls sideways. From the table bar it can wrap its text
+instead, which writes `<!-- momark: fit table -->` above it.
+
 Drag a picture's corner to resize it. Markdown has no sizes, so it is then written
 as `<img src="…" alt="…" width="300">`, which GitHub and others show correctly.
 

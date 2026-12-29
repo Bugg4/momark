@@ -18,6 +18,8 @@ export interface FormatState {
   inTableHeader: boolean
   /** Of the selected columns; null outside tables, or if they differ. */
   alignment: Alignment | null
+  /** The table wraps its text to fit the page, instead of scrolling. */
+  tableFits: boolean
 }
 
 export type Alignment = 'left' | 'center' | 'right'

@@ -216,6 +216,14 @@ input {
   background: var(--desk);
   box-shadow: 0 4px 18px rgb(0 0 0 / 0.18);
 }
+.table-tools .group:last-child {
+  margin-right: 0;
+  padding-right: 0;
+  border: 0;
+}
+.table-tools .group:nth-last-child(3) {
+  border-right: 1px solid var(--line);
+}
 .table-tools strong {
   padding: 0 8px 0 6px;
   font-weight: 600;

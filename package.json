@@ -42,6 +42,7 @@
     "electron-vite": "^6.0.0",
     "github-slugger": "^2.0.0",
     "lucide-react": "^1.96.0",
+    "mdast-util-gfm-table": "^2.0.1",
     "mdast-util-to-markdown": "^2.2.6",
     "mdast-util-to-string": "^4.0.0",
     "react": "^19.3.1",

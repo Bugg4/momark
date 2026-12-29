@@ -246,12 +246,15 @@
 }
 
 /* Tables */
-.document .tableWrapper {
-  overflow-x: auto;
-}
+/* The table itself scrolls sideways if it is too wide; its body is laid out as a table. */
 .document table {
-  min-width: 50%;
+  display: block;
+  overflow-x: auto;
   border-collapse: collapse;
+}
+.document tbody {
+  display: table;
+  min-width: 50%;
 }
 .document :is(th, td) {
   position: relative;
@@ -267,6 +270,11 @@
 }
 .document :is(th, td) p {
   margin: 0;
+}
+.document table[data-fit] :is(th, td) {
+  min-width: 0;
+  padding: 7px 8px;
+  overflow-wrap: anywhere;
 }
 .document .selectedCell {
   background: var(--accent-soft);

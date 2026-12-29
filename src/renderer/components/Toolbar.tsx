@@ -15,6 +15,7 @@ import {
   ListOrdered,
   type LucideIcon,
   Minus,
+  MoveHorizontal,
   Quote,
   Redo2,
   Save,
@@ -23,13 +24,16 @@ import {
   Strikethrough,
   Table,
   TableOfContents,
+  Trash2,
   Undo2,
+  WrapText,
 } from 'lucide-react'
 import type { ReactNode } from 'react'
 import type { AppCommand } from '../../shared/api'
 import type { Messages } from '../../shared/i18n'
 import type { Alignment, FormatAction, FormatState } from '../editor/types'
 import { t } from '../i18n'
+import { AddColumn, AddRow, DeleteColumn, DeleteRow } from './table-icons'
 
 interface Props {
   /** null while the source is shown. */
@@ -40,6 +44,7 @@ interface Props {
   onCommand(command: AppCommand): void
   onFormat(action: FormatAction): void
   onAlign(alignment: Alignment): void
+  onTableFits(fits: boolean): void
   onHeading(level: number): void
   onLink(): void
   onImage(): void
@@ -79,7 +84,17 @@ function Tool({ icon: Icon, label, shortcut, active, disabled, wide, onClick }: 
 
 const Group = ({ children }: { children: ReactNode }) => <div className="group">{children}</div>
 
-const TABLE_ACTIONS: FormatAction[] = ['addRow', 'addColumn', 'deleteRow', 'deleteColumn', 'deleteTable']
+const TABLE_ACTIONS: { action: FormatAction & keyof Messages; icon: LucideIcon }[][] = [
+  [
+    { action: 'addRow', icon: AddRow },
+    { action: 'addColumn', icon: AddColumn },
+  ],
+  [
+    { action: 'deleteRow', icon: DeleteRow },
+    { action: 'deleteColumn', icon: DeleteColumn },
+    { action: 'deleteTable', icon: Trash2 },
+  ],
+]
 
 const ALIGNMENTS: { alignment: Alignment; icon: LucideIcon; label: keyof Messages }[] = [
   { alignment: 'left', icon: AlignLeft, label: 'alignLeft' },
@@ -173,17 +188,32 @@ export function Toolbar(props: Props) {
               />
             ))}
           </Group>
-          {TABLE_ACTIONS.map((action) => (
-            <button
-              key={action}
-              type="button"
-              className="tool wide"
-              disabled={action === 'deleteRow' && format.inTableHeader}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => onFormat(action)}
-            >
-              {t(action as keyof Messages)}
-            </button>
+          <Group>
+            <Tool
+              icon={MoveHorizontal}
+              label={t('tableScroll')}
+              active={!format.tableFits}
+              onClick={() => props.onTableFits(false)}
+            />
+            <Tool
+              icon={WrapText}
+              label={t('tableFit')}
+              active={format.tableFits}
+              onClick={() => props.onTableFits(true)}
+            />
+          </Group>
+          {TABLE_ACTIONS.map((actions, i) => (
+            <Group key={i}>
+              {actions.map(({ action, icon }) => (
+                <Tool
+                  key={action}
+                  icon={icon}
+                  label={t(action)}
+                  disabled={action === 'deleteRow' && format.inTableHeader}
+                  onClick={() => onFormat(action)}
+                />
+              ))}
+            </Group>
           ))}
         </div>
       )}

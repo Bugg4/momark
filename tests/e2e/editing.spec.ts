@@ -98,7 +98,7 @@ test.describe('new document', () => {
     await cell('4').click()
     await cell('6').click({ modifiers: ['Shift'] })
     await expect(page.locator('.selectedCell')).toHaveCount(3)
-    await expect(page.locator('.table-tools [aria-pressed="true"]')).toHaveCount(0)
+    await expect(page.locator('.table-tools .group').first().locator('[aria-pressed="true"]')).toHaveCount(0)
     await align('Align column right').click()
     await momark.command('save')
     await expect.poll(async () => (await rows())[1]?.replace(/-+/g, '-')).toBe('|-:|-:|-:|')

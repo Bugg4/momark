@@ -57,6 +57,7 @@ import { ghosts } from './ghosts'
 import { ImageView, imageWithSizeSchema, setImage } from './images'
 import { ChapterView, LiveViews, TocView } from './node-views'
 import { omissionsRemark, omittableHeadingSchema } from './omissions'
+import { fittableTableSchema, tablesRemark } from './tables'
 import type { Alignment, DocumentEditor, EditorHost, FormatAction, FormatState, MenuItem } from './types'
 
 /** The WYSIWYG editor: Milkdown plus imported chapters and a live table of contents. */
@@ -109,12 +110,14 @@ export class FormattedEditor implements DocumentEditor {
       })
       .use(directivesRemark)
       .use(omissionsRemark)
+      .use(tablesRemark)
       .use(imagesRemark)
       // Without this plugin, empty lines are not written as <br /> tags.
       .use(commonmark.filter((plugin) => !remarkPreserveEmptyLinePlugin.includes(plugin as never)))
       .use(gfm)
       .use(imageWithSizeSchema)
       .use(omittableHeadingSchema)
+      .use(fittableTableSchema)
       .use([includeSchema, tocSchema, tocInputRule].flat())
       .use($view(includeSchema.node, (ctx) => (node) => new ChapterView(ctx, node, live)))
       .use($view(tocSchema.node, () => () => new TocView(live)))
@@ -255,6 +258,7 @@ export class FormattedEditor implements DocumentEditor {
       inTable,
       inTableHeader: inTable && selectedRect(state).top === 0,
       alignment: inTable ? this.alignment() : null,
+      tableFits: inTable && selectedRect(state).table.attrs.fit,
     }
   }
 
@@ -314,6 +318,15 @@ export class FormattedEditor implements DocumentEditor {
         tr.setNodeAttribute(tableStart + cell, 'alignment', alignment)
       }
       this.view.dispatch(tr)
+    }
+    this.focus()
+  }
+
+  /** Make a wide table wrap its text to fit the page, or scroll sideways. */
+  setTableFits(fits: boolean) {
+    const { state } = this.view
+    if (isInTable(state)) {
+      this.view.dispatch(state.tr.setNodeAttribute(selectedRect(state).tableStart - 1, 'fit', fits))
     }
     this.focus()
   }
