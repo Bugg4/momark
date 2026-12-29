@@ -105,6 +105,7 @@ const en = {
   deleteColumn: 'Delete column',
   deleteTable: 'Delete table',
 
+  linkOpen: 'Open the link',
   linkText: 'Text',
   linkAddress: 'Address',
   linkInvalid: 'This address cannot be used',
@@ -285,6 +286,7 @@ const it: Messages = {
   deleteColumn: 'Elimina colonna',
   deleteTable: 'Elimina tabella',
 
+  linkOpen: 'Apri il collegamento',
   linkText: 'Testo',
   linkAddress: 'Indirizzo',
   linkInvalid: 'Questo indirizzo non può essere usato',

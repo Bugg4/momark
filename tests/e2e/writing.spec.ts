@@ -86,6 +86,41 @@ test.describe('justified text', () => {
   })
 })
 
+test.describe('justified text with marks', () => {
+  const words = 'la responsabilità e l’organizzazione della comunicazione con il multidisciplinare accompagnamento '.repeat(6).trim()
+  const text = `---\nmomark:\n  justify: true\n---\n\n<ins>${words}</ins>\n\n~~${words}~~\n\n[${words}](https://a.it)\n\n\`${words}\`\n\nhttps://example.org/${'long-address/'.repeat(14)} after it\n\n!include [C](c.md)\n`
+  test.use({ open: 'a.md', files: { 'a.md': text, 'c.md': `<ins>${words}</ins>\n\nhttps://example.org/${'long-address/'.repeat(14)}\n` } })
+  test('nothing is drawn past the end of the lines', async ({ momark }) => {
+    const { page } = momark
+    await resize(momark, 1240)
+    await expect(page.locator('.document .line-hyphen').first()).toBeAttached()
+    await expect(page.locator('.chapter .line-hyphen').first()).toBeAttached()
+    const past = () =>
+      page.locator('.document p').evaluateAll((paragraphs) =>
+        paragraphs.flatMap((paragraph) => {
+          const { right } = paragraph.getBoundingClientRect()
+          // Also what CSS adds, which is underlined with the rest.
+          return [...paragraph.querySelectorAll('*'), paragraph].flatMap((element) =>
+            [...element.getClientRects()].filter((box) => box.right > right + 2).map((box) => `${element.tagName}.${element.className} ${Math.round(box.right - right)} ${element.textContent!.slice(-12)}`),
+          )
+        }),
+      )
+    await expect.poll(past).toEqual([])
+    expect(await page.locator('.page').evaluate((e) => e.scrollWidth - e.clientWidth)).toBe(0)
+    // The space after a long word is still there.
+    const space = await page.getByText(' after it').evaluate((paragraph) => {
+      const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT)
+      let node = walker.nextNode() as Text
+      while (!node.data.startsWith(' ')) node = walker.nextNode() as Text
+      const range = document.createRange()
+      range.setStart(node, 0)
+      range.setEnd(node, 1)
+      return range.getBoundingClientRect().width
+    })
+    expect(space).toBeGreaterThan(2)
+  })
+})
+
 test.describe('justified text with little in it', () => {
   const address = `https://example.org/${'long-address/'.repeat(5)}`
   const text = `---\nmomark:\n  justify: true\n---\n\nSee[^1] the ${address} ${address} for more.\n\n!include [C](c.md)\n\n[^1]: Ecco la nota.\n`
@@ -99,7 +134,7 @@ test.describe('justified text with little in it', () => {
       page.locator('.document > dl p, .chapter-notes p').evaluateAll((all) => all.map((p) => Math.round(p.getBoundingClientRect().height)))
     await expect.poll(heights).toHaveLength(2)
     for (const height of await heights()) expect(height).toBeLessThan(40)
-    await expect(page.locator('.document dl [class^="line-"]')).toHaveCount(0)
+    await expect(page.locator('.document dl [class*="line"]')).toHaveCount(0)
     // "See the" stays together, before the long address.
     const gap = await page.locator('.document > p').first().evaluate((paragraph) => {
       const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT)
@@ -243,6 +278,42 @@ test.describe('notes', () => {
     await expect(page.locator('.document sup')).toHaveText(['1', '2'])
     await page.keyboard.type(' More')
     await expect(page.locator('.document > p').first()).toHaveText('One two three.1 More')
+  })
+})
+
+test.describe('links', () => {
+  test.use({ open: 'a.md', files: { 'a.md': 'Go to [another](b.md) or [a site](https://example.org/x).\n', 'b.md': '# B\n' } })
+  test('open with Ctrl+click, and from the right-click menu', async ({ momark }) => {
+    const { app, page } = momark
+    await resize(momark, 1240)
+    await app.evaluate(({ shell }) => {
+      const opened = ((globalThis as { opened?: string[] }).opened = [] as string[])
+      shell.openExternal = async (url) => void opened.push(url)
+    })
+    const opened = () => app.evaluate(() => (globalThis as { opened?: string[] }).opened)
+    /** In the middle of it: Playwright would aim at the ghosts that are drawn around it. */
+    const click = async (name: string, { key, button }: { key?: 'Control'; button?: 'right' } = {}) => {
+      const box = (await page.locator('.document-view:not(.hidden) .document a', { hasText: name }).boundingBox())!
+      if (key) await page.keyboard.down(key)
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button })
+      if (key) await page.keyboard.up(key)
+    }
+    await click('a site')
+    await page.waitForTimeout(150)
+    expect(await opened()).toEqual([])
+    await click('another', { key: 'Control' })
+    await expect(page.locator('.tab[aria-selected="true"]')).toContainText('b.md')
+    await page.keyboard.press('Control+w')
+    await expect(page.locator('.tab')).toHaveCount(1)
+    await click('a site', { key: 'Control' })
+    await expect.poll(opened).toEqual(['https://example.org/x'])
+    // Both when the cursor is already in it and when it is not.
+    await click('a site')
+    await click('a site', { key: 'Control' })
+    await expect.poll(opened).toHaveLength(2)
+    await choose(momark, 'Open the link')
+    await click('a site', { button: 'right' })
+    await expect.poll(opened).toHaveLength(3)
   })
 })
 

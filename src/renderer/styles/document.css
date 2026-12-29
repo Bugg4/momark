@@ -208,31 +208,36 @@
 }
 
 /*
- * Justified text. The lines are chosen by justify.ts, and made here: after some
- * character comes a space so wide that nothing else fits, which hangs over the
- * end of the line, where it cannot be seen. The text itself is not touched.
+ * Justified text. The lines are chosen by justify.ts: a paragraph that has them
+ * can only be broken there. The text itself is not touched.
  */
-.justified .document :is(p, .chapter-body p):not(table p, .toc p, .chapter-message) {
+.justified .document p:not(table p, .toc p, .chapter-message) {
   text-align: justify;
   word-spacing: -0.04em;
 }
-.justified .document .line-end {
-  word-spacing: 100vw;
+.justified .document .lines-set {
+  text-wrap-mode: nowrap;
+}
+/* Words longer than a line are broken anywhere. */
+.justified .document :is(.line-end, .line-free) {
+  text-wrap-mode: wrap;
 }
 .justified .document :is(.line-hyphen, .line-break)::after {
-  white-space: pre-wrap;
-  word-spacing: 100vw;
+  /* A place to break, without a width. */
+  content: '\200b';
+  text-wrap-mode: wrap;
 }
 .justified .document .line-hyphen::after {
-  content: '- ';
+  content: '-\200b';
 }
-.justified .document .line-break::after {
-  content: ' ';
+/* The space at the end of a line hangs over the margin: without a width, no underline shows there. */
+.justified .document .line-end:not(.line-loose) {
+  word-spacing: -0.25em;
+}
+.justified .document code .line-end:not(.line-loose) {
+  word-spacing: -0.6em;
 }
 /* Too few words to fill the line: a real line break leaves it on the left. */
-.justified .document .line-loose {
-  word-spacing: inherit;
-}
 .justified .document .line-loose::after {
   content: '\a';
   white-space: pre;

@@ -49,7 +49,7 @@ import { type DocumentSettings, readSettings, writeSettings } from '../../core/s
 import { STRINGIFY_OPTIONS } from '../../core/style'
 import type { PickedFile } from '../../shared/api'
 import { t } from '../i18n'
-import { behaviour } from './behaviour'
+import { behaviour, openLink } from './behaviour'
 import { addNote, canAddNote, changeNote, noteText, removeNote } from './footnotes'
 import { Justifier, justifyBreaks } from './justify'
 import { headingNumbers, showNumbers } from './numbers'
@@ -214,6 +214,8 @@ export class FormattedEditor implements DocumentEditor {
     const note = target.closest<HTMLElement>('[data-type^="footnote"]')?.dataset.label
     if (note !== undefined) return this.noteMenu(note)
     const items = this.elementMenu(target)
+    const link = target.closest('a')
+    if (link) items.unshift({ label: t('linkOpen'), run: () => openLink(link, this.host.getPath()) })
     if (canAddNote(this.view.state)) items.push({ label: t('noteAdd'), run: () => this.addNote() })
     return items
   }

@@ -51,14 +51,20 @@ export const behaviour = (host: EditorHost, onUpdate: () => void) =>
               if (note && !note.closest('.chapter')) note.title = noteText(state.doc, note.dataset.label ?? '')
               return false
             },
-            mousedown: toggleTask,
+            mousedown: (view, event) => {
+              // Moving the cursor there would draw the link again, and the click would miss it.
+              const isLink = (event.target as HTMLElement).closest?.('a') && event.button === 0
+              if (!isLink || !(event.ctrlKey || event.metaKey)) return toggleTask(view, event)
+              event.preventDefault()
+              return true
+            },
             click: (_view, event) => {
               const link = (event.target as HTMLElement).closest?.('a')
               if (!link) return false
               event.preventDefault()
               const from = link.dataset.from
               if (from || event.ctrlKey || event.metaKey) {
-                window.momark.openLink(link.getAttribute('href') ?? '', from ?? host.getPath())
+                openLink(link, host.getPath())
               }
               return true
             },
@@ -66,6 +72,10 @@ export const behaviour = (host: EditorHost, onUpdate: () => void) =>
         },
       }),
   )
+
+/** Links of chapters are relative to their own file. */
+export const openLink = (link: HTMLAnchorElement, path: string | null) =>
+  window.momark.openLink(link.getAttribute('href') ?? '', link.dataset.from ?? path)
 
 function toggleTask(view: EditorView, event: MouseEvent): boolean {
   const item = (event.target as HTMLElement).closest?.<HTMLElement>('li[data-item-type="task"]')

@@ -23,13 +23,17 @@ const PATTERNS: Record<HyphenationLanguage, () => Promise<typeof import('hyphen/
   es: () => import('hyphen/es'),
 }
 
-/** Where a line ends: before a character of the paragraph, counted as the editor does. */
+/** Something to mark in a paragraph, whose characters are counted as the editor does. */
 interface Break {
-  /** Position of the last character of the line. */
+  /** The last character of a line, or the first of a word that is longer than one. */
   at: number
+  length: number
   /** The class that makes it so: see document.css. */
   name: string
 }
+
+/** Class of the paragraphs that have their lines. */
+const LINES_SET = 'lines-set'
 
 const key = new PluginKey<DecorationSet>('momarkJustify')
 
@@ -152,7 +156,11 @@ function layOut(paragraph: Element, hyphenate: Hyphenate): Break[] {
       if (next > end) ends[ends.length - 1] = next
       i = next
     }
-    if (boxes.length < 2) return
+    boxes.forEach((box, i) => {
+      if (box.width <= width) return
+      const at = i ? ends[i - 1]! : from
+      breaks.push({ at, length: ends[i]! - at - (box.after === 'space' ? 1 : 0), name: 'line-free' })
+    })
     let first = 0
     for (const index of breakLines(boxes, width)) {
       const { after } = boxes[index]!
@@ -161,8 +169,14 @@ function layOut(paragraph: Element, hyphenate: Hyphenate): Break[] {
       const natural =
         boxes.slice(first, index + 1).reduce((sum, box) => sum + box.width, 0) +
         spaces.reduce((sum, box) => sum + box.extra, 0)
+      // The last part of a very long word may leave room for what follows.
+      if (boxes[index]!.width > width) {
+        breaks.push({ at: ends[index]! - 1, length: 1, name: 'line-free' })
+        first = index + 1
+        continue
+      }
       const isLoose = width - natural > spaces.length * MAX_GROWTH * fontSize
-      breaks.push({ at: ends[index]! - 1, name: isLoose ? `${name} line-loose` : name })
+      breaks.push({ at: ends[index]! - 1, length: 1, name: isLoose ? `${name} line-loose` : name })
       first = index + 1
     }
   }
@@ -277,15 +291,22 @@ export class Justifier {
         if (this.known.has(node)) return false
         this.known.add(node)
         const dom = view.nodeDOM(pos)
-        if (!isNew) old.push(...breaks.find(pos, pos + node.nodeSize))
+        const end = pos + node.nodeSize
+        // Those of the paragraph before end where this one starts.
+        if (!isNew) old.push(...breaks.find(pos, end).filter(({ from, to }) => from >= pos && to <= end))
         if (!(dom instanceof Element) || !node.content.size) return false
-        for (const { at, name } of layOut(dom, this.hyphenate)) {
+        const marks = layOut(dom, this.hyphenate)
+        if (marks.length) added.push(Decoration.node(pos, end, { class: LINES_SET }, { name: LINES_SET }))
+        for (const { at, length, name } of marks) {
           const from = pos + 1 + at
-          if (from < pos + node.nodeSize - 1) added.push(Decoration.inline(from, from + 1, { class: name }, { name }))
+          if (from + length < end) added.push(Decoration.inline(from, from + length, { class: name }, { name }))
         }
         return false
       })
-      const describe = (list: Decoration[]) => list.map(({ from, spec }) => `${from}${spec.name}`).join()
+      const describe = (list: Decoration[]) => list
+          .map(({ from, to, spec }) => `${from} ${to} ${spec.name}`)
+          .sort()
+          .join()
       if (describe(old) !== describe(added)) {
         breaks = breaks.remove(old).add(state.doc, added)
         changed = true
@@ -301,13 +322,17 @@ export class Justifier {
       const isHidden = paragraph.closest('.chapter-body dl')
       if (isHidden || paragraph.closest('table, .toc') || (!isNew && this.known.has(paragraph))) continue
       this.known.add(paragraph)
-      for (const mark of paragraph.querySelectorAll('.line-end, .line-hyphen, .line-break')) {
+      for (const mark of paragraph.querySelectorAll('[class^="line-"]')) {
         mark.replaceWith(...mark.childNodes)
       }
       paragraph.normalize()
+      paragraph.classList.remove(LINES_SET)
       if (!this.isOn()) continue
       const breaks = layOut(paragraph, this.hyphenate)
-      markCharacters(paragraph, new Map(breaks.map(({ at, name }) => [at, name])))
+      paragraph.classList.toggle(LINES_SET, breaks.length > 0)
+      const names = new Map<number, string>()
+      for (const { at, length, name } of breaks) for (let i = 0; i < length; i++) names.set(at + i, name)
+      markCharacters(paragraph, names)
     }
   }
 }
