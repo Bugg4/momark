@@ -15,6 +15,12 @@ test('writes, saves and has a working terminal', async ({}, info) => {
   })
   const page = await app.firstWindow()
   await expect(page.locator('.document h1')).toHaveText('Title')
+  // In a new window (1240 wide, more than this screen may have) the tools are on one line.
+  const tools = await page
+    .locator('.toolbar')
+    .evaluate((bar) => [...bar.children].reduce((width, group) => width + group.getBoundingClientRect().width, 16))
+  console.log(`Toolbar: ${tools} of 1240`)
+  expect(tools).toBeLessThan(1240)
   await page.locator('.document').focus()
   await page.keyboard.press('Control+End')
   await page.keyboard.type('Però.')

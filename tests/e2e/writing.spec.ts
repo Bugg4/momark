@@ -39,17 +39,21 @@ test.describe('justified text', () => {
           lines.set(known, Math.max(lines.get(known) ?? 0, box.right))
         }
       }
-      const planned = paragraph.querySelectorAll('.line-end, .line-hyphen, .line-break').length + 1
+      const breaks = [...paragraph.querySelectorAll('.line-end, .line-hyphen, .line-break')]
+      const planned = breaks.length + 1
+      // Lines with too few words are not stretched.
+      const loose = breaks.map((end) => end.classList.contains('line-loose'))
       const gaps = [...lines.values()].map((end) => Math.round(right - end))
-      return { gaps, planned, lines: gaps.length, height: Math.round(height) }
+      return { gaps, loose, planned, lines: gaps.length, height: Math.round(height) }
     })
 
   const checkLines = async (page: Page, selector: string) => {
     await expect
       .poll(async () => {
-        const { gaps, planned, lines } = await ends(page, selector)
+        const { gaps, loose, planned, lines } = await ends(page, selector)
         // A hyphen is drawn, not text: its line ends that much earlier. The last line is free.
-        return { asPlanned: planned === lines, even: gaps.slice(0, -1).every((gap) => gap >= -1 && gap < 9) }
+        const even = gaps.slice(0, -1).every((gap, i) => gap >= -1 && (gap < 9 || loose[i]))
+        return { asPlanned: planned === lines, even }
       })
       .toEqual({ asPlanned: true, even: true })
   }

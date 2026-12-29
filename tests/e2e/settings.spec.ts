@@ -54,6 +54,7 @@ test('categories, search and closing', async ({ momark }) => {
 test.describe('language', () => {
   test.use({ language: null })
   test('Italian is longer, but the toolbar stays on one line', async ({ momark }) => {
+    test.skip(Boolean(process.env.CI), 'It depends on the font of Windows: see tests/windows')
     const { app, page } = momark
     await (await app.browserWindow(page)).evaluate((w) => w.setContentSize(1240, 700))
     await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1240)

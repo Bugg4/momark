@@ -82,8 +82,11 @@ test('a tab keeps its place, its text and its undo history', async ({ momark }) 
   await page.keyboard.type('!')
   await expect(current(page).locator('.document')).toContainText('kept!')
   await expect(current(page).locator('.document')).not.toContainText('other')
-  await momark.command('undo')
-  await expect(current(page).locator('.document')).not.toContainText('kept')
+  // Slow typing takes more than one step.
+  await expect(async () => {
+    await momark.command('undo')
+    await expect(current(page).locator('.document')).not.toContainText('kept', { timeout: 300 })
+  }).toPass()
   await expect(page.getByRole('img', { name: 'Not saved yet' })).toHaveCount(1)
 })
 
