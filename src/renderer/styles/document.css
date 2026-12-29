@@ -148,6 +148,11 @@
   vertical-align: bottom;
   line-height: 0;
 }
+/* Where a picture, or anything else that is dragged, would land. */
+.drop-cursor {
+  border-radius: 2px;
+  background: var(--accent);
+}
 /* The corner to drag: only for pictures that could be loaded. */
 .document .image-resize {
   position: absolute;

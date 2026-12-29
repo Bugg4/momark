@@ -61,3 +61,62 @@ test('drag the corner, undo, cancel, and go back to the original size', async ({
   await momark.command('save')
   await expect.poll(() => momark.read('a.md')).toBe(MAIN)
 })
+
+test.describe('dragging a picture', () => {
+  const cat = '<img src="cat.png" alt="Cat" width="120">'
+  const text = `First words here.\n\nSecond one.\n\n${cat}\n\nLast.\n`
+  test.use({ files: { 'a.md': text, 'cat.png': PICTURE } })
+
+  test('shows where it will land', async ({ momark }) => {
+    const { app, page } = momark
+    await (await app.browserWindow(page)).evaluate((w) => w.setSize(1100, 800))
+    await expect.poll(() => width(page)).toBe(120)
+    const cursor = page.locator('.drop-cursor')
+    const dragTo = async (x: number, y: number) => {
+      const box = (await picture(page).boundingBox())!
+      await page.mouse.move(box.x + 40, box.y + 20)
+      await page.mouse.down()
+      await page.mouse.move(box.x + 45, box.y + 15, { steps: 3 })
+      await page.mouse.move(x, y, { steps: 5 })
+      // Entering an element is an event of its own; a real drag goes on sending more.
+      await page.mouse.move(x, y)
+    }
+    const middle = async () => {
+      const box = await cursor.boundingBox()
+      return box && { x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2), flat: box.width > box.height }
+    }
+    const save = async (expected: string) => {
+      await expect(cursor).toHaveCount(0)
+      await momark.command('save')
+      await expect.poll(() => momark.read('a.md')).toBe(expected)
+    }
+
+    // In the text: upright, right where the letters part.
+    const gap = await page.locator('.document > p').first().evaluate((p) => {
+      const range = document.createRange()
+      range.setStart(p.firstChild!, 0)
+      range.setEnd(p.firstChild!, 'First '.length)
+      const { right, y, height } = range.getBoundingClientRect()
+      return { x: right, y: y + height / 2 }
+    })
+    await dragTo(gap.x + 1, gap.y)
+    await expect.poll(middle).toEqual({ x: Math.round(gap.x), y: Math.round(gap.y), flat: false })
+    await page.mouse.up()
+    await save(`First ${cat}words here.\n\nSecond one.\n\nLast.\n`)
+
+    await momark.command('undo')
+    await save(text)
+
+    // Between two paragraphs: a line across the page.
+    const [first, second] = await page
+      .locator('.document > p')
+      .evaluateAll((all) => all.slice(0, 2).map((p) => p.getBoundingClientRect().toJSON() as DOMRect))
+    const between = (first!.bottom + second!.top) / 2
+    await dragTo(first!.x + 60, between)
+    await expect
+      .poll(middle)
+      .toEqual({ x: Math.round(first!.x + first!.width / 2), y: Math.round(between), flat: true })
+    await page.mouse.up()
+    await save(`First words here.\n\n${cat}\n\nSecond one.\n\nLast.\n`)
+  })
+})

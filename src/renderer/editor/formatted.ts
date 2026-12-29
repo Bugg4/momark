@@ -38,12 +38,13 @@ import {
   toggleStrikethroughCommand,
   toggleTaskListCommand,
 } from '@milkdown/kit/preset/gfm'
+import { dropCursor } from '@milkdown/kit/prose/dropcursor'
 import { redo, undo } from '@milkdown/kit/prose/history'
 import type { MarkType, Node } from '@milkdown/kit/prose/model'
 import { type Command, type EditorState, NodeSelection, Selection, TextSelection } from '@milkdown/kit/prose/state'
 import { deleteColumn, deleteRow, deleteTable, isInTable, selectedRect } from '@milkdown/kit/prose/tables'
 import type { EditorView } from '@milkdown/kit/prose/view'
-import { $view, getMarkdown } from '@milkdown/kit/utils'
+import { $prose, $view, getMarkdown } from '@milkdown/kit/utils'
 import { splitFrontMatter } from '../../core/frontmatter'
 import { type DocumentSettings, readSettings, writeSettings } from '../../core/settings'
 import { STRINGIFY_OPTIONS } from '../../core/style'
@@ -151,6 +152,8 @@ export class FormattedEditor implements DocumentEditor {
       .use(headingNumbers)
       .use(noteNumbers)
       .use(justifyBreaks)
+      // Where what is being dragged would land.
+      .use($prose(() => dropCursor({ width: 3, color: false, class: 'drop-cursor' })))
       .use(history)
       .use(clipboard)
       .use(trailing)
