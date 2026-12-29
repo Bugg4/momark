@@ -9,7 +9,7 @@ test('categories, search and closing', async ({ momark }) => {
   const search = dialog.getByRole('searchbox')
   const labels = dialog.locator('.setting label')
   await expect(search).toBeFocused()
-  await expect(labels).toHaveText(['Font'])
+  await expect(labels).toHaveText(['Font', 'Justified text'])
 
   // By name, description or category, across all of them.
   await page.keyboard.type('IMÀGE')
@@ -54,8 +54,8 @@ test.describe('language', () => {
   test.use({ language: null })
   test('Italian is longer, but the toolbar stays on one line', async ({ momark }) => {
     const { app, page } = momark
-    await (await app.browserWindow(page)).evaluate((w) => w.setContentSize(1200, 700))
-    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1200)
+    await (await app.browserWindow(page)).evaluate((w) => w.setContentSize(1240, 700))
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(1240)
     expect(await page.locator('.toolbar').evaluate((e) => e.clientHeight)).toBeLessThan(50)
   })
 

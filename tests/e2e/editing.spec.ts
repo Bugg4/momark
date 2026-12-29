@@ -121,6 +121,17 @@ test.describe('new document', () => {
     expect(await momark.read('a.md')).toBe('[sito](https://www.example.com)\n')
   })
 
+  test('writing goes on after the link dialog', async ({ momark }) => {
+    const { page } = momark
+    await page.keyboard.type('a ')
+    await page.keyboard.press('Control+k')
+    await page.getByLabel('Text', { exact: true }).fill('site')
+    await page.getByLabel('Address').fill('example.org')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('dialog')).toHaveCount(0)
+    await expect(page.locator('.document')).toBeFocused()
+  })
+
   test('undo and redo from the toolbar', async ({ momark }) => {
     const { page } = momark
     await page.keyboard.type('ciao')

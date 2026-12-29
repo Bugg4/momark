@@ -2,15 +2,15 @@ import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, us
 import { pathKey, resolveFrom } from '../core/paths'
 import { DEFAULT_SETTINGS } from '../core/settings'
 import type { AppCommand, OpenedDocument, SaveMode } from '../shared/api'
-import { ImageLabelDialog } from './components/ImageLabelDialog'
 import { ImportsPanel } from './components/ImportsPanel'
 import { LinkDialog } from './components/LinkDialog'
 import { SettingsDialog } from './components/SettingsDialog'
+import { TextDialog } from './components/TextDialog'
 import { TocPanel } from './components/TocPanel'
 import { Toolbar } from './components/Toolbar'
 import { FormattedEditor } from './editor/formatted'
 import { SourceEditor } from './editor/source'
-import type { DocumentEditor, EditorHost, FormatState, MenuItem, Outline } from './editor/types'
+import type { DocumentEditor, EditorHost, FormatState, MenuItem, Outline, TextQuestion } from './editor/types'
 import { fontStack } from './fonts'
 import { t } from './i18n'
 import { changeSettings, getSettings, useNarrowWindow, useSettings } from './settings'
@@ -50,7 +50,7 @@ export function DocumentView({ id, active }: Props) {
   const [notice, setNotice] = useState<string | null>(null)
   const [linkDialog, setLinkDialog] = useState<{ href: string; text: string; existing: boolean } | null>(null)
 
-  const [imageLabel, setImageLabel] = useState<{ label: string; onSubmit(label: string): void } | null>(null)
+  const [question, setQuestion] = useState<TextQuestion | null>(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [outline, setOutline] = useState<Outline>({
     entries: [],
@@ -80,7 +80,7 @@ export function DocumentView({ id, active }: Props) {
         onFormat: (next) => setFormat(unlessSame<FormatState | null>(next)),
         onPasteImage: (file) => void commands.current.pasteImage(file),
         onOutline: (next) => setOutline(unlessSame(next)),
-        onEditImageLabel: (label, onSubmit) => setImageLabel({ label, onSubmit }),
+        ask: setQuestion,
       }
       const position = editor.current?.getPosition()
       editor.current?.destroy()
@@ -224,6 +224,8 @@ export function DocumentView({ id, active }: Props) {
         // In a small window it is opened for a moment, not for good.
         if (narrow) return setImportsOverride(!importsOpen)
         return changeSettings({ importsOpen: !importsOpen })
+      case 'note':
+        return editor.current instanceof FormattedEditor ? editor.current.addNote() : undefined
       case 'settings':
         return setSettingsOpen(true)
       case 'undo':
@@ -297,7 +299,7 @@ export function DocumentView({ id, active }: Props) {
     } else {
       // An open dialog would keep the other tabs from working.
       setLinkDialog(null)
-      setImageLabel(null)
+      setQuestion(null)
       setSettingsOpen(false)
     }
   }, [active])
@@ -336,7 +338,7 @@ export function DocumentView({ id, active }: Props) {
         />
         <main
           ref={container}
-          className={sourceMode ? 'page source' : 'page'}
+          className={['page', sourceMode && 'source', outline.settings.justify && 'justified'].filter(Boolean).join(' ')}
           style={{ '--document-font': fontStack(outline.settings.font) } as CSSProperties}
         />
         <ImportsPanel
@@ -364,11 +366,11 @@ export function DocumentView({ id, active }: Props) {
           }}
         />
       )}
-      {imageLabel && (
-        <ImageLabelDialog
-          {...imageLabel}
+      {question && (
+        <TextDialog
+          {...question}
           onClose={() => {
-            setImageLabel(null)
+            setQuestion(null)
             editor.current?.focus()
           }}
         />

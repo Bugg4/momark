@@ -8,6 +8,7 @@ import { DEFAULT_TOC_OPTIONS, type TocOptions } from './toc'
  *
  *   momark:
  *     font: Georgia
+ *     justify: true
  *     toc-depth: 3
  *     toc-self: true
  *     toc-images: true
@@ -17,14 +18,17 @@ import { DEFAULT_TOC_OPTIONS, type TocOptions } from './toc'
 export interface DocumentSettings {
   /** A font of the system, or null for the usual one. */
   font: string | null
+  /** Both sides of the text are straight. */
+  justify: boolean
   toc: TocOptions
   numbering: Numbering | null
 }
 
-export const DEFAULT_SETTINGS: DocumentSettings = { font: null, toc: DEFAULT_TOC_OPTIONS, numbering: null }
+export const DEFAULT_SETTINGS: DocumentSettings = { font: null, justify: false, toc: DEFAULT_TOC_OPTIONS, numbering: null }
 
 const KEYS = [
   'font',
+  'justify',
   'toc-depth',
   'toc-self',
   'toc-images',
@@ -76,6 +80,7 @@ export function readSettings(frontMatter: string): DocumentSettings {
   const pattern = values.get('heading-numbering') ?? ''
   return {
     font: values.get('font') || null,
+    justify: values.get('justify') === 'true',
     toc: {
       maxDepth: level('toc-depth', DEFAULT_TOC_OPTIONS.maxDepth),
       includeSelf: values.get('toc-self') === 'true',
@@ -86,10 +91,11 @@ export function readSettings(frontMatter: string): DocumentSettings {
 }
 
 /** Change only MoMark's settings, leaving the rest of the front matter as it is. */
-export function writeSettings(frontMatter: string, { font, toc, numbering }: DocumentSettings): string {
+export function writeSettings(frontMatter: string, { font, justify, toc, numbering }: DocumentSettings): string {
   const { open, close, before, own, after } = split(frontMatter)
   const values: string[] = []
   if (font) values.push(`font: ${writeValue(font.replace(/["\\\p{Cc}]/gu, ''))}`)
+  if (justify) values.push('justify: true')
   if (toc.maxDepth !== DEFAULT_TOC_OPTIONS.maxDepth) values.push(`toc-depth: ${toc.maxDepth}`)
   if (toc.includeSelf) values.push('toc-self: true')
   if (toc.includeFigures) values.push('toc-images: true')

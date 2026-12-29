@@ -46,6 +46,8 @@ function markGhost({ type, attrs }: Mark, text: string): [string, string] | null
       return [marker, marker]
     case 'strike_through':
       return ['~~', '~~']
+    case 'underline':
+      return [`<${attrs.tag}>`, `</${attrs.tag}>`]
     case 'inlineCode':
       return ['`', '`']
     case 'link':

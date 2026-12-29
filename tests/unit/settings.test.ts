@@ -4,11 +4,12 @@ import { DEFAULT_SETTINGS, type DocumentSettings, readSettings, writeSettings } 
 
 const some: DocumentSettings = {
   font: 'Times New Roman',
+  justify: true,
   toc: { maxDepth: 3, includeSelf: false, includeFigures: true },
   numbering: { pattern: 'A.b.c', from: 2 },
 }
 const block =
-  'momark:\n  font: Times New Roman\n  toc-depth: 3\n  toc-images: true\n  heading-numbering: A.b.c\n  heading-numbering-from: 2\n'
+  'momark:\n  font: Times New Roman\n  justify: true\n  toc-depth: 3\n  toc-images: true\n  heading-numbering: A.b.c\n  heading-numbering-from: 2\n'
 
 test('only what differs from the defaults is written', () => {
   expect(writeSettings('', DEFAULT_SETTINGS)).toBe('')

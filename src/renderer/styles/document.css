@@ -207,6 +207,29 @@
   font: 0.85em var(--mono);
 }
 
+/*
+ * Justified text. The lines are chosen by justify.ts, and made here: after some
+ * character comes a space so wide that nothing else fits, which hangs over the
+ * end of the line, where it cannot be seen. The text itself is not touched.
+ */
+.justified .document :is(p, .chapter-body p):not(table p, .toc p, .chapter-message) {
+  text-align: justify;
+  word-spacing: -0.04em;
+}
+.justified .document .line-end {
+  word-spacing: 100vw;
+}
+.justified .document :is(.line-hyphen, .line-break)::after {
+  white-space: pre-wrap;
+  word-spacing: 100vw;
+}
+.justified .document .line-hyphen::after {
+  content: '- ';
+}
+.justified .document .line-break::after {
+  content: ' ';
+}
+
 /* Lists */
 .document :is(ul, ol) {
   padding-left: 28px;

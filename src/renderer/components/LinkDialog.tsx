@@ -27,9 +27,11 @@ export function LinkDialog({ href, text, existing, onSubmit, onRemove, onClose }
 
   useEffect(() => dialog.current?.showModal(), [])
 
+  // By the element: until it is closed, nothing else can have the focus.
+  const close = () => dialog.current?.close()
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    if (address.trim() && onSubmit(complete(address), label.trim())) onClose()
+    if (address.trim() && onSubmit(complete(address), label.trim())) close()
     else setInvalid(true)
   }
 
@@ -65,13 +67,13 @@ export function LinkDialog({ href, text, existing, onSubmit, onRemove, onClose }
               className="danger"
               onClick={() => {
                 onRemove()
-                onClose()
+                close()
               }}
             >
               {t('removeLink')}
             </button>
           )}
-          <button type="button" onClick={onClose}>
+          <button type="button" onClick={close}>
             {t('cancel')}
           </button>
           <button type="submit" className="primary">

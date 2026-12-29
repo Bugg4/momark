@@ -59,7 +59,7 @@ interface Props {
 /** All settings. Changes apply at once, behind the dialog. */
 export function SettingsDialog({ outline, onSettings, onClose }: Props) {
   const { settings, levels } = outline
-  const { font, toc, numbering } = settings
+  const { font, justify, toc, numbering } = settings
   const { panelOpen, importsOpen } = useSettings()
   const dialog = useRef<HTMLDialogElement>(null)
   const [category, setCategory] = useState<Category>('appearance')
@@ -113,6 +113,13 @@ export function SettingsDialog({ outline, onSettings, onClose }: Props) {
           ))}
         </select>
       ),
+    },
+    {
+      id: 'justify',
+      category: 'appearance',
+      label: t('justify'),
+      hint: t('justifyHint'),
+      control: checkbox('justify', justify, (next) => onSettings({ ...settings, justify: next })),
     },
     {
       id: 'toc-depth',

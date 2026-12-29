@@ -32,6 +32,8 @@ export interface Extras {
   /** Drawings of old versions, in order: mammoth does not return their description. */
   oldPictures: PictureInfo[]
   font: string | null
+  /** Most of the text is justified. */
+  isJustified: boolean
   /** Deepest level of Word's table of contents. */
   contentsDepth: number | null
   notes: Map<ImportNoteKind, number>
@@ -81,6 +83,7 @@ export async function preparePackage(data: Uint8Array): Promise<{ data: Uint8Arr
     paragraphs: markParagraphs(document, book, note),
     ...markPictures(document),
     font: mainFont(document, book),
+    isJustified: isJustified(document, book),
     contentsDepth: contentsDepth(document),
     notes,
   }
@@ -273,6 +276,20 @@ function mainFont(document: Document, styles: Styles): string | null {
     }
   }
   return [...used].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+}
+
+function isJustified(document: Document, styles: Styles) {
+  let justified = 0
+  let total = 0
+  for (const paragraph of all(document, 'w:p')) {
+    if (closest(paragraph, 'mc:Choice') || closest(paragraph, 'w:tbl')) continue
+    const { length } = textOf(paragraph)
+    // Shorter ones are titles and items, where it cannot be seen.
+    if (length < 120) continue
+    total += length
+    if (styles.alignment(paragraph) === 'both') justified += length
+  }
+  return justified > total / 2
 }
 
 function contentsDepth(document: Document): number | null {

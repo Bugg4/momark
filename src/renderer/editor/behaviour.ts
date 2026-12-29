@@ -3,7 +3,9 @@ import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/
 import { $prose } from '@milkdown/kit/utils'
 import { inlineCodeSchema } from '@milkdown/kit/preset/commonmark'
 import { t } from '../i18n'
+import { noteText } from './footnotes'
 import type { EditorHost } from './types'
+import { toggleUnderline } from './underline'
 
 /** Width of the checkbox drawn before a checklist item; see document.css. */
 const CHECKBOX_WIDTH = 28
@@ -39,7 +41,16 @@ export const behaviour = (host: EditorHost, onUpdate: () => void) =>
             host.onPasteImage(image)
             return true
           },
+          handleKeyDown: (view, event) => {
+            if (!event.ctrlKey || event.shiftKey || event.altKey || event.key.toLowerCase() !== 'u') return false
+            return toggleUnderline(ctx)(view.state, view.dispatch)
+          },
           handleDOMEvents: {
+            mouseover: ({ state }, { target }) => {
+              const note = (target as HTMLElement).closest?.<HTMLElement>('sup[data-type="footnote_reference"]')
+              if (note && !note.closest('.chapter')) note.title = noteText(state.doc, note.dataset.label ?? '')
+              return false
+            },
             mousedown: toggleTask,
             click: (_view, event) => {
               const link = (event.target as HTMLElement).closest?.('a')

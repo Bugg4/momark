@@ -30,6 +30,17 @@ function tabShortcut({ key, ctrlKey, shiftKey, altKey, metaKey }: KeyboardEvent)
   }
 }
 
+/**
+ * By what the key writes, not where it is: on an Italian keyboard "+" has a key
+ * of its own, on others it needs Shift, or shares it with "=".
+ */
+function zoomShortcut({ key, code, ctrlKey, altKey, metaKey }: KeyboardEvent): -1 | 0 | 1 | null {
+  if (!ctrlKey || altKey || metaKey) return null
+  if (key === '+' || code === 'NumpadAdd' || (key === '=' && code === 'Equal')) return 1
+  if (key === '-' || code === 'NumpadSubtract') return -1
+  return key === '0' ? 0 : null
+}
+
 /** The tabs of a window. */
 export function App() {
   const [state, setState] = useState<TabsState>({ tabs: [], active: 0 })
@@ -39,10 +50,12 @@ export function App() {
     void momark.getTabs().then(setState)
     const onKey = (event: KeyboardEvent) => {
       const action = tabShortcut(event)
-      if (action === null) return
+      const zoom = zoomShortcut(event)
+      if (action === null && zoom === null) return
       event.preventDefault()
       event.stopPropagation()
-      momark.runTabAction(action)
+      if (action !== null) momark.runTabAction(action)
+      else momark.zoom(zoom!)
     }
     const loadFonts = () => void systemFonts()
     window.addEventListener('keydown', onKey, true)

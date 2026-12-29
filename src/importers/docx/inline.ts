@@ -1,8 +1,8 @@
 import type { PhrasingContent } from 'mdast'
-import type { ImportNoteKind } from '../types'
+import type {} from '../../core/underline'
 import type { ModelImage, ModelNode } from './model'
 
-type Format = 'strong' | 'emphasis' | 'delete'
+type Format = 'underline' | 'strong' | 'emphasis' | 'delete'
 
 /** Text and what surrounds it, before it becomes a tree. */
 export type Piece =
@@ -15,7 +15,6 @@ export interface InlineContext {
   footnote(noteType: string, noteId: string): PhrasingContent | null
   /** Address of a place in the document. */
   anchor(name: string): string | null
-  note(kind: ImportNoteKind): void
 }
 
 const SUPERSCRIPT = Object.fromEntries([...'0123456789+-=()ni'].map((c, i) => [c, [...'⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ'][i]!]))
@@ -59,7 +58,7 @@ export function readPieces(nodes: ModelNode[], context: InlineContext): Piece[] 
         if (node.isBold) own.push('strong')
         if (node.isItalic) own.push('emphasis')
         if (node.isStrikethrough) own.push('delete')
-        if (node.isUnderline && !link) context.note('underline')
+        if (node.isUnderline && !link) own.push('underline')
         const next = (text: string) =>
           shift(node.isAllCaps ? text.toLocaleUpperCase() : text, node.verticalAlignment)
         for (const inner of node.children) visit(inner, own, link, next)
@@ -167,7 +166,9 @@ export function toPhrasing(pieces: Piece[]): PhrasingContent[] {
       let end = i + 1
       while (end < items.length && has(items[end]!) === has(items[i]!)) end++
       const inner = nest(items.slice(i, end), rest)
-      if (has(items[i]!)) out.push({ type: format, children: inner })
+      if (has(items[i]!)) {
+        out.push(format === 'underline' ? { type: format, tag: 'ins', children: inner } : { type: format, children: inner })
+      }
       else out.push(...inner)
       i = end
     }
@@ -179,7 +180,7 @@ export function toPhrasing(pieces: Piece[]): PhrasingContent[] {
     const { link } = items[i]!
     let end = i + 1
     while (end < items.length && items[end]!.link === link) end++
-    const inner = nest(items.slice(i, end), ['strong', 'emphasis', 'delete'])
+    const inner = nest(items.slice(i, end), ['underline', 'strong', 'emphasis', 'delete'])
     if (link) out.push({ type: 'link', url: link, children: inner as never })
     else out.push(...inner)
     i = end

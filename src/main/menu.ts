@@ -4,7 +4,7 @@ import { LANGUAGES, type Locale } from '../shared/i18n'
 import { savedLocale, saveLocale, t } from './locale'
 import { IMPORT_FORMATS } from '../importers'
 import { importFilters, importWithDialog, openFile } from './import'
-import { type AppWindow, runTabAction, sendCommand, windowOf } from './windows'
+import { type AppWindow, runTabAction, sendCommand, windowOf, zoom } from './windows'
 
 export const MARKDOWN_EXTENSIONS = ['md', 'markdown', 'mdown', 'txt']
 
@@ -58,6 +58,12 @@ export function installMenu() {
   })
   // The page handles these keys itself, so that they also work in text fields.
   const pageHandlesKey = { registerAccelerator: false }
+  const zoomItem = (label: string, step: number, accelerator: string): MenuItemConstructorOptions => ({
+    label,
+    accelerator,
+    ...pageHandlesKey,
+    click: (_item, window) => window instanceof BrowserWindow && zoom(window, step),
+  })
   const tab = (label: string, action: TabAction, accelerator: string): MenuItemConstructorOptions => ({
     label,
     accelerator,
@@ -103,6 +109,7 @@ export function installMenu() {
           { role: 'pasteAndMatchStyle', label: t('pastePlain') },
           { role: 'selectAll', label: t('selectAll') },
           { type: 'separator' },
+          command(t('noteAdd'), 'note', 'CmdOrCtrl+Alt+F'),
           command(t('settingsMenu'), 'settings', 'CmdOrCtrl+,'),
         ],
       },
@@ -116,9 +123,9 @@ export function installMenu() {
           tab(t('nextTab'), 'next', 'Ctrl+Tab'),
           tab(t('previousTab'), 'previous', 'Ctrl+Shift+Tab'),
           { type: 'separator' },
-          { role: 'zoomIn', label: t('zoomIn') },
-          { role: 'zoomOut', label: t('zoomOut') },
-          { role: 'resetZoom', label: t('zoomReset') },
+          zoomItem(t('zoomIn'), 1, 'CmdOrCtrl+Plus'),
+          zoomItem(t('zoomOut'), -1, 'CmdOrCtrl+-'),
+          zoomItem(t('zoomReset'), 0, 'CmdOrCtrl+0'),
           { type: 'separator' },
           {
             // Whoever ends up in the wrong language must be able to find this.

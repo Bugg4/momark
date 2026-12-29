@@ -39,8 +39,8 @@ import {
   toggleTaskListCommand,
 } from '@milkdown/kit/preset/gfm'
 import { redo, undo } from '@milkdown/kit/prose/history'
-import type { Node } from '@milkdown/kit/prose/model'
-import { type Command, NodeSelection, Selection, TextSelection } from '@milkdown/kit/prose/state'
+import type { MarkType, Node } from '@milkdown/kit/prose/model'
+import { type Command, type EditorState, NodeSelection, Selection, TextSelection } from '@milkdown/kit/prose/state'
 import { deleteColumn, deleteRow, deleteTable, isInTable, selectedRect } from '@milkdown/kit/prose/tables'
 import type { EditorView } from '@milkdown/kit/prose/view'
 import { $view, getMarkdown } from '@milkdown/kit/utils'
@@ -50,6 +50,8 @@ import { STRINGIFY_OPTIONS } from '../../core/style'
 import type { PickedFile } from '../../shared/api'
 import { t } from '../i18n'
 import { behaviour } from './behaviour'
+import { addNote, canAddNote, changeNote, noteText, removeNote } from './footnotes'
+import { Justifier, justifyBreaks } from './justify'
 import { headingNumbers, showNumbers } from './numbers'
 import { openChapterAt } from './chapters'
 import { breaksRemark, directivesRemark, imagesRemark, includeSchema, tocInputRule, tocSchema } from './directives'
@@ -59,7 +61,13 @@ import { ChapterView, LiveViews, TocView } from './node-views'
 import { omissionsRemark, omittableHeadingSchema } from './omissions'
 import { getPosition, restorePosition } from './places'
 import { fittableTableSchema, tablesRemark } from './tables'
+import { toggleUnderline, underlineInputRule, underlineRemark, underlineSchema } from './underline'
 import type { Alignment, DocumentEditor, EditorHost, FormatAction, FormatState, MenuItem, Position } from './types'
+
+const hasMark = ({ doc, selection, storedMarks }: EditorState, type: MarkType) => {
+  const { empty, from, to, $from } = selection
+  return empty ? Boolean(type.isInSet(storedMarks ?? $from.marks())) : doc.rangeHasMark(from, to, type)
+}
 
 /** The WYSIWYG editor: Milkdown plus imported chapters and a live table of contents. */
 export class FormattedEditor implements DocumentEditor {
@@ -71,6 +79,7 @@ export class FormattedEditor implements DocumentEditor {
     private readonly editor: Editor,
     private readonly view: EditorView,
     private readonly live: LiveViews,
+    private readonly justifier: Justifier,
     private readonly host: EditorHost,
     /** What scrolls. */
     private readonly page: HTMLElement,
@@ -85,11 +94,13 @@ export class FormattedEditor implements DocumentEditor {
     const { frontMatter, body } = splitFrontMatter(text)
     let view: EditorView | null = null
     const header = { text: frontMatter }
+    let justifier: Justifier | undefined
     const live = new LiveViews(
       () => view?.dom ?? null,
       host,
       () => readSettings(header.text),
       (numbers) => view && showNumbers(view, numbers),
+      () => justifier?.update(),
     )
     const notify = () => {
       if (!view) return
@@ -116,6 +127,7 @@ export class FormattedEditor implements DocumentEditor {
       .use(omissionsRemark)
       .use(tablesRemark)
       .use(breaksRemark)
+      .use(underlineRemark)
       .use(imagesRemark)
       // Without this plugin, empty lines are not written as <br /> tags.
       .use(commonmark.filter((plugin) => !remarkPreserveEmptyLinePlugin.includes(plugin as never)))
@@ -123,6 +135,8 @@ export class FormattedEditor implements DocumentEditor {
       .use(imageWithSizeSchema)
       .use(omittableHeadingSchema)
       .use(fittableTableSchema)
+      .use(underlineSchema)
+      .use(underlineInputRule)
       .use([includeSchema, tocSchema, tocInputRule].flat())
       .use($view(includeSchema.node, (ctx) => (node) => new ChapterView(ctx, node, live)))
       .use($view(tocSchema.node, () => () => new TocView(live)))
@@ -130,6 +144,7 @@ export class FormattedEditor implements DocumentEditor {
       .use(behaviour(host, notify))
       .use(ghosts)
       .use(headingNumbers)
+      .use(justifyBreaks)
       .use(history)
       .use(clipboard)
       .use(trailing)
@@ -142,7 +157,8 @@ export class FormattedEditor implements DocumentEditor {
       throw error
     }
     view = editor.ctx.get(editorViewCtx)
-    const self = new FormattedEditor(editor, view, live, host, parent, header)
+    justifier = new Justifier(view, () => readSettings(header.text).justify, live.updateTocs)
+    const self = new FormattedEditor(editor, view, live, justifier, host, parent, header)
     live.updateTocs()
     host.onFormat(self.format())
     return self
@@ -177,16 +193,51 @@ export class FormattedEditor implements DocumentEditor {
 
   menuForEntry(index: number): MenuItem[] {
     const element = this.live.elementOf(index)
-    return element ? this.menuFor(element) : []
+    if (!element) return []
+    const chapter = element.closest<HTMLElement>('.chapter')
+    return chapter ? this.chapterMenu(element, chapter) : this.elementMenu(element)
   }
 
   menuFor(target: Element): MenuItem[] {
     if (!this.view.dom.contains(target)) return []
     const chapter = target.closest<HTMLElement>('.chapter')
     if (chapter) return this.chapterMenu(target, chapter)
+    const note = target.closest<HTMLElement>('[data-type^="footnote"]')?.dataset.label
+    if (note !== undefined) return this.noteMenu(note)
+    const items = this.elementMenu(target)
+    if (canAddNote(this.view.state)) items.push({ label: t('noteAdd'), run: () => this.addNote() })
+    return items
+  }
+
+  private elementMenu(target: Element): MenuItem[] {
     const element = target.closest<HTMLElement>('h1, h2, h3, h4, h5, h6, img')
     if (!element) return []
     return element.tagName === 'IMG' ? this.imageMenu(element) : this.headingMenu(element)
+  }
+
+  /** Ask for a note about the selected text, or for the place of the cursor. */
+  addNote() {
+    if (!canAddNote(this.view.state)) return
+    this.host.ask({
+      title: t('note'),
+      value: '',
+      isLong: true,
+      onSubmit: (text) => text && this.view.dispatch(addNote(this.view.state, text)),
+    })
+  }
+
+  private noteMenu(label: string): MenuItem[] {
+    const edit = () =>
+      this.host.ask({
+        title: t('note'),
+        value: noteText(this.view.state.doc, label),
+        isLong: true,
+        onSubmit: (text) => this.view.dispatch(changeNote(this.view.state, label, text)),
+      })
+    return [
+      { label: t('noteEdit'), run: edit },
+      { label: t('noteRemove'), run: () => this.view.dispatch(removeNote(this.view.state, label)) },
+    ]
   }
 
   private chapterMenu(target: Element, chapter: HTMLElement): MenuItem[] {
@@ -231,7 +282,11 @@ export class FormattedEditor implements DocumentEditor {
       if (found) setImage(this.view, found.at, attrs)
     }
     const editLabel = () =>
-      this.host.onEditImageLabel(element.dataset.label ?? '', (alt) => change({ alt }))
+      this.host.ask({
+        title: t('imageLabel'),
+        value: element.dataset.label ?? '',
+        onSubmit: (alt) => change({ alt }),
+      })
     const items = [{ label: t('imageLabelEdit'), run: editLabel }]
     if (image()?.node.attrs.width) {
       items.push({ label: t('imageOriginalSize'), run: () => change({ width: null }) })
@@ -247,6 +302,7 @@ export class FormattedEditor implements DocumentEditor {
   destroy() {
     this.stopSettling()
     this.live.destroy()
+    this.justifier.destroy()
     void this.editor.destroy()
   }
 
@@ -262,6 +318,7 @@ export class FormattedEditor implements DocumentEditor {
     return {
       strong: format.strong,
       emphasis: format.emphasis,
+      underline: hasMark(state, underlineSchema.type(this.editor.ctx)),
       strikethrough: format.strikethrough,
       inlineCode: format.inlineCode,
       blockquote: format.blockquote,
@@ -284,6 +341,7 @@ export class FormattedEditor implements DocumentEditor {
     const actions: Record<FormatAction, () => unknown> = {
       strong: () => commands.call(toggleStrongCommand.key),
       emphasis: () => commands.call(toggleEmphasisCommand.key),
+      underline: () => this.run(toggleUnderline(this.editor.ctx)),
       strikethrough: () => commands.call(toggleStrikethroughCommand.key),
       inlineCode: () => commands.call(toggleInlineCodeCommand.key),
       blockquote: () => commands.call(toggleBlockquoteCommand.key),

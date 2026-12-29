@@ -25,6 +25,7 @@ import {
   selectTab,
   tabsState,
   windowOf,
+  zoom,
 } from './windows'
 
 const isMarkdown = (path: string) => MARKDOWN_EXTENSIONS.includes(extname(path).slice(1).toLowerCase())
@@ -61,6 +62,10 @@ export function registerIpc() {
   ipcMain.on('tabs:move', inWindow(moveTab))
   ipcMain.on('tabs:action', inWindow(runTabAction))
 
+  ipcMain.on(
+    'zoom',
+    inWindow(({ window }, step: number) => zoom(window, step)),
+  )
   ipcMain.handle('language:get', savedLocale)
   ipcMain.handle('language:save', (_event, locale: unknown) => isLocale(locale) && saveLanguage(locale))
 

@@ -55,12 +55,21 @@ under one key and only if they differ from the defaults (`core/settings.ts`):
 ```yaml
 momark:
   font: Georgia
+  justify: true
   toc-depth: 3
   toc-self: true
   toc-images: true
   heading-numbering: 1.2.3
   heading-numbering-from: 2
 ```
+
+Underline is `<ins>`, as Markdown has none (`<u>` is read too). Notes are added from
+the right-click menu or with Ctrl+Alt+F, and number themselves.
+
+Justified text does not use the browser's line breaks, which leave wide gaps:
+`core/justify.ts` chooses them for the whole paragraph, as TeX does (Knuth–Plass),
+with hyphenation in the language of the text (Italian, English, French, German,
+Spanish). `editor/justify.ts` applies them without touching the text.
 
 ## Other formats
 

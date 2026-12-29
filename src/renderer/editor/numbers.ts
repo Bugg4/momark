@@ -1,6 +1,7 @@
 import { Plugin, PluginKey } from '@milkdown/kit/prose/state'
 import { Decoration, DecorationSet, type EditorView } from '@milkdown/kit/prose/view'
 import { $prose } from '@milkdown/kit/utils'
+import { flushSelection } from './selection'
 
 const key = new PluginKey<DecorationSet>('momarkHeadingNumbers')
 
@@ -22,9 +23,7 @@ export const headingNumbers = $prose(
 
 /** Set the number of each heading of the document, in order. */
 export function showNumbers(view: EditorView, numbers: string[]) {
-  // Redrawing puts the cursor where the editor last knew it was. An arrow key may
-  // have just moved it, so let the editor notice first.
-  ;(view as unknown as { domObserver: { flush(): void } }).domObserver.flush()
+  flushSelection(view)
   const { state } = view
   const current = key.getState(state)
   if (!current) return

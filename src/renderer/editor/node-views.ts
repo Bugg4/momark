@@ -46,6 +46,8 @@ export class LiveViews {
     private readonly getSettings: () => DocumentSettings,
     /** Show the numbers of the headings that are edited here. */
     private readonly setNumbers: (numbers: string[]) => void,
+    /** Everything is in place: what depends on the layout can follow. */
+    private readonly onLaidOut: () => void,
   ) {}
 
   getPath = () => this.host.getPath()
@@ -70,6 +72,7 @@ export class LiveViews {
       const entries = this.entries.map(({ kind, text, number, depth }) => ({ kind, text, number, depth }))
       for (const toc of this.tocs) toc.draw(entries)
       const levels = targets.flatMap((target) => (target.kind === 'heading' ? [target.depth] : []))
+      this.onLaidOut()
       this.host.onOutline({ entries, imports: readImports(root), settings, levels })
     })
   }

@@ -61,7 +61,7 @@ test('the numbers of the headings become the most similar pattern', async () => 
 })
 
 test('formats, with tidy ends, and links', async () => {
-  const { markdown, kinds } = await convert(
+  const { markdown } = await convert(
     p(`${run('Note:', '<w:b/>')}${run('text ')}${run('strong ', '<w:rStyle w:val="Forte"/>')}${run('and', '<w:i/>')}${run(' x')}${run('2', '<w:vertAlign w:val="superscript"/>')}`),
     p(`<w:hyperlink r:id="rLink">${run('a ')}${run('link', '<w:b/>')}</w:hyperlink>${run(' end', '<w:u w:val="single"/>')}`),
     p(`<w:bookmarkStart w:id="1" w:name="here"/>${run('Place')}`, { style: 'Titolo1' }),
@@ -72,7 +72,7 @@ test('formats, with tidy ends, and links', async () => {
   expect(markdown).toBe(
     [
       '**Note**:text **strong** *and* x²',
-      '[a **link**](https://example.org/a) end',
+      '[a **link**](https://example.org/a) <ins>end</ins>',
       '# Place',
       '[there](#place), nowhere',
       'noted[^1]',
@@ -80,7 +80,6 @@ test('formats, with tidy ends, and links', async () => {
       '[^1]: The note.',
     ].join('\n\n'),
   )
-  expect(kinds).toEqual(['underline'])
 })
 
 test('lists: nested, continued after some text, and typed by hand', async () => {
@@ -153,6 +152,13 @@ test("Word's contents, text boxes and diagrams", async () => {
   expect(markdown).toBe('[toc]\n\n# One\n\n## Two\n\nin a box\n\n- Whole\n  - Part')
   expect(settings.toc.maxDepth).toBe(1)
   expect(kinds).toEqual(['diagrams'])
+})
+
+test('justified, if most of the long paragraphs are', async () => {
+  const long = 'Some text that goes on for a while. '.repeat(5)
+  const both = p(long, { align: 'both' })
+  expect((await convert(both, both, p(long), p('short'))).settings.justify).toBe(true)
+  expect((await convert(both, p(long), p(long))).settings.justify).toBe(false)
 })
 
 test('other files are refused', async () => {

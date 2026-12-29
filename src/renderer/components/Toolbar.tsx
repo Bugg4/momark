@@ -25,6 +25,7 @@ import {
   Table,
   TableOfContents,
   Trash2,
+  Underline,
   Undo2,
   WrapText,
 } from 'lucide-react'
@@ -138,6 +139,7 @@ export function Toolbar(props: Props) {
         <Group>
           <Tool icon={Bold} label={t('bold')} shortcut="Ctrl+B" active={format?.strong} disabled={off} onClick={() => onFormat('strong')} />
           <Tool icon={Italic} label={t('italic')} shortcut="Ctrl+I" active={format?.emphasis} disabled={off} onClick={() => onFormat('emphasis')} />
+          <Tool icon={Underline} label={t('underline')} shortcut="Ctrl+U" active={format?.underline} disabled={off} onClick={() => onFormat('underline')} />
           <Tool icon={Strikethrough} label={t('strikethrough')} active={format?.strikethrough} disabled={off} onClick={() => onFormat('strikethrough')} />
           <Tool icon={Code} label={t('inlineCode')} active={format?.inlineCode} disabled={off} onClick={() => onFormat('inlineCode')} />
         </Group>

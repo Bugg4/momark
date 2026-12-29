@@ -8,6 +8,7 @@ import type { PickedFile } from '../../shared/api'
 export interface FormatState {
   strong: boolean
   emphasis: boolean
+  underline: boolean
   strikethrough: boolean
   inlineCode: boolean
   blockquote: boolean
@@ -28,6 +29,7 @@ export type Alignment = 'left' | 'center' | 'right'
 export type FormatAction =
   | 'strong'
   | 'emphasis'
+  | 'underline'
   | 'strikethrough'
   | 'inlineCode'
   | 'blockquote'
@@ -97,6 +99,14 @@ export interface DocumentEditor {
   destroy(): void
 }
 
+export interface TextQuestion {
+  title: string
+  value: string
+  /** More than a few words. */
+  isLong?: boolean
+  onSubmit(value: string): void
+}
+
 /** What the editors need from the app around them. */
 export interface EditorHost {
   getPath(): string | null
@@ -104,5 +114,6 @@ export interface EditorHost {
   onFormat(format: FormatState): void
   onPasteImage(file: File): void
   onOutline(outline: Outline): void
-  onEditImageLabel(label: string, apply: (label: string) => void): void
+  /** Ask the user for some text. */
+  ask(question: TextQuestion): void
 }

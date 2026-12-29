@@ -6,6 +6,7 @@ import type { Options } from 'remark-stringify'
 import { writeImageTag } from './images'
 import { headingComments } from './omissions'
 import { FIT_COMMENT } from './tables'
+import { writeUnderline } from './underline'
 
 const writeAligned = gfmTableToMarkdown().handlers!.table!
 const writeCompact = gfmTableToMarkdown({ tablePipeAlign: false }).handlers!.table!
@@ -32,6 +33,7 @@ export const STRINGIFY_OPTIONS: Options = {
     // untouched if every block of the document gives one block of Markdown.
     heading: (node, parent, state, info) =>
       headingComments(node) + defaultHandlers.heading(node, parent, state, info),
+    underline: writeUnderline,
     break: (node, parent, state, info) =>
       state.stack.includes('tableCell') ? '<br>' : defaultHandlers.break(node, parent, state, info),
     table: (node, parent, state, info) =>

@@ -107,6 +107,9 @@ export class Styles {
     return null
   }
 
+  alignment = (paragraph: Element) =>
+    [paragraph, ...this.paragraphStyles(paragraph)].map((e) => val(e, 'w:pPr', 'w:jc')).find((value) => value)
+
   listPlace(paragraph: Element): ListPlace | null {
     const sources = [paragraph, ...this.paragraphStyles(paragraph)]
     for (const source of sources) {

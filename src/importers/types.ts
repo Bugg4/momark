@@ -32,7 +32,6 @@ export type ImportNoteKind =
   | 'charts'
   | 'equations'
   | 'pictureFormat'
-  | 'underline'
   | 'numbering'
 
 export interface ImportNote {

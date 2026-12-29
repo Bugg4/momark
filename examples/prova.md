@@ -15,7 +15,7 @@ Mostra tutto quello che MoMark sa fare. Si apre da solo con `pnpm dev` e `pnpm s
 
 Metti il cursore su un titolo: a sinistra compare il suo `#`, e il testo non si sposta.
 
-Succede lo stesso, appena sopra la riga, con **grassetto**, *corsivo*, ~~barrato~~, `codice`, ***grassetto corsivo***, **grassetto con *corsivo* dentro** e un [collegamento](https://commonmark.org).
+Succede lo stesso, appena sopra la riga, con **grassetto**, *corsivo*, ~~barrato~~, <ins>sottolineato</ins>, `codice`, ***grassetto corsivo***, **grassetto con *corsivo* dentro** e un [collegamento](https://commonmark.org).
 
 Prova anche a scrivere: `## ` all'inizio di una riga vuota, oppure `**parola**`.
 
@@ -33,7 +33,7 @@ Il pannello a sinistra segue i titoli mentre scrivi. Cosa elencare si sceglie ne
 
 I numeri dei titoli sono automatici: non fanno parte del testo. Si scelgono, o si tolgono, nelle impostazioni.
 
-Lì c'è anche il carattere del documento, fra quelli del computer. Le scelte sotto “Questo documento” restano salvate in cima al file.
+Lì ci sono anche il carattere del documento, fra quelli del computer, e il testo giustificato. Le scelte sotto “Questo documento” restano salvate in cima al file.
 
 <!-- omit from toc -->
 ### Questo titolo è escluso
@@ -95,7 +95,7 @@ L'etichetta si cambia con il clic destro. Con l'opzione “Includi le etichette 
 
 ## Collegamenti e note
 
-Un indirizzo semplice: https://commonmark.org. Un [altro documento](libro.md), che si apre con Ctrl+clic. Una nota[^1].
+Un indirizzo semplice: https://commonmark.org. Un [altro documento](libro.md), che si apre con Ctrl+clic. Una nota[^1]: se ne aggiungono altre con il clic destro.
 
 [^1]: Ecco la nota.
 

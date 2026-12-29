@@ -164,6 +164,15 @@ async function reopenTab(win: AppWindow) {
   if (last) await openPath(last.path, { from: win, index: last.index })
 }
 
+const ZOOM_STEP = 0.5
+const MAX_ZOOM = 5
+
+/** Make everything larger or smaller; 0 goes back to the normal size. */
+export function zoom({ webContents }: BrowserWindow, step: number) {
+  const level = step ? webContents.getZoomLevel() + Math.sign(step) * ZOOM_STEP : 0
+  webContents.setZoomLevel(Math.max(-MAX_ZOOM, Math.min(MAX_ZOOM, level)))
+}
+
 /** What the keyboard, the menu and the tab strip can do. */
 export function runTabAction(win: AppWindow, action: TabAction) {
   const { tabs, active } = win

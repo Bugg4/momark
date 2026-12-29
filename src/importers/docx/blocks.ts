@@ -36,7 +36,7 @@ const PLAIN: ParagraphInfo = {
 /** Lists typed by hand: a bullet, or a dash, and a space. */
 const TYPED_BULLET = /^([\s\u2003]*)([•●▪■◦○·✓✔➢➤❖]|[-–](?=\s))\s*(?=\S)/
 
-const SILENT: InlineContext = { picture: () => null, footnote: () => null, anchor: () => null, note: () => {} }
+const SILENT: InlineContext = { picture: () => null, footnote: () => null, anchor: () => null }
 
 interface OpenList {
   list: List
@@ -126,7 +126,6 @@ export class BlockBuilder {
     },
     // Resolved when all headings are known.
     anchor: (name) => `${MARK}${name}`,
-    note: this.note,
   }
 
   private infoOf(paragraph: Paragraph): ParagraphInfo {
@@ -259,7 +258,7 @@ export class BlockBuilder {
       type: 'heading',
       // Level 0 is the title: see `nestUnderTitle`.
       depth: depth as Heading['depth'],
-      children: toPhrasing(dropUniform(words, ['strong', 'emphasis'])),
+      children: toPhrasing(dropUniform(words, ['underline', 'strong', 'emphasis'])),
     }
     this.headings.push({ node: heading, number: info.list })
     for (const child of node.children) if (child.type === 'bookmarkStart') this.anchors.set(child.name, heading)

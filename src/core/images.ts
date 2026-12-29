@@ -65,7 +65,7 @@ export function readImageTag(html: string): ImageTag | null {
   }
 }
 
-const INLINE_PARENTS = ['paragraph', 'heading', 'tableCell', 'emphasis', 'strong', 'delete', 'link', 'linkReference']
+const INLINE_PARENTS = ['paragraph', 'heading', 'tableCell', 'emphasis', 'strong', 'delete', 'link', 'linkReference', 'underline']
 
 /** Remark plugin: turn <img> tags into pictures. */
 export function remarkImages() {

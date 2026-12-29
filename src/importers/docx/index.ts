@@ -17,12 +17,13 @@ export const docxImporter: Importer = {
     const chosen = chooseNumbering(builder.headings)
     if (chosen && !chosen.exact) builder.notes.set('numbering', 1)
     const deepest = Math.max(0, ...builder.headings.map(({ node }) => node.depth))
-    const { font, contentsDepth } = prepared.extras
+    const { font, isJustified, contentsDepth } = prepared.extras
     return {
       tree: { type: 'root', children },
       images: builder.images,
       settings: {
         font,
+        justify: isJustified,
         numbering: chosen?.numbering ?? null,
         toc: {
           ...DEFAULT_SETTINGS.toc,
