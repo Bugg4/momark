@@ -14,7 +14,11 @@ export interface FormatState {
   link: { href: string; text: string } | null
   inTable: boolean
   inTableHeader: boolean
+  /** Of the selected columns; null outside tables, or if they differ. */
+  alignment: Alignment | null
 }
+
+export type Alignment = 'left' | 'center' | 'right'
 
 export type FormatAction =
   | 'strong'

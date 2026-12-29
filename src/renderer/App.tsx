@@ -262,6 +262,7 @@ export function App() {
         onOpen={momark.openDocument}
         onCommand={run}
         onFormat={(action) => formatted()?.apply(action)}
+        onAlign={(alignment) => formatted()?.setAlignment(alignment)}
         onHeading={(level) => formatted()?.setHeading(level)}
         onLink={editLink}
         onImage={insertImage}

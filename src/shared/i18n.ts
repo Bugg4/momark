@@ -67,6 +67,9 @@ const en = {
   viewHint: 'Switch between the document and its Markdown source',
 
   tableLabel: 'Table',
+  alignLeft: 'Align column left',
+  alignCenter: 'Center column',
+  alignRight: 'Align column right',
   addRow: 'Add row',
   addColumn: 'Add column',
   deleteRow: 'Delete row',
@@ -175,6 +178,9 @@ const it: Messages = {
   viewHint: 'Passa dal documento al suo sorgente Markdown e viceversa',
 
   tableLabel: 'Tabella',
+  alignLeft: 'Allinea la colonna a sinistra',
+  alignCenter: 'Centra la colonna',
+  alignRight: 'Allinea la colonna a destra',
   addRow: 'Aggiungi riga',
   addColumn: 'Aggiungi colonna',
   deleteRow: 'Elimina riga',

@@ -55,7 +55,7 @@ import { ghosts } from './ghosts'
 import { ImageView, imageWithSizeSchema, setImage } from './images'
 import { ChapterView, LiveViews, TocView } from './node-views'
 import { omissionsRemark, omittableHeadingSchema } from './omissions'
-import type { DocumentEditor, EditorHost, FormatAction, FormatState, MenuItem } from './types'
+import type { Alignment, DocumentEditor, EditorHost, FormatAction, FormatState, MenuItem } from './types'
 
 /** The WYSIWYG editor: Milkdown plus imported chapters and a live table of contents. */
 export class FormattedEditor implements DocumentEditor {
@@ -216,6 +216,7 @@ export class FormattedEditor implements DocumentEditor {
       },
       inTable,
       inTableHeader: inTable && selectedRect(state).top === 0,
+      alignment: inTable ? this.alignment() : null,
     }
   }
 
@@ -254,6 +255,29 @@ export class FormattedEditor implements DocumentEditor {
   private deleteColumn() {
     const rect = selectedRect(this.view.state)
     this.run(rect.right - rect.left >= rect.map.width ? deleteTable : deleteColumn)
+  }
+
+  private alignment(): Alignment | null {
+    const { left, right, map, table } = selectedRect(this.view.state)
+    // Without an alignment of its own, a column looks like one on the left.
+    const found = new Set<Alignment>(
+      map.map.slice(left, right).map((cell) => table.nodeAt(cell)?.attrs.alignment ?? 'left'),
+    )
+    return found.size === 1 ? [...found][0]! : null
+  }
+
+  /** Markdown aligns whole columns, not single cells. */
+  setAlignment(alignment: Alignment) {
+    if (isInTable(this.view.state) && this.alignment() !== alignment) {
+      const { left, right, map, tableStart } = selectedRect(this.view.state)
+      const { tr } = this.view.state
+      const columns = { left, right, top: 0, bottom: map.height }
+      for (const cell of map.cellsInRect(columns)) {
+        tr.setNodeAttribute(tableStart + cell, 'alignment', alignment)
+      }
+      this.view.dispatch(tr)
+    }
+    this.focus()
   }
 
   /** 0 means normal text. */

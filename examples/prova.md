@@ -63,7 +63,7 @@ const saluto = 'Ciao'
 
 ## Tabelle
 
-Con il cursore nella tabella compaiono gli strumenti per righe e colonne.
+Con il cursore nella tabella compaiono gli strumenti per aggiungere righe e colonne e per allineare le colonne.
 
 | Sinistra | Centro | Destra |
 | :--- | :---: | ---: |

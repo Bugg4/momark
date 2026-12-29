@@ -67,6 +67,47 @@ test.describe('new document', () => {
     await expect(page.locator('table')).toHaveCount(0)
   })
 
+  test('table columns can be aligned', async ({ momark }) => {
+    const { page } = momark
+    await momark.onSaveDialog('a.md')
+    await momark.write('t.md', '| a | b | c |\n| --- | --- | --: |\n| 1 | 2 | 3 |\n| 4 | 5 | 6 |\n')
+    const opened = page.waitForEvent('load')
+    await momark.onOpenDialog('t.md')
+    await page.getByRole('button', { name: 'Open…' }).click()
+    await opened
+    const align = (name: string) => page.getByRole('button', { name })
+    const cell = (text: string) => page.locator('th, td').getByText(text, { exact: true })
+    const rows = async () => (await momark.read('t.md')).split('\n').map((row) => row.replace(/ +/g, ''))
+
+    await cell('3').click()
+    await expect(align('Align column right')).toHaveAttribute('aria-pressed', 'true')
+    await cell('2').click()
+    await expect(align('Align column left')).toHaveAttribute('aria-pressed', 'true')
+    await align('Center column').click()
+    await expect(align('Center column')).toHaveAttribute('aria-pressed', 'true')
+    for (const text of ['b', '2', '5']) await expect(cell(text).locator('..')).toHaveCSS('text-align', 'center')
+    // The cursor is still there, and new rows follow.
+    await page.keyboard.press('End')
+    await page.keyboard.type('x')
+    await align('Add row').click()
+    await expect(page.locator('tr').nth(2).locator('td').nth(1)).toHaveCSS('text-align', 'center')
+    await momark.command('save')
+    await expect.poll(async () => (await rows())[1]?.replace(/-+/g, '-')).toBe('|-|:-:|-:|')
+    expect((await rows())[2]).toBe('|1|2x|3|')
+
+    // Several columns at once, then undo in one step.
+    await cell('4').click()
+    await cell('6').click({ modifiers: ['Shift'] })
+    await expect(page.locator('.selectedCell')).toHaveCount(3)
+    await expect(page.locator('.table-tools [aria-pressed="true"]')).toHaveCount(0)
+    await align('Align column right').click()
+    await momark.command('save')
+    await expect.poll(async () => (await rows())[1]?.replace(/-+/g, '-')).toBe('|-:|-:|-:|')
+    await momark.command('undo')
+    await momark.command('save')
+    await expect.poll(async () => (await rows())[1]?.replace(/-+/g, '-')).toBe('|-|:-:|-:|')
+  })
+
   test('links', async ({ momark }) => {
     const { page } = momark
     await momark.onSaveDialog('a.md')

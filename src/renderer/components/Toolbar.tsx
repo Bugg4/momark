@@ -1,4 +1,7 @@
 import {
+  AlignCenter,
+  AlignLeft,
+  AlignRight,
   Bold,
   Code,
   FileInput,
@@ -24,7 +27,7 @@ import {
 import type { ReactNode } from 'react'
 import type { AppCommand } from '../../shared/api'
 import type { Messages } from '../../shared/i18n'
-import type { FormatAction, FormatState } from '../editor/types'
+import type { Alignment, FormatAction, FormatState } from '../editor/types'
 import { t } from '../i18n'
 
 interface Props {
@@ -35,6 +38,7 @@ interface Props {
   onOpen(): void
   onCommand(command: AppCommand): void
   onFormat(action: FormatAction): void
+  onAlign(alignment: Alignment): void
   onHeading(level: number): void
   onLink(): void
   onImage(): void
@@ -75,6 +79,12 @@ function Tool({ icon: Icon, label, shortcut, active, disabled, wide, onClick }: 
 const Group = ({ children }: { children: ReactNode }) => <div className="group">{children}</div>
 
 const TABLE_ACTIONS: FormatAction[] = ['addRow', 'addColumn', 'deleteRow', 'deleteColumn', 'deleteTable']
+
+const ALIGNMENTS: { alignment: Alignment; icon: LucideIcon; label: keyof Messages }[] = [
+  { alignment: 'left', icon: AlignLeft, label: 'alignLeft' },
+  { alignment: 'center', icon: AlignCenter, label: 'alignCenter' },
+  { alignment: 'right', icon: AlignRight, label: 'alignRight' },
+]
 
 export function Toolbar(props: Props) {
   const { format, sourceMode, onCommand, onFormat, onHeading } = props
@@ -148,6 +158,17 @@ export function Toolbar(props: Props) {
       {format?.inTable && (
         <div className="toolbar table-tools" role="toolbar" aria-label={t('tableLabel')}>
           <strong>{t('tableLabel')}</strong>
+          <Group>
+            {ALIGNMENTS.map(({ alignment, icon, label }) => (
+              <Tool
+                key={alignment}
+                icon={icon}
+                label={t(label)}
+                active={format.alignment === alignment}
+                onClick={() => props.onAlign(alignment)}
+              />
+            ))}
+          </Group>
           {TABLE_ACTIONS.map((action) => (
             <button
               key={action}
