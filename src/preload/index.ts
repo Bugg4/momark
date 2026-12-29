@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { AppCommand, MomarkApi } from '../shared/api'
-import type { Locale } from '../shared/i18n'
+import { DEFAULT_LOCALE, type Locale } from '../shared/i18n'
 
 const locale = process.argv.find((arg) => arg.startsWith('--momark-locale='))?.split('=')[1]
 
@@ -11,7 +11,7 @@ function on<T>(channel: string, listener: (value: T) => void) {
 }
 
 const api: MomarkApi = {
-  locale: (locale ?? 'en') as Locale,
+  locale: (locale ?? DEFAULT_LOCALE) as Locale,
   getDocument: () => ipcRenderer.invoke('document:get'),
   reloadIfChanged: () => ipcRenderer.invoke('document:reload-if-changed'),
   setDirty: (dirty) => ipcRenderer.send('document:dirty', dirty),

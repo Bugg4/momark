@@ -1,6 +1,7 @@
 import { type BaseWindow, BrowserWindow, dialog, Menu, type MenuItemConstructorOptions } from 'electron'
 import type { AppCommand } from '../shared/api'
-import { t } from './locale'
+import { LANGUAGES, type Locale } from '../shared/i18n'
+import { currentLocale, saveLocale, t } from './locale'
 import { createWindow, openPath, sendCommand } from './windows'
 
 export const MARKDOWN_EXTENSIONS = ['md', 'markdown', 'mdown', 'txt']
@@ -15,6 +16,15 @@ export async function openWithDialog(from?: BrowserWindow) {
   }
   const { filePaths } = await (from ? dialog.showOpenDialog(from, options) : dialog.showOpenDialog(options))
   for (const path of filePaths) await openPath(path, from)
+}
+
+async function chooseLanguage(locale: Locale) {
+  try {
+    saveLocale(locale)
+    await dialog.showMessageBox({ type: 'info', message: t('languageChanged') })
+  } catch (error) {
+    dialog.showErrorBox(t('saveFailed'), (error as Error).message)
+  }
 }
 
 export function installMenu() {
@@ -77,6 +87,17 @@ export function installMenu() {
           { role: 'zoomIn', label: t('zoomIn') },
           { role: 'zoomOut', label: t('zoomOut') },
           { role: 'resetZoom', label: t('zoomReset') },
+          { type: 'separator' },
+          {
+            // Whoever ends up in the wrong language must be able to find this.
+            label: t('language') === 'Language' ? 'Language' : `${t('language')} / Language`,
+            submenu: (Object.keys(LANGUAGES) as Locale[]).map((locale) => ({
+              label: LANGUAGES[locale],
+              type: 'radio',
+              checked: locale === currentLocale(),
+              click: () => void chooseLanguage(locale),
+            })),
+          },
         ],
       },
     ]),

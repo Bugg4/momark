@@ -10,7 +10,7 @@ files:
 electronLanguages: [en-US, it]
 fileAssociations:
   - ext: [md, markdown]
-    name: Markdown document
+    name: Documento Markdown
     role: Editor
 win:
   icon: build/icon.png

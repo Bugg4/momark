@@ -24,6 +24,36 @@ const colours = HighlightStyle.define([
   { tag: [tags.processingInstruction, tags.quote, tags.meta, tags.comment], color: 'var(--muted)' },
 ])
 
+/** CodeMirror's own texts, mostly of its find bar. */
+const ITALIAN = {
+  Find: 'Trova',
+  Replace: 'Sostituisci con',
+  next: 'successivo',
+  previous: 'precedente',
+  all: 'tutti',
+  'match case': 'maiuscole/minuscole',
+  'by word': 'parole intere',
+  regexp: 'espressione regolare',
+  replace: 'sostituisci',
+  'replace all': 'sostituisci tutto',
+  close: 'chiudi',
+  'current match': 'risultato attuale',
+  'on line': 'alla riga',
+  'replaced match on line $': 'sostituito alla riga $',
+  'replaced $ matches': '$ sostituzioni',
+  'Go to line': 'Vai alla riga',
+  go: 'vai',
+  'Fold line': 'Comprimi',
+  'Unfold line': 'Espandi',
+  'Folded lines': 'Righe compresse',
+  'Unfolded lines': 'Righe espanse',
+  to: 'a',
+  'folded code': 'testo compresso',
+  unfold: 'espandi',
+  'Selection deleted': 'Selezione eliminata',
+  'Control character': 'Carattere di controllo',
+}
+
 /** Reading a whole document takes a moment: wait for a pause in the typing. */
 const OUTLINE_DELAY = 200
 
@@ -52,6 +82,7 @@ export class SourceEditor implements DocumentEditor {
           syntaxHighlighting(colours),
           markdown({ base: markdownLanguage }),
           EditorView.lineWrapping,
+          EditorState.phrases.of(window.momark.locale === 'it' ? ITALIAN : {}),
           EditorView.contentAttributes.of({ spellcheck: 'true' }),
           EditorView.updateListener.of((update) => {
             if (!update.docChanged) return

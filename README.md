@@ -1,7 +1,8 @@
 # MoMark
 
 A simple WYSIWYG Markdown editor for Windows (GFM + CommonMark), with documents
-made of chapters and a table of contents that updates itself. Italian and English.
+made of chapters and a table of contents that updates itself. Italian by default, or English
+(Visualizza → Lingua / Language).
 
 ## Chapters and contents
 

@@ -20,7 +20,8 @@ export interface App {
 interface Options {
   files: Record<string, string | Uint8Array>
   open: string | null
-  language: string
+  /** null for a program where it was never chosen. */
+  language: string | null
 }
 
 export const test = base.extend<Options & { momark: App }>({
@@ -36,7 +37,7 @@ export const test = base.extend<Options & { momark: App }>({
     for (const [name, content] of Object.entries(files)) await write(name, content)
     const app = await _electron.launch({
       args: ['--ozone-platform=headless', '.', ...(open ? [join(dir, open)] : [])],
-      env: { ...(process.env as Record<string, string>), MOMARK_USER_DATA: join(dir, '.profile'), MOMARK_LOCALE: language },
+      env: { ...(process.env as Record<string, string>), MOMARK_USER_DATA: join(dir, '.profile'), MOMARK_LOCALE: language ?? '' },
     })
     const page = await app.firstWindow()
     await page.locator('.document, .cm-editor').waitFor()

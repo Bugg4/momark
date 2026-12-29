@@ -19,6 +19,8 @@ const en = {
   zoomIn: 'Zoom in',
   zoomOut: 'Zoom out',
   zoomReset: 'Normal size',
+  language: 'Language',
+  languageChanged: 'The language will change the next time you open MoMark',
   addToDictionary: 'Add to dictionary',
   markdownFiles: 'Markdown documents',
   images: 'Images',
@@ -123,6 +125,8 @@ const it: Messages = {
   zoomIn: 'Ingrandisci',
   zoomOut: 'Riduci',
   zoomReset: 'Dimensione normale',
+  language: 'Lingua',
+  languageChanged: 'La lingua cambierà alla prossima apertura di MoMark',
   addToDictionary: 'Aggiungi al dizionario',
   markdownFiles: 'Documenti Markdown',
   images: 'Immagini',
@@ -207,7 +211,12 @@ const catalogs: Record<Locale, Messages> = { en, it }
 
 export type Translate = (key: keyof Messages, values?: Record<string, string | number>) => string
 
-export const toLocale = (tag: string): Locale => (tag.toLowerCase().startsWith('it') ? 'it' : 'en')
+export const DEFAULT_LOCALE: Locale = 'it'
+
+/** Each language by its own name. */
+export const LANGUAGES: Record<Locale, string> = { it: 'Italiano', en: 'English' }
+
+export const isLocale = (value: unknown): value is Locale => value === 'it' || value === 'en'
 
 export const translator =
   (locale: Locale): Translate =>
