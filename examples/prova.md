@@ -1,0 +1,95 @@
+---
+titolo: Documento di prova
+---
+
+# Documento di prova
+
+Mostra tutto quello che MoMark sa fare. Si apre da solo con `pnpm dev` e `pnpm start`.
+
+[toc]
+
+## Caratteri nascosti
+
+Metti il cursore su un titolo: a sinistra compare il suo `#`, e il testo non si sposta.
+
+Succede lo stesso, appena sopra la riga, con **grassetto**, *corsivo*, ~~barrato~~, `codice`, ***grassetto corsivo***, **grassetto con *corsivo* dentro** e un [collegamento](https://commonmark.org).
+
+Prova anche a scrivere: `## ` all'inizio di una riga vuota, oppure `**parola**`.
+
+### Titolo di livello 3
+
+#### Titolo di livello 4
+
+##### Titolo di livello 5
+
+###### Titolo di livello 6
+
+## Indice
+
+Il pannello a sinistra segue i titoli mentre scrivi. Le opzioni sono nel pulsante accanto a “Indice”.
+
+<!-- omit from toc -->
+### Questo titolo è escluso
+
+Ha il segno ⊘ e non compare nell'indice. Clic destro sul titolo per includerlo di nuovo.
+
+## Elenchi
+
+- Primo
+- Secondo
+  - Annidato
+  - Ancora
+    - Più in fondo
+
+1. Uno
+2. Due
+3. Tre
+
+* [x] Fatto
+* [ ] Da fare (clicca sulla casella)
+
+## Citazioni e codice
+
+> Una citazione con del **grassetto**.
+>
+> > E una dentro l'altra.
+
+```js
+// Il cursore qui mostra anche il linguaggio
+const saluto = 'Ciao'
+```
+
+---
+
+## Tabelle
+
+Con il cursore nella tabella compaiono gli strumenti per righe e colonne.
+
+| Sinistra | Centro | Destra |
+| :--- | :---: | ---: |
+| **Mele** | 3 | 1,20 € |
+| *Pere* | 12 | 4,50 € |
+
+## Immagini
+
+L'etichetta si cambia con il clic destro. Con l'opzione “Includi le etichette delle immagini” compare nell'indice.
+
+![Un paesaggio verde](immagini/paesaggio.png)
+
+## Collegamenti e note
+
+Un indirizzo semplice: https://commonmark.org. Un [altro documento](libro.md), che si apre con Ctrl+clic. Una nota[^1].
+
+[^1]: Ecco la nota.
+
+## Capitoli importati
+
+Nel sorgente c'è solo il riferimento al file. “Modifica capitolo” lo apre in un'altra finestra.
+
+!include [Primo capitolo](capitoli/01-primo.md)
+
+!include [Capitolo che ne importa un altro](capitoli/03-annidato.md)
+
+Se un file non c'è, viene detto:
+
+!include [Capitolo mancante](capitoli/non-esiste.md)

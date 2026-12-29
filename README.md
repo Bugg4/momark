@@ -31,6 +31,11 @@ tools such as Markdown All in One also understand:
 ## Private notes
 ```
 
+The Markdown characters that formatting hides (`#`, `**`, a link's address…) show up
+muted while the cursor is there, without moving the text (`editor/ghosts.ts`).
+
+`examples/prova.md` shows every feature.
+
 ## Development
 
 Needs Node 26+ and pnpm.
@@ -38,8 +43,8 @@ Needs Node 26+ and pnpm.
 | Command | |
 | --- | --- |
 | `pnpm install` | Install dependencies |
-| `pnpm dev` | Run with live reload |
-| `pnpm start` | Run the last build |
+| `pnpm dev` | Run with live reload, on `examples/prova.md` |
+| `pnpm start` | Build and run, on `examples/prova.md` |
 | `pnpm test` | Unit tests |
 | `pnpm test:e2e` | Build, then test the real app (no windows shown) |
 | `pnpm dist:win` | Windows installer, in `release/` (needs Wine on Linux) |

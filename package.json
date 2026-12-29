@@ -13,8 +13,8 @@
   },
   "packageManager": "pnpm@12.31.0",
   "scripts": {
-    "dev": "electron-vite dev",
-    "start": "electron-vite preview",
+    "dev": "electron-vite dev -- examples/prova.md",
+    "start": "electron-vite preview -- examples/prova.md",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "pnpm typecheck && electron-vite build",
