@@ -5,9 +5,9 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { docxImporter } from '../../src/importers/docx/index.ts'
-import { writeDocument } from '../../src/importers/write.ts'
-import { cell, docx, paragraph as p, picture, run, table } from '../../tests/docx.ts'
+import { docxImporter } from '../legacy/src/importers/docx/index.ts'
+import { writeDocument } from '../legacy/src/importers/write.ts'
+import { cell, docx, paragraph as p, picture, run, table } from '../legacy/tests/docx.ts'
 
 const bold = '<w:b/>'
 const long = 'Some text that goes on for a while. '.repeat(5)

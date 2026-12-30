@@ -1,153 +1,86 @@
-# MoMark
+# MoMark in Blood
 
-A simple WYSIWYG Markdown editor for Windows (GFM + CommonMark), with documents
-made of chapters and a table of contents that updates itself. Italian by default, or English
-(Visualizza → Lingua / Language).
+The same editor as the one in [`../src`](../src) (Electron, TypeScript, React), written again from
+scratch in [Blood](https://blood-lang.org) 0.0.28, to compare the two. An experiment: the other one is
+the one to use.
 
-[`blood/`](blood) has the same editor written again in Blood, as an experiment.
-
-## Chapters and contents
-
-Two additions to standard Markdown, each on its own line:
-
-```markdown
-[toc]
-
-!include [Chapter 1](chapters/one.md)
+```sh
+./build.sh          # the program: out/momark
+./build.sh dev      # the same, faster to build and slower to run
+./build.sh check    # all tests; none opens a window
 ```
 
-The document view shows the chapters' content in place, read-only; the file keeps
-only the reference. Chapters can include other files. **File → Export as single
-file** writes one standard Markdown file with everything filled in.
+It needs Linux x86_64 with `blood`, `clang`, `curl` and `unzip`; the tests of the program also Node, and
+the file dialogs `zenity`. The first time, `setup.sh` downloads the renderer into `.tools`.
 
-The panel beside the document lists the same headings as `[toc]`, in both views
-(Ctrl+Shift+L shows or hides it). Its options — deepest level, the contents
-itself, image labels — apply to the panel, to `[toc]` and to the export. Right-click a heading to leave it out. This writes a comment above it, which other
-tools such as Markdown All in One also understand:
+It keeps its own settings and open tabs, in `~/.config/momark-blood`.
 
-```markdown
-<!-- omit from toc -->
-## Private notes
-```
+## How it works
 
-The Markdown characters that formatting hides (`#`, `**`, a link's address…) show up
-muted while the cursor is there, without moving the text (`editor/ghosts.ts`).
+The text of the file *is* the document. After every change it is read again into blocks and pieces that
+know their place in it (`core/`), and laid out (`page/`); the cursor, the undo history and both views work
+on that one text. So what is not edited is never rewritten: `__bold__` and `Title\n===` stay as they
+are, where the other version writes a document in its own style once it is edited there.
 
-`examples/prova.md` shows every feature.
-
-A table that is too wide scrolls sideways. From the table bar it can wrap its text
-instead, which writes `<!-- momark: fit table -->` above it.
-
-Drag a picture's corner to resize it. Markdown has no sizes, so it is then written
-as `<img src="…" alt="…" width="300">`, which GitHub and others show correctly.
-
-Each document has a tab, and clicking an imported chapter opens it in one, with the
-keys of Google Chrome: Ctrl+T, Ctrl+W, Ctrl+Shift+T, Ctrl+Tab, Ctrl+1…9, Ctrl+Page
-Up/Down (with Shift to move the tab), Ctrl+N for a window. The main process owns the
-list of tabs (`main/windows.ts`); the page keeps one `DocumentView` alive for each.
-
-A second panel, on the right (Ctrl+Shift+D), has the tree of the imported documents.
-
-Headings can be numbered (`1.2.3`, `A.B.C`, `A.b.c`…), across chapters too. The
-numbers are only shown; the export writes them (`core/numbering.ts`).
-
-The settings dialog (Ctrl+,) keeps those of the document in its front matter, all
-under one key and only if they differ from the defaults (`core/settings.ts`):
-
-```yaml
-momark:
-  font: Georgia
-  justify: true
-  toc-depth: 3
-  toc-self: true
-  toc-images: true
-  heading-numbering: 1.2.3
-  heading-numbering-from: 2
-```
-
-Underline is `<ins>`, as Markdown has none (`<u>` is read too). Notes are added from
-the right-click menu or with Ctrl+Alt+F, and number themselves. Those of imported
-chapters are numbered and listed with the others, on the page (`editor/notes.ts`) and
-in the export; the files keep their own numbers.
-Clicking a number goes to its note. Clicking the number of a note, or anywhere on a
-chapter's note, goes back to the text, and lights up the word before the number (or the
-whole phrase, if it is bold, a link…): Markdown does not say which words a note is about.
-Headings and their entries in the panel light each other up too (`editor/flash.ts`).
-
-Justified text does not use the browser's line breaks, which leave wide gaps:
-`core/justify.ts` chooses them for the whole paragraph, as TeX does (Knuth–Plass),
-with hyphenation in the language of the text (Italian, English, French, German,
-Spanish). `editor/justify.ts` applies them without touching the text.
-
-## Everyday use
-
-- Documents with a file save themselves a minute after a change (Settings → General).
-  This never asks anything, and never replaces what another program wrote. Text without
-  a file is kept in the user's data and comes back at the next start.
-- At the next start the tabs open again where they were. The recent documents are in the
-  File menu and on empty pages. Both are in `session.json` (`main/session.ts`).
-- Ctrl+F finds text in the document and its chapters, ignoring case and accents
-  (`editor/find.ts`); the source has CodeMirror's own bar.
-- Pictures dropped on the document are copied to `images/` next to it, unless they are
-  already in its folder.
-- Ctrl+ò (Ctrl+` on other keyboards) opens a terminal under the document, in its folder,
-  for command-line tools that work on it. The shell runs in the main process
-  (`main/terminal.ts`, with node-pty) and xterm.js draws it. While it is used, unsaved
-  text is saved when going there, and files that change are read again at once.
-
-## Other formats
-
-**File → Convert from Word…**, or just opening a `.docx`, writes a Markdown copy with
-its pictures in `images/`, and says what to check. [mammoth](https://github.com/mwilliamson/mammoth.js)
-reads the file; `src/importers/docx` turns its model into Markdown and adds what mammoth
-leaves out: font, heading numbers, picture sizes, diagrams.
-
-To add a format, write an `Importer` (`src/importers/types.ts`) that returns a tree,
-settings, pictures and notes, and list it in `src/importers/index.ts`.
-
-A heading can be left without a number, from its right-click menu, which writes
-`<!-- momark: no number -->` above it. Cells of a table can have several lines (`<br>`).
-
-## Development
-
-Needs Node 26+ and pnpm.
-
-| Command | |
-| --- | --- |
-| `pnpm install` | Install dependencies |
-| `pnpm dev` | Run with live reload, on `examples/prova.md` |
-| `pnpm start` | Build and run, on `examples/prova.md` |
-| `pnpm test` | Unit tests |
-| `pnpm test:e2e` | Build, then test the real app (no windows shown) |
-| `pnpm dist:win` | Windows installer, in `release/` (needs Wine on Linux) |
-
-To release a version, push a tag: `git tag v0.2.0 && git push origin v0.2.0`. GitHub then runs
-the tests, builds the installer, tries it on Windows and publishes it with that version
-(`.github/workflows/release.yml`).
-
-If Electron's binary is missing, run `node node_modules/electron/install.js`.
-
-## Layout
+Chapters can be written in where they are shown; the other version opens them in a tab. The editor always
+works on the text of one file, `Editor.text`: that of the document, or of the chapter the cursor is in
+(`Editor.go_in`). `App.spread` takes each change to the other tabs with the same file. Saving a document
+also saves the chapters that were changed.
 
 | Folder | |
 | --- | --- |
-| `src/core` | Pure Markdown logic: includes, export, paths. No Electron, no DOM |
-| `src/importers` | Converters from other formats, one folder each |
-| `src/main` | Electron main process: windows, files, dialogs, menu |
-| `src/preload` | The only bridge between the two sides |
-| `src/shared` | API types and translations |
-| `src/renderer` | React interface; `editor/` has the Milkdown and CodeMirror editors |
-| `tests` | `unit` (Vitest) and `e2e` (Playwright) |
+| `src/core` | Reading Markdown, chapters, contents, numbers, settings, export, justified lines |
+| `src/page` | Where everything goes, the cursor, and what each edit does |
+| `src/app` | Window, tabs, menus, dialogs, files, terminal; `script.blood` plays the tests |
+| `src/docx` | Word documents, read from their XML |
+| `src/generated` | Icons, words of the interface, hyphenation and old symbol fonts, by `tools/generate.mjs` |
+| `demo` | The film that shows the editor, and what makes it |
+| `tests/app.mjs` | Keys and clicks on the running program |
 
-To move to Tauri, reimplement `MomarkApi` (`src/shared/api.ts`); the renderer and
-core stay as they are.
+`testdata/docx` has Word files with what the other version makes of them (`tools/docx-samples.mjs`).
 
-## Check on a real Windows PC before releasing
+Callouts, as on GitHub (`> [!NOTE]` and the other four), are only in this version: the button of quotes makes
+them, and a click on the title changes their kind.
 
-1. The installer runs ("Unknown publisher" → More info → Run anyway) and the app starts.
-2. Double-clicking a `.md` file opens it, also while MoMark is already open.
-3. Open, save, import a chapter, insert an image, paste a screenshot.
-4. Accented letters, right-click spelling suggestions, 125–150% display scaling.
-5. Closing with unsaved changes asks first.
-6. Dragging a photo from the desktop shows where it lands, and copies it to `images`.
-7. Ctrl+ò opens a terminal in the document's folder, where commands work.
+So is drawing on pictures: a double click opens one, for arrows, circles, highlights, words and to crop it. The
+picture is never changed. What is drawn is in an SVG file next to it, with the picture inside, which other programs can
+show; opened again here, each thing can be moved, changed or taken away, and
+the crop too: all of the picture is still in the file. If the picture is changed later, the
+SVG takes the new one (`src/core/drawing.blood`).
+
+The menu of a title, on the page or in the contents, moves it with all that is under it to a new file, which is
+imported in its place; the notes and the addresses that it needs go with it (`src/page/splitting.blood`).
+
+Ctrl+Space opens the command bar: all commands with their group and keys, found by some of their letters, in
+Italian or in English; those that cannot be used now are grey (`src/app/palette.blood`, `src/core/fuzzy.blood`).
+
+Ctrl+P goes to an open document, a chapter, a recent one, one in the same folder, or a title of this one
+(`src/app/places.blood`).
+
+Alt+Z is zen: only the document, chapters and all, as if it was one; to read, not to change (`src/app/zen.blood`).
+
+## Compared
+
+| | Electron | Blood |
+| --- | --- | --- |
+| Program | 319 MB (Windows; installer 110 MB) | 5.6 MB, and 9.3 MB of renderer (Linux) |
+| Own code, without tests | 11 200 lines | 11 900 lines |
+| Libraries for the hard parts | ProseMirror, remark, CodeMirror, mammoth, xterm | window and drawing, zip, xml, images, terminal |
+| Runs on Windows | yes | not tried |
+
+The line counts are close because the libraries differ: here the Markdown reader, the editor and the Word
+importer are part of the code.
+
+## What is missing here
+
+- **Windows**: the code for it is there, but was never built nor run. It must be built on Windows, with
+  Microsoft's tools.
+- Dropping pictures or files from other programs on the window: Blood's windows do not pass them on. Paste them, or use the menu.
+- Spell checking.
+- Screen readers see little of the page, and on Linux with Wayland there is no composed input
+  (accents typed with dead keys may not work).
+- One window for each running program: they do not know about each other's tabs.
+- A note with several paragraphs is edited in the list of the notes, not in the dialog.
+- Long lines of code wrap instead of scrolling.
+
+Blood is very young ("pre-alpha"): a new version may not build this without changes.

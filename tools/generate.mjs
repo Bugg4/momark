@@ -3,7 +3,7 @@
 import { createRequire } from 'node:module'
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 
-const root = new URL('../../', import.meta.url)
+const root = new URL('../legacy/', import.meta.url)
 const out = new URL('../src/generated/', import.meta.url)
 const require = createRequire(new URL('package.json', root))
 const NOTE = '// Written by tools/generate.mjs: do not edit.\n'
