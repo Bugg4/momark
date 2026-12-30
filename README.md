@@ -4,6 +4,8 @@ A simple WYSIWYG Markdown editor for Windows (GFM + CommonMark), with documents
 made of chapters and a table of contents that updates itself. Italian by default, or English
 (Visualizza → Lingua / Language).
 
+[`blood/`](blood) has the same editor written again in Blood, as an experiment.
+
 ## Chapters and contents
 
 Two additions to standard Markdown, each on its own line:

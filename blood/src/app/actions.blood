@@ -122,7 +122,8 @@ priv fn App.home(app: App) -> str needs { std.sys.Env } {
 
 priv fn App.ask_file(mut app: App, title: Say, start: str, kind: FileKind, asking: Asking, save: bool = false, many: bool = false) needs { Chooser } {
     if app.waiting { return }
-    if Chooser.ask(FileQuestion { title: app.t(title).clone().replace("…", "").clone(), start: start.clone(), kind, save, many }) {
+    // A script gives the answers itself.
+    if app.scripted || Chooser.ask(FileQuestion { title: app.t(title).clone().replace("…", "").clone(), start: start.clone(), kind, save, many }) {
         app.waiting = true
         app.asking = asking.clone()
     } else { app.tell(app.t(title), "zenity") }
@@ -523,6 +524,19 @@ pub fn App.show_mark(mut app: App) {
     let seen = app.editor().scroll
     if PAGE_TOP + y < seen + 60.0 || PAGE_TOP + y + m.h > seen + app.area_h() - 30.0 { app.scroll_to(y - app.area_h() / 3.0) }
 }
+/// Writing goes on from what was found, in its place.
+priv fn App.select_mark(mut app: App) needs { Metrics } {
+    if app.mark >= app.marks.len() || app.marks[app.mark].is_empty() { return }
+    let i = app.active
+    let (a, b) = (app.marks[app.mark][0], app.marks[app.mark][app.marks[app.mark].len() - 1])
+    let laid = app.editor().page.laids[a.laid]
+    if !app.editor().is_own(laid) { return }
+    let (y, slide) = (laid.y, app.editor().slide_of(laid))
+    let .Some(from) = app.tabs[i].editor.place_near(a.x - slide, y + a.y + a.h / 2.0, mut app.set) else { return }
+    let .Some(to) = app.tabs[i].editor.place_near(b.x + b.w - slide, y + b.y + b.h / 2.0, mut app.set) else { return }
+    app.tabs[i].editor.go(from, false)
+    app.tabs[i].editor.go(to, true)
+}
 /// The first match from the cursor on.
 priv fn App.nearest_mark(mut app: App) {
     let e = app.editor()
@@ -643,7 +657,10 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
             if app.marks.len() > 0 { app.mark = (app.mark + (if command == .FindNext { 1 } else { app.marks.len() - 1 })) % app.marks.len(); app.show_mark() }
             follow = false
         }
-        .FindClose => { app.finding = false; app.marks.clear(); app.marks_for = ""; app.focus = .Some(page_id()); follow = false }
+        .FindClose => {
+            app.select_mark()
+            app.finding = false; app.marks.clear(); app.marks_for = ""; app.focus = .Some(page_id()); follow = false
+        }
         .Settings => { app.dialog = .Settings; app.search = ""; if app.fonts.is_empty() { app.fonts = system_fonts() }; app.focus = .Some(ui.key(ROOT).child("dialog").child("box").child("side").child("search")) }
         .Category(n) => { app.category = n; app.search = "" }
         .CloseDialog => {

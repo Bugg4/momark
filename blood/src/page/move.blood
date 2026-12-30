@@ -162,6 +162,9 @@ pub fn Editor.target(mut e: Editor, way: Way, page: f32, mut set: Setter) -> u64
             let at = here
             if way == .PageUp || way == .PageDown {
                 at = e.place_near(x, if way == .PageUp { y - page } else { y + page }, mut set) ?? here
+                // Something taller than the page, where the cursor cannot be, must not stop it.
+                let stuck = if e.line_of(at) is .Some(f) { let to = e.page.laids[f.0].y + e.page.laids[f.0].lines[f.1].y; let from = laid.y + line.y; if way == .PageUp { to >= from } else { to <= from } } else { true }
+                if stuck { at = e.vertical(i, k, way == .PageDown, x, mut set) }
             } else {
                 at = e.vertical(i, k, way == .Down, x, mut set)
             }

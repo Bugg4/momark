@@ -366,6 +366,8 @@ priv fn shortcuts(app: App, mut v: ui.View<Msg>) {
         v.key(.Escape, ui.Mods {}, .Do(.FindClose))
         v.key(.Enter, ui.Mods {}, .Do(.FindNext))
         v.key(.Enter, ui.Mods { shift: true }, .Do(.FindPrevious))
+        v.key(.F { n: 3 }, ui.Mods {}, .Do(.FindNext))
+        v.key(.F { n: 3 }, ui.Mods { shift: true }, .Do(.FindPrevious))
     }
     let plain: [(u32, Command); 25] = [
         ('n', .NewWindow), ('o', .Open), ('s', .Save), ('z', .Undo), ('y', .Redo), ('x', .Cut), ('c', .Copy), ('v', .Paste), ('a', .SelectAll)

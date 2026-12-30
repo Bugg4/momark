@@ -25,7 +25,7 @@ priv fn key_named(name: str) -> Option<(ui.KeyIn, ui.Mods)> {
 
 /// False to stop.
 pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) -> bool needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, Chooser, Metrics, ui.WindowHost } {
-    app.scripted = true
+
     let cut = line.find(" ") ?? line.len()
     let rest = if cut < line.len() { line[cut + 1..line.len()].clone() } else { "" }
     let numbers: Vec<f32> = []
@@ -55,6 +55,8 @@ pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) ->
             let made = try momark.docx.convert(std.sys.Fs.read(rest) ?? [])
             let _ = try std.sys.Fs.write("$rest.md", std.bytes.of_str(if made is .Ok(d) { d.text.clone() } else { "refused" }))
         }
+        // As another program would.
+        "write" => { let to = rest.find(" ") ?? rest.len(); let _ = try std.sys.Fs.write(rest[0..to], std.bytes.of_str(rest[std.num.min(to + 1, rest.len())..rest.len()])) }
         "chosen" => { app.chosen([rest.clone()]); app.prepare(); w.invalidate() }
         "do" => { app.run(command_named(rest)); app.prepare(); w.invalidate() }
         "shot" => {

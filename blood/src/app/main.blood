@@ -75,6 +75,7 @@ fn live(mut app: App, mut sh: ui.Window) -> u8 needs { std.os.Libc, std.sys.Stdi
     let zoom: i64 = 0
     let cursor: ui.PointerCursor = .Default
     let steps = read_script(script)
+    app.scripted = !script.is_empty()
     let step: u64 = 0
     let open = true
     app.focus = .Some(page_id())
@@ -172,7 +173,7 @@ pub fn blink_half(now: u64, from: u64) -> u64 { if now <= from { 0 } else { ((no
 /// What goes on by itself. True if the window must be drawn again.
 fn housekeeping(mut app: App, mut sh: ui.Window, mut shells: Shells) -> bool needs { std.os.Libc, std.sys.Fs, std.sys.Env, std.sys.Process, pty.PtySys, Chooser, Metrics, ui.WindowHost } {
     let changed = false
-    if app.waiting && Chooser.answer() is .Some(files) { app.chosen(files); changed = true }
+    if app.waiting && !app.scripted && Chooser.answer() is .Some(files) { app.chosen(files); changed = true }
     if shells.sync(mut app.terminal, app.width) { changed = true }
     if app.terminal.failed { app.terminal.failed = false; app.tell(app.t(.TerminalFailed), ""); changed = true }
     if !app.notice.is_empty() && app.now > app.notice_until { app.notice = ""; changed = true }
