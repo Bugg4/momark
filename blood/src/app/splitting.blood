@@ -1,0 +1,46 @@
+/// A title goes in a file of its own, which is imported in its place.
+namespace momark
+
+pub fn App.ask_split(mut app: App, at: u64) {
+    let e = app.editor()
+    let .Some(block) = e.block_at(at) else { return }
+    if e.section_of(block).is_none() { return }
+    let name = name_for(heading_text(e.main(), block))
+    app.field_a = move name
+    app.wrong = false
+    app.dialog = .Split { at }
+    app.focus = .Some(ui.key(ROOT).child("dialog").child("box").child("a"))
+}
+
+/// The new file is written at once, this one when it is saved: until then the text is in both, and never in
+/// none. False if the name is not good.
+pub fn App.split(mut app: App, at: u64) -> bool needs { std.sys.Fs } {
+    let own = app.editor().own_path()
+    let name = app.field_a.trim().clone().replace("\\", "/").clone()
+    for c in name.chars() { let n: u32 = c; if n < 32 || (n < 128 && ":*?\"<>|".contains(std.text.from_scalar(n))) { return false } }
+    if name.is_empty() || name.starts_with("/") || is_blank(base_name(name)) { return false }
+    if !is_markdown(name) { name = "$name.md" }
+    let .Some(path) = resolve_from(.Some(own.clone()), encode_url(name)) else { return false }
+    if file_exists(path) { return false }
+    let e = app.editor()
+    let .Some(block) = e.block_at(at) else { return false }
+    let label = stem(path).replace("[", "").replace("]", "").clone()
+    let line = "!include [$label](${encode_url(relative_from(own, path))})"
+    let .Some(made) = e.split_off(block, line) else { return false }
+    // The file has the same kind of lines as the one it comes from.
+    let read = try load_file(own)
+    let crlf = if read is .Ok(l) { l.crlf } else { std.os.windows() }
+    let done = try {
+        std.sys.Fs.make_dir_all(folder_of(path))?
+        let _ = save_file(path, for_file(made.0, own, path), crlf, false)?
+    }
+    if !(done is .Ok(_)) { return false }
+    app.tabs[app.active].editor.change(made.1.clone())
+    app.reload_chapters()
+    // As after importing: what is there now is selected.
+    let i = app.active
+    let new: Option<u64> = .None
+    for k in 0..app.editor().main().blocks.len() { let b = app.editor().main().blocks[k]; if b.kind == .Include && app.editor().text[b.span.from..b.span.to] == line { new = .Some(k) } }
+    if new is .Some(k) && !app.editor().source { let from = app.editor().main().blocks[k].span.from; app.tabs[i].editor.go(from, false); app.tabs[i].editor.picked = new }
+    true
+}

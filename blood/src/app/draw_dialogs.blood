@@ -94,9 +94,12 @@ pub fn draw_dialog(app: App, mut v: ui.View<Msg>) {
                     }
                 }
                 _ => {
-                    let title: Say = if app.dialog is .Note { .. } { .Note } else { .ImageLabel }
+                    let splits = app.dialog is .Split { .. }
+                    let title: Say = if splits { .SplitTitle } else if app.dialog is .Note { .. } { .Note } else { .ImageLabel }
                     write_text(app, mut v, "title", app.t(title), 18.0, UI_SEMIBOLD, .Text, .Fill)
+                    if splits { write_text(app, mut v, "where", app.with(.SplitHint, "name", base_name(app.editor().own_path())), 14.0, UI_REGULAR, .Muted, .Fill) }
                     entry_box(app, mut v, "a", app.t(title), app.field_a, .LinkText, .Fill)
+                    if app.wrong { write_text(app, mut v, "wrong", app.t(.SplitWrong), 14.0, UI_REGULAR, .Error, .Fill) }
                     v.row("buttons", ui.Box { justify: .End, gap: 8.0 }) { mut v =>
                         button(app, mut v, "cancel", app.t(.Cancel), .CloseDialog, false)
                         button(app, mut v, "ok", app.t(.Ok), .Submit, true)

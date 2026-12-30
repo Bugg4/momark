@@ -58,13 +58,18 @@ pub fn App.forget_changes(mut app: App, index: u64) needs { std.sys.Fs } {
     app.reload_chapters()
 }
 
+/// A file name like a title, without what files cannot have.
+pub fn name_for(title: str) -> str {
+    let out = ""
+    for c in title.chars() { let n: u32 = c; if n < 128 && "\\/:*?\"<>|`[]".contains(std.text.from_scalar(n)) { continue }; if out.len() < 60 { out.push_char(c) } }
+    out.trim().clone()
+}
+
 /// Suggest the first heading as file name, as word processors do.
 priv fn App.suggested_name(app: App) -> str {
     for e in app.editor().whole.entries {
         if e.kind != .Heading || is_blank(e.text) { continue }
-        let out = ""
-        for c in e.text.chars() { let n: u32 = c; if n < 128 && "\\/:*?\"<>|`[]".contains(std.text.from_scalar(n)) { continue }; if out.len() < 60 { out.push_char(c) } }
-        return "${out.trim()}.md"
+        return "${name_for(e.text)}.md"
     }
     "${app.t(.Untitled)}.md"
 }
@@ -253,6 +258,7 @@ pub fn App.go_on(mut app: App, then: Then) needs { std.sys.Fs, std.sys.Env, Choo
         .Chapters => app.ask_file(.ImportChapter, home, .Markdown, .PickChapters, false, true)
         .Picture => app.ask_file(.Image, home, .Pictures, .PickPicture)
         .PastePicture => app.paste_picture()
+        .Split { at } => app.ask_split(at)
         .Close { tabs, all } => app.close_tabs(tabs, all)
     }
 }

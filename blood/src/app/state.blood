@@ -24,7 +24,7 @@ pub enum Command {
     Format(u16), Heading(u64), List(u64), Callout(Callout), CodeBlock, Rule, Table(TableEdit), InsertTable
     Link, RemoveLink, OpenLinkAt, Picture, Toc, Import
     NoteAdd, NoteEdit(str), NoteRemove(str)
-    GoEntry(u64), OpenPart(u64), RemoveChapter(u64), Omit(u64), Unnumber(u64)
+    GoEntry(u64), OpenPart(u64), RemoveChapter(u64), Omit(u64), Unnumber(u64), Split(u64)
     PictureLabel(u64), PictureOriginal(u64)
     Set(DocSettings), Autosave(u64)
     Fold(u64)
@@ -51,6 +51,8 @@ pub enum Dialog {
     Link { existing: bool }
     Note { label: str }
     Label { at: u64 }
+    /// The title that goes in a file of its own.
+    Split { at: u64 }
     /// A message, or a question with some buttons; the answer goes to `asking`.
     Message { title: str, detail: str, buttons: Vec<str> }
 }
@@ -63,7 +65,7 @@ pub enum Asking {
 }
 /// What was wanted when saving had to come first.
 @derive(Eq)
-pub enum Then { Nothing, Export, Chapters, Picture, PastePicture, Close { tabs: Vec<u64>, all: bool } }
+pub enum Then { Nothing, Export, Chapters, Picture, PastePicture, Split { at: u64 }, Close { tabs: Vec<u64>, all: bool } }
 
 pub struct Mark { pub laid: u64, pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
 

@@ -47,6 +47,9 @@ show; opened again here, each thing can be moved, changed or taken away, and
 the crop too: all of the picture is still in the file. If the picture is changed later, the
 SVG takes the new one (`src/core/drawing.blood`).
 
+The menu of a title, on the page or in the contents, moves it with all that is under it to a new file, which is
+imported in its place; the notes and the addresses that it needs go with it (`src/page/splitting.blood`).
+
 ## Compared
 
 | | Electron | Blood |

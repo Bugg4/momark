@@ -1,0 +1,89 @@
+/// Taking a title, with all that is under it, out into a file of its own.
+namespace momark
+
+/// From a title, with its comments, to the next one of the same level or higher. Notes and addresses that are
+/// at its end are not of it: they may be for all of the text.
+pub fn Editor.section_of(e: Editor, block: u64) -> Option<Span> {
+    let blocks = e.main().blocks
+    if block >= blocks.len() || blocks[block].kind != .Heading || !blocks[block].path.is_empty() { return .None }
+    let own = blocks[block]
+    let out = Span { from: if own.comments.is_empty() { own.span.from } else { own.comments.from }, to: own.span.to }
+    let limit = e.text.len()
+    for i in block + 1..blocks.len() {
+        let b = blocks[i]
+        if b.kind == .Heading && b.path.is_empty() && b.depth <= own.depth { limit = if b.comments.is_empty() { b.span.from } else { b.comments.from }; break }
+    }
+    for i in block + 1..blocks.len() {
+        let b = blocks[i]
+        if b.span.from >= limit { break }
+        if !b.hole && !in_note(b) && b.kind != .LinkDef { out.to = std.num.max(out.to, b.span.to) }
+    }
+    .Some(out)
+}
+
+/// The notes that a part of the text needs, or all the rest of it: those in it, and those that they need.
+priv fn notes_of(p: Part, area: Span, inside: bool) -> Set<str> {
+    let out: Set<str> = Set.new()
+    for i in 0..p.blocks.len() {
+        if in_note(p.blocks[i]) || (p.blocks[i].span.from >= area.from && p.blocks[i].span.from < area.to) != inside { continue }
+        for line in p.inlines[i] { for piece in line.pieces { if piece.kind == .Note { let _ = out.insert(piece.shown.clone()) } } }
+    }
+    let more = true
+    while more {
+        more = false
+        for i in 0..p.blocks.len() {
+            if !in_note(p.blocks[i]) || !out.contains(p.note_name(i)) { continue }
+            for line in p.inlines[i] { for piece in line.pieces { if piece.kind == .Note && out.insert(piece.shown.clone()) { more = true } } }
+        }
+    }
+    out
+}
+
+/// The text for the new file, and how this one changes; `line` is what imports it.
+pub fn Editor.split_off(e: Editor, block: u64, line: str) -> Option<(str, Vec<Edit>)> {
+    let area = e.section_of(block)?
+    let p = e.main()
+    let s = e.text
+    let (here, there) = (notes_of(p, area, false), notes_of(p, area, true))
+    let body = s[area.from..area.to].clone()
+    let rest = "${s[0..area.from]}\n${s[area.to..s.len()]}"
+    // What goes with it, what must be left, and what is not needed here any more.
+    let taken: Vec<str> = []
+    let left: Vec<str> = []
+    let gone: Vec<Edit> = []
+    for i in 0..p.blocks.len() {
+        let b = p.blocks[i]
+        let inside = b.span.from >= area.from && b.span.from < area.to
+        if b.kind == .LinkDef {
+            let name = lower("[${s[b.label.from..b.label.to]}]")
+            let text = s[b.span.from..b.span.to].clone()
+            if inside { if lower(rest).contains(name) { left.push(move text) } } else if lower(body).contains(name) { taken.push(move text) }
+        }
+        if !in_note(b) || (i > 0 && same_note(p.blocks[i - 1], b)) { continue }
+        let name = p.note_name(i)
+        let (to, next) = note_end(p, i)
+        let text = s[b.span.from..to].clone()
+        if inside { if here.contains(name) { left.push(move text) }; continue }
+        if !there.contains(name) { continue }
+        taken.push(move text)
+        if here.contains(name) { continue }
+        if gone.len() > 0 && gone[gone.len() - 1].to == b.span.from { gone[gone.len() - 1].to = next } else { gone.push(Edit { from: b.span.from, to: next, text: "" }) }
+    }
+    for text in taken { body = "$body\n\n$text" }
+    // On its own, with an empty line before and after.
+    let before = if area.from > 1 && s.byte(area.from - 2) != '\n' { "\n" } else { "" }
+    let after = if area.to + 1 < s.len() && s.byte(area.to + 1) != '\n' { "\n" } else { "" }
+    let edits: Vec<Edit> = [Edit { from: area.from, to: area.to, text: "$before$line$after" }]
+    let end = s.len()
+    for x in mut gone {
+        // Nothing is left at the end but the end of the line.
+        if x.to == s.len() { while x.from > area.to && s.byte(x.from - 1) == '\n' { x.from -= 1 }; end = x.from } else { edits.push(x.clone()) }
+    }
+    if end < s.len() || !left.is_empty() {
+        while end > area.to && s.byte(end - 1) == '\n' { end -= 1 }
+        let text = ""
+        for one in left { text = "$text\n\n$one" }
+        edits.push(Edit { from: end, to: s.len(), text: "$text\n" })
+    }
+    .Some(("$body\n", move edits))
+}

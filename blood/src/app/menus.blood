@@ -134,6 +134,7 @@ pub fn App.context_menu(mut app: App, x: f32, y: f32, laid: Option<u64>, frag: O
             if b.kind == .Heading {
                 items.push(item(app.t(if b.omitted { .TocInclude } else { .TocExclude }), "", .Omit(l.block)))
                 if e.whole.settings.numbering.is_some() { items.push(item(app.t(if b.unnumbered { .NumberAdd } else { .NumberRemove }), "", .Unnumber(l.block))) }
+                if e.section_of(l.block).is_some() { items.push(item(app.t(.Split), "", .Split(l.block))) }
             }
             if frag is .Some(k) {
                 let f = l.frags[k]
@@ -166,5 +167,6 @@ pub fn App.entry_menu(mut app: App, x: f32, y: f32, entry: u64) {
     let b = app.editor().main().blocks[e.block]
     let items: Vec<MenuItem> = [item(app.t(if b.omitted { .TocInclude } else { .TocExclude }), "", .Omit(e.block))]
     if app.editor().whole.settings.numbering.is_some() { items.push(item(app.t(if b.unnumbered { .NumberAdd } else { .NumberRemove }), "", .Unnumber(e.block))) }
+    if app.editor().section_of(e.block).is_some() { items.push(item(app.t(.Split), "", .Split(e.block))) }
     app.menu = .Some(OpenMenu { menu: .Context, x, y, items: move items })
 }

@@ -211,6 +211,7 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
             if !is_external(path) { Chooser.show_file(path) }
         }
         .DrawOn(at) => { app.open_studio(at); follow = false }
+        .Split(block) => if block < app.editor().main().blocks.len() { let at = app.editor().main().blocks[block].span.from; app.when_saved(.Split { at }) }
         .Set(settings) => app.set_settings(settings)
         .Autosave(n) => { app.session.autosave = n; app.session_due = app.now }
         .GoEntry(n) => { app.reveal(n); follow = false; app.focus = .Some(page_id()) }
@@ -295,7 +296,7 @@ pub fn App.picture_from(app: App, at: u64) -> Option<Picture> {
     .None
 }
 
-priv fn App.submit(mut app: App) {
+priv fn App.submit(mut app: App) needs { std.sys.Fs } {
     let i = app.active
     match app.dialog.clone() {
         .Link { .. } => {
@@ -305,6 +306,7 @@ priv fn App.submit(mut app: App) {
         }
         .Note { label } => if !is_blank(app.field_a) { let text = app.field_a.clone(); if label.is_empty() { app.tabs[i].editor.add_note(text) } else { app.tabs[i].editor.change_note(label, text) } }
         .Label { at } => if app.picture_from(at) is .Some(p) { let next = p.clone(); next.alt = app.field_a.clone(); app.tabs[i].editor.set_picture(at, next) }
+        .Split { at } => if !app.split(at) { app.wrong = true; return }
         _ => return
     }
     app.dialog = .None

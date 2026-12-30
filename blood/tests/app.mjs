@@ -243,6 +243,19 @@ const cases = {
     files: { 'a.md': PHOTOS['a.md'] },
   },
   'a crop is undone': { start: PHOTOS, steps: `wait 30\ndouble 500 220\nwait 60\nclick 203 26\nwait 20\ndrag 420 326 520 376\nwait 20\nkey Ctrl+z\nwait 20\nkey Escape Escape\nwait 30`, files: { 'foto.svg': null } },
+  'a title goes in a file of its own': {
+    start: { 'a.md': '# A\n\n## B\n\nuno[^1]\n\n### C\n\ndue\n\n## D\n\n[^1]: nota\n' },
+    steps: `right 354 250\nwait 30\ndo split\nwait 30\nkey Ctrl+a\ntype parti/bi\nkey Enter\nwait 30\nkey Ctrl+s`,
+    files: { 'a.md': '# A\n\n!include [bi](parti/bi.md)\n\n## D\n', 'parti/bi.md': '## B\n\nuno[^1]\n\n### C\n\ndue\n\n[^1]: nota\n' },
+  },
+  'never over another file': {
+    start: { 'a.md': '# A\n\n## B\n\nuno\n', 'B.md': 'mio' }, steps: `right 354 250\nwait 30\ndo split\nwait 30\nkey Enter\nwait 30\nkey Escape`,
+    text: '# A\n\n## B\n\nuno\n', files: { 'B.md': 'mio' },
+  },
+  'and the new file can be written in at once': {
+    start: { 'a.md': '# A\n\n## B\n\nuno\n' }, steps: `right 354 250\nwait 30\ndo split\nwait 30\nkey Enter\nwait 30\nclick 400 255\nwait 20\nkey End\ntype X\nkey Ctrl+s`,
+    files: { 'a.md': '# A\n\n!include [B](B.md)\n', 'B.md': (text) => text.includes('X') },
+  },
   'the folder of a picture is shown': { start: { 'a.md': '![x](img/foto.png)\n', 'img/foto.png': PHOTO }, steps: 'wait 30\ndo showpicture\nwait 200', called: /^xdg-open .*\/img\n$/ },
   'closing the window while drawing loses nothing': { start: PHOTOS, steps: `${ARROW}do closewindow\nwait 30\nanswer 0\nwait 30`, files: { 'a.md': '![x](foto.svg)\n', 'foto.svg': (text) => DRAWN.test(text) } },
   'a picture of the window': { start: { 'a.md': '# T\n' }, steps: 'do settings\nshot {}/shot.png', files: { 'shot.png': (text) => text.length > 5000 } },

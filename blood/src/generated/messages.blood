@@ -192,6 +192,10 @@ pub enum Say {
     CalloutImportant
     CalloutWarning
     CalloutCaution
+    Split
+    SplitTitle
+    SplitHint
+    SplitWrong
     DrawOn
     DrawHint
     DrawChoose
@@ -406,6 +410,10 @@ pub fn say_en(what: Say) -> str {
         .CalloutImportant => "Important"
         .CalloutWarning => "Warning"
         .CalloutCaution => "Caution"
+        .Split => "Move to a separate file…"
+        .SplitTitle => "Name of the new file"
+        .SplitHint => "It goes next to “{name}”, which will import it."
+        .SplitWrong => "There is already a file with this name, or files cannot have it."
         .DrawOn => "Edit image…"
         .DrawHint => "Double-click to edit it"
         .DrawChoose => "Select and move"
@@ -621,6 +629,10 @@ pub fn say_it(what: Say) -> str {
         .CalloutImportant => "Importante"
         .CalloutWarning => "Avviso"
         .CalloutCaution => "Attenzione"
+        .Split => "Separa in un file…"
+        .SplitTitle => "Nome del nuovo file"
+        .SplitHint => "Va accanto a “{name}”, che lo importerà."
+        .SplitWrong => "Esiste già un file con questo nome, oppure il nome non è valido."
         .DrawOn => "Modifica immagine…"
         .DrawHint => "Doppio clic per modificarla"
         .DrawChoose => "Seleziona e sposta"

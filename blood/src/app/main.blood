@@ -158,7 +158,7 @@ fn on(mut app: App, msg: Msg) needs { std.sys.Fs, std.sys.Env, std.sys.Process, 
         }
         .Typed { field, text } => match field {
             .Find => { app.query = text.clone(); app.mark = 0; app.look_for(); app.show_mark() }
-            .LinkText | .Answer => app.field_a = text.clone()
+            .LinkText | .Answer => { app.field_a = text.clone(); app.wrong = false }
             .LinkAddress => { app.field_b = text.clone(); app.wrong = false }
             .Search => app.search = text.clone()
             .Drawn => app.type_words(text)
