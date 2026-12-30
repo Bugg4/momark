@@ -246,7 +246,7 @@ priv fn lay_block(mut set: Setter, w: Whole, step: Step, look: Look, words: Word
             out.h = lay_text(mut set, mut out, p.text, p.inlines[step.block][0], b.lines[0].from, 0.0, flow, w.notes, step.part, p.path)
             if b.omitted {
                 let last = out.lines[out.lines.len() - 1]
-                out.frags.push(label(mut set, "⊘", last.x + last.w + 10.0, last.base - flow.size * 0.12, 15.0, UI_REGULAR, .Muted))
+                out.frags.push(label(mut set, "⊘", last.x + last.w + flow.size * 0.35, last.base - flow.size * 0.06, flow.size * 0.9, UI_REGULAR, .Muted))
             }
         }
         .Code | .Html => {
