@@ -47,6 +47,8 @@ priv fn Editor.close_hole(mut e: Editor) {
 /// The commands that only look.
 pub fn App.zen_allows(app: App, command: Command) -> bool {
     match command {
+        .Palette(what) => what == .Places
+        .OpenFile(_) | .OpenPart(_) => true
         .Zen | .Copy | .SelectAll | .Find | .FindNext | .FindPrevious | .FindClose | .ZoomIn | .ZoomOut | .ZoomReset | .GoEntry(_) => true
         .NextTab | .PreviousTab | .SelectTab(_) | .TabNumber(_) | .LastTab => true
         // Questions, as when the window is closed.
@@ -78,5 +80,6 @@ pub fn zen_shortcuts(app: App, mut v: ui.View<Msg>) {
     for c in [122u32, 90] { v.key(.Char { ch: c }, ui.Mods { opt: true }, .Do(.Zen)) }
     let ctrl = ui.Mods { cmd: true }
     let keys: [(u32, Command); 7] = [('c', .Copy), ('a', .SelectAll), ('f', .Find), ('+', .ZoomIn), ('=', .ZoomIn), ('-', .ZoomOut), ('0', .ZoomReset)]
+    v.key(.Char { ch: 'p' }, ctrl, .Do(.Palette(.Places)))
     for k in keys { v.key(.Char { ch: k.0 }, ctrl, .Do(k.1.clone())) }
 }

@@ -171,7 +171,11 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
             app.select_mark()
             app.finding = false; app.marks.clear(); app.marks_for = ""; app.focus = .Some(page_id()); follow = false
         }
-        .Palette(fonts) => { if fonts && app.fonts.is_empty() { app.fonts = system_fonts() }; app.open_palette(fonts) }
+        .Palette(what) => {
+            if what == .Fonts && app.fonts.is_empty() { app.fonts = system_fonts() }
+            app.near = if what == .Places { files_near(app.editor().path) } else { [] }
+            app.open_palette(what)
+        }
         .PaletteMove(by) => app.palette.step(by)
         .PaletteScroll(down) => app.palette.scroll(down)
         .PaletteRun(n) => {

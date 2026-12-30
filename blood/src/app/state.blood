@@ -1,6 +1,7 @@
 /// All that the program knows while it runs, and what can be asked of it.
 namespace momark
 
+@derive(Copy, Eq) pub enum Listing { Commands, Fonts, Places }
 @derive(Copy, Eq) pub enum Locale { It, En }
 
 pub struct Tab {
@@ -18,8 +19,8 @@ pub enum Command {
     SelectTab(u64), NextTab, PreviousTab, TabNumber(u64), LastTab, MoveTab(bool)
     Undo, Redo, Cut, Copy, Paste, PastePlain, SelectAll
     Find, FindNext, FindPrevious, FindClose
-    /// The command bar; with true, only the fonts.
-    Palette(bool), PaletteMove(i64), PaletteScroll(bool), PaletteRun(u64)
+    /// The command bar, and its other lists.
+    Palette(Listing), PaletteMove(i64), PaletteScroll(bool), PaletteRun(u64)
     Settings, Category(u64), CloseDialog, Submit
     Zen, ToggleSource, ShowSource(bool), ToggleContents, ToggleImports, Terminal, TerminalNew, TerminalShow(u64), TerminalClose(u64)
     ZoomIn, ZoomOut, ZoomReset, Language(Locale)
@@ -112,6 +113,8 @@ pub struct App {
     pub field_b: str = ""
     pub search: str = ""
     pub palette: Palette = Palette {}
+    /// The documents in the folder of this one.
+    pub near: Vec<str> = []
     pub wrong: bool = false
     pub finding: bool = false
     pub query: str = ""

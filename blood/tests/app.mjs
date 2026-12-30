@@ -261,6 +261,17 @@ const cases = {
     start: { 'a.md': 'uno\n' }, steps: 'key Ctrl+Space\nwait 20\ntype gusttificato\nkey Enter\nwait 20\nkey Ctrl+Space\nwait 20\ntype titolo\nkey Down Up\nwait 20\nkey Enter\nwait 20',
     text: '---\nmomark:\n  justify: true\n---\n\n# uno\n',
   },
+  'another document by some letters of its name': {
+    start: { 'a.md': 'a\n', 'libro/parte seconda.md': 'x\n', 'libro/altro.md': 'y\n' }, steps: 'key Ctrl+p\nwait 20\ntype prtsec\nkey Enter\nwait 30\ntype Z', text: 'Zx\n',
+  },
+  'Ctrl+P and Enter go to the other tab and back': {
+    start: { 'a.md': 'a\n', 'b.md': 'b\n' }, open: ['a.md', 'b.md'], steps: 'key Ctrl+p\nwait 20\nkey Enter\nwait 20\ntype 1\nkey Ctrl+s Ctrl+p\nwait 20\nkey Enter\nwait 20\ntype 2\nkey Ctrl+s',
+    files: { 'a.md': '1a\n', 'b.md': '2b\n' },
+  },
+  'and to a title': { start: { 'a.md': '# Uno\n\nx\n\n## Due cose\n\ny\n' }, steps: 'key Ctrl+p\nwait 20\ntype @duc\nkey Enter\nwait 30\ntype !', text: '# Uno\n\nx\n\n## Due cose!\n\ny\n' },
+  'titles only, after @, and also in zen': {
+    start: { 'a.md': '# duca\n\nx\n', 'duca.md': 'altro\n' }, steps: 'key Alt+z\nwait 30\nkey Ctrl+p\nwait 20\ntype @duca\nkey Enter\nwait 30\nkey Alt+z\nwait 30\ntype !', text: '# duca!\n\nx\n',
+  },
   'zen can only be read': {
     start: { ...BOOK, 'a.md': '- [ ] uno\n\n!include [Cap](c.md)\n\nfine\n' }, steps: 'key Alt+z\nwait 30\ntype X\nkey Enter Back Del Tab Ctrl+x Ctrl+b Ctrl+v Ctrl+z Space\nwait 20\nkey Home\nclick 300 50\nclick 700 700\nwait 20\ntype Y\ntext {}/zen\nkey Escape\nwait 30\nkey Ctrl+Home\ntype Z',
     files: { zen: '- [ ] uno\n\n!include [Cap](c.md)\n\nfine\n' }, text: (text) => text.includes('Zuno'),

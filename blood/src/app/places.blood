@@ -1,0 +1,65 @@
+/// Going to another document, or to a title of this one, by some letters of its name.
+namespace momark
+
+/// The documents in the folder of a file and in those inside it. It never takes long: folders can be huge, or
+/// far away.
+pub fn files_near(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    if path.is_empty() { return out }
+    let start = std.perf.now_ns()
+    let folders: Vec<(str, u64)> = [(folder_of(path), 0u64)]
+    let next: u64 = 0
+    while next < folders.len() && next < 400 && out.len() < 1000 && std.perf.now_ns() - start < 120000000 {
+        let (folder, depth) = (folders[next].0.clone(), folders[next].1)
+        next += 1
+        let list = std.sys.Fs.list(folder) ?? []
+        list.sort_by { a, b => a.name.cmp(b.name) }
+        for x in list {
+            if x.hidden || x.name.starts_with(".") || x.name == "node_modules" { continue }
+            let own = std.path.join(folder, x.name).clone()
+            if x.kind == .Dir { if depth < 4 { folders.push((move own, depth + 1)) } } else if is_markdown(own) && extension(own) != "txt" { out.push(move own) }
+        }
+    }
+    out
+}
+
+/// First the other tabs, so that Enter alone goes to one of them; then what this document imports, what was
+/// open before, the folder, and the titles.
+pub fn App.places(app: App) -> Vec<Doable> {
+    let out: Vec<Doable> = []
+    let seen: Set<str> = Set.new()
+    let e = app.editor()
+    if !e.path.is_empty() { let _ = seen.insert(path_key(e.path)) }
+    for i in 0..app.tabs.len() {
+        let t = app.tabs[(app.active + i) % app.tabs.len()]
+        if i == 0 { continue }
+        if !t.editor.path.is_empty() { let _ = seen.insert(path_key(t.editor.path)) }
+        out.push(Doable { group: .GroupOpen, item: item(app.name_of(t), "", .SelectTab(t.id)), place: place_of(e.path, t.editor.path) })
+    }
+    for n in 1..std.num.max(1, e.whole.parts.len()) {
+        let p = e.whole.parts[n]
+        if p.problem == .Missing || !seen.insert(path_key(p.path)) { continue }
+        out.push(Doable { group: .GroupChapter, item: item(base_name(p.path), "", .OpenPart(n)), place: if p.label.is_empty() || p.label == stem(p.path) { place_of(e.path, p.path) } else { p.label.clone() } })
+    }
+    for list in [(Say.GroupRecent, app.session.recent.clone()), (Say.GroupFolder, app.near.clone())] {
+        for path in list.1 { if seen.insert(path_key(path)) { out.push(Doable { group: list.0, item: item(base_name(path), "", .OpenFile(path.clone())), place: place_of(e.path, path) }) } }
+    }
+    for n in 0..e.whole.entries.len() {
+        let x = e.whole.entries[n]
+        if x.kind == .Heading && !is_blank(x.text) { out.push(Doable { group: .GroupTitle, item: item(if x.number.is_empty() { x.text.clone() } else { "${x.number} ${x.text}" }, "", .GoEntry(n)) }) }
+    }
+    out
+}
+
+/// The folder, from that of the document that is open; only the end of a long one.
+priv fn place_of(from: str, path: str) -> str {
+    if path.is_empty() { return "" }
+    let near = if from.is_empty() { ".." } else { relative_from(from, path) }
+    let whole = if near.starts_with("..") { path.clone() } else { near }
+    let name = base_name(whole)
+    let out = whole[0..whole.len() - name.len()].clone()
+    if out.char_count() <= 44 { return out }
+    let at = out.len() - 40
+    while !out.is_char_boundary(at) { at += 1 }
+    "…${out[at..out.len()]}"
+}

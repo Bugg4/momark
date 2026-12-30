@@ -4,6 +4,8 @@ namespace momark
 
 pub struct Doable {
     pub group: Say, pub item: MenuItem
+    /// Where a file is.
+    pub place: str = ""
     /// Its name, in the language of the interface and in the other one, and that of its group.
     priv name: Vec<u32> = [], priv other: Vec<u32> = [], priv under: Vec<u32> = []
 }
@@ -17,23 +19,24 @@ pub struct Palette {
     pub chosen: u64 = 0
     /// The first that is seen.
     pub first: u64 = 0
-    pub fonts: bool = false
+    pub what: Listing = .Commands
 }
 pub const PALETTE_ROWS: u64 = 11
 
-pub fn App.open_palette(mut app: App, fonts: bool) {
-    let actions = app.all_actions(fonts)
+pub fn App.open_palette(mut app: App, what: Listing) {
+    let actions = if what == .Places { app.places() } else { app.all_actions(what == .Fonts) }
     // Who knows a command by its name in the other language finds it too.
     let own = app.locale
     app.locale = if own == .It { .En } else { .It }
-    let others = app.all_actions(fonts)
+    let others: Vec<Doable> = if what == .Places { [] } else { app.all_actions(what == .Fonts) }
     app.locale = own
     for i in 0..actions.len() {
         actions[i].name = letters_of(actions[i].item.label)
         actions[i].under = letters_of(app.t(actions[i].group))
+        if what == .Places { actions[i].other = letters_of(actions[i].place) }
         if i < others.len() { actions[i].other = letters_of(others[i].item.label) }
     }
-    app.palette = Palette { actions: move actions, fonts }
+    app.palette = Palette { actions: move actions, what }
     app.palette.look_for("")
     app.dialog = .Palette
     app.menu = .None
@@ -119,7 +122,7 @@ priv fn App.all_actions(app: App, fonts: bool) -> Vec<Doable> {
         app.add(mut out, .GroupChapter, MenuItem { label: app.t(what), command })
     }
     app.add(mut out, .ViewDocument, choice(app.t(.Justify), s.justify, .Set(DocSettings { justify: !s.justify, ..set.clone() })))
-    app.add(mut out, .ViewDocument, item(app.t(.FontMenu), "", .Palette(true)))
+    app.add(mut out, .ViewDocument, item(app.t(.FontMenu), "", .Palette(.Fonts)))
     for x in app.menu_items(.Numbering) { app.add(mut out, .ViewDocument, x, app.t(.Numbering)) }
     for n in 1..7u64 { app.add(mut out, .ViewDocument, choice(app.with(.Heading, "level", "$n"), app.number_from() == n, if s.numbering is .Some(own) { .Set(DocSettings { numbering: .Some(Numbering { from: n, ..own }), ..set.clone() }) } else { .None }), app.t(.NumberingFrom)) }
     for x in app.menu_items(.TocDepth) { app.add(mut out, .ViewDocument, x, app.t(.TocDepth)) }
@@ -135,7 +138,7 @@ priv fn App.all_actions(app: App, fonts: bool) -> Vec<Doable> {
 }
 
 priv fn App.add(app: App, mut out: Vec<Doable>, group: Say, item: MenuItem, of: str = "") {
-    if item.line || (item.off && item.command == .None && group == .File) || item.command == .Palette(false) { return }
+    if item.line || (item.off && item.command == .None && group == .File) || item.command == .Palette(.Commands) { return }
     let own = item.clone()
     if !of.is_empty() { own.label = "$of: ${item.label}" }
     own.off = item.off || !app.can(item.command)
@@ -166,10 +169,14 @@ pub fn Palette.look_for(mut p: Palette, text: str) {
     p.found.clear()
     let words: Vec<Vec<u32>> = []
     let keys: Vec<str> = []
-    for w in text.split_whitespace() { words.push(letters_of(w)); keys.push(lower(w)) }
+    // As in other programs, "@" is for the titles only.
+    let titles = p.what == .Places && text.starts_with("@")
+    let wanted = if titles { text[1..text.len()].clone() } else { text.clone() }
+    for w in wanted.split_whitespace() { words.push(letters_of(w)); keys.push(lower(w)) }
     for forgiving in [false, true] {
         if p.found.len() > 0 { break }
         for i in 0..p.actions.len() {
+            if titles && p.actions[i].group != .GroupTitle { continue }
             let hits: Vec<u64> = []
             if p.actions[i].score(words, keys, forgiving, mut hits) is .Some(score) { p.found.push(Found { action: i, hits: move hits, score }) }
         }
@@ -201,6 +208,7 @@ pub fn draw_palette(app: App, mut v: ui.View<Msg>) {
     let w = std.num.min(640.0, app.width - 24.0)
     cover(app, mut v, "dialog", (app.width - w) / 2.0, std.num.max(12.0, app.height * 0.1), true, .CloseDialog) { mut v =>
         v.key(.Space, ui.Mods { cmd: true }, .Do(.CloseDialog))
+        v.key(.Char { ch: 'p' }, ui.Mods { cmd: true }, .Do(if p.what == .Places { .PaletteMove(1) } else { .Palette(.Places) }))
         v.key(.Down, ui.Mods {}, .Do(.PaletteMove(1)))
         v.key(.Up, ui.Mods {}, .Do(.PaletteMove(-1)))
         v.key(.PageDown, ui.Mods {}, .Do(.PaletteMove(10)))
@@ -208,9 +216,9 @@ pub fn draw_palette(app: App, mut v: ui.View<Msg>) {
         let style = v.style(ui.Style { bg: .Some(app.ink(.Paper)), radius: 10.0, border_w: 1.0, border: .Some(app.ink(.Line)), shadow_blur: 40.0, shadow_dy: 12.0, shadow_alpha: 0.25, clip_children: true })
         v.col("box", ui.Box { w: .Fixed { pt: w }, h: .Hug, gap: 8.0, pad: ui.Insets.all(10.0), style }) { mut v =>
             v.on_click(.Do(.None))
-            entry_box(app, mut v, "query", app.t(if p.fonts { .PaletteFont } else { .PaletteHint }), p.query, .Command, .Fill)
+            entry_box(app, mut v, "query", app.t(match p.what { .Fonts => .PaletteFont, .Places => .PlacesHint, .Commands => .PaletteHint }), p.query, .Command, .Fill)
             v.col("list", ui.Box { h: .Fixed { pt: PALETTE_ROWS.to_f32() * 32.0 } }) { mut v =>
-                if p.found.is_empty() { v.col("none", ui.Box { pad: ui.Insets.xy(10.0, 12.0) }) { mut v => write_text(app, mut v, "text", app.t(.PaletteNone), 14.0, UI_REGULAR, .Muted) } }
+                if p.found.is_empty() { v.col("none", ui.Box { pad: ui.Insets.xy(10.0, 12.0) }) { mut v => write_text(app, mut v, "text", app.t(if p.what == .Places { .FindNone } else { .PaletteNone }), 14.0, UI_REGULAR, .Muted) } }
                 for n in p.first..std.num.min(p.found.len(), p.first + PALETTE_ROWS) { draw_found(app, mut v, n) }
                 v.on_input_masked(ui.InputMask.of(.Wheel)) { move event =>
                     match event.kind { .Wheel { dy, .. } => .Send(.Do(.PaletteScroll(dy > 0.0))), _ => .Pass }
@@ -243,6 +251,7 @@ priv fn draw_found(app: App, mut v: ui.View<Msg>, n: u64) {
             }
             write_text(app, mut v, "last", run, 14.0, if lit { UI_SEMIBOLD } else { UI_REGULAR }, if lit { .Accent } else { .Text })
         }
+        if !a.place.is_empty() { write_text(app, mut v, "place", a.place, 12.5, UI_REGULAR, .Muted) }
         if !i.key.is_empty() {
             v.row("key", ui.Box { w: .Hug, h: .Fixed { pt: 22.0 }, align: .Center, pad: ui.Insets.xy(7.0, 0.0), style: v.style(ui.Style { radius: 5.0, border_w: 1.0, border: .Some(app.ink(.Line)), bg: .Some(app.ink(.Desk)) }) }) { mut v => write_text(app, mut v, "text", i.key, 12.5, UI_REGULAR, .Muted) }
         }

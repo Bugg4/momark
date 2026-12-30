@@ -45,7 +45,8 @@ pub fn App.menu_items(app: App, menu: Menu) -> Vec<MenuItem> {
             items.push(line())
             items.push(item(app.t(.FindMenu), "Ctrl+F", .Find))
             items.push(item(app.t(.NoteAdd), "Ctrl+Alt+F", .NoteAdd))
-            items.push(item(app.t(.Palette), app.t(.PaletteKey), .Palette(false)))
+            items.push(item(app.t(.Places), "Ctrl+P", .Palette(.Places)))
+            items.push(item(app.t(.Palette), app.t(.PaletteKey), .Palette(.Commands)))
             items.push(item(app.t(.SettingsMenu), "Ctrl+,", .Settings))
         }
         .View => {
