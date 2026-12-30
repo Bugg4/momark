@@ -35,8 +35,8 @@ jobs:
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood.tar.gz" "https://github.com/anomalyco/blood/releases/download/v$BLOOD/blood-$BLOOD-linux-x86_64.tar.gz"
           echo "$BLOOD_LINUX  $RUNNER_TEMP/blood.tar.gz" | sha256sum -c
-          mkdir -p "$RUNNER_TEMP/blood" && tar xf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood" --strip-components 1
-          dirname "$(find "$RUNNER_TEMP/blood" -name blood -type f | head -1)" >> "$GITHUB_PATH"
+          mkdir -p "$RUNNER_TEMP/blood" && tar xf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
       - name: The version of the tag
         if: github.ref_type == 'tag'
         run: grep -q "version. \"${GITHUB_REF_NAME#v}\"" package.blood
