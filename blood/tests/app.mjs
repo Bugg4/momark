@@ -243,6 +243,13 @@ const cases = {
     files: { 'a.md': PHOTOS['a.md'] },
   },
   'a crop is undone': { start: PHOTOS, steps: `wait 30\ndouble 500 220\nwait 60\nclick 203 26\nwait 20\ndrag 420 326 520 376\nwait 20\nkey Ctrl+z\nwait 20\nkey Escape Escape\nwait 30`, files: { 'foto.svg': null } },
+  'the folder of an imported file is shown': {
+    start: { 'a.md': '!include [C](parti/c.md)\n', 'parti/c.md': '# C\n' }, steps: 'wait 30\npartmenu 1 1000 180\nwait 30\nclick 1030 226\nwait 200', called: /^xdg-open .*\/parti\n$/,
+  },
+  'the list of the imported files folds without opening them': {
+    start: { 'a.md': '!include [C](c.md)\n', 'c.md': '!include [D](d.md)\n', 'd.md': 'd\n' }, steps: 'wait 30\nclick 1042 177\nwait 30\ntext {}/one\nclick 1100 177\nwait 30\ntext {}/two',
+    files: { one: '!include [C](c.md)\n', two: '!include [D](d.md)\n' },
+  },
   'a title goes in a file of its own': {
     start: { 'a.md': '# A\n\n## B\n\nuno[^1]\n\n### C\n\ndue\n\n## D\n\n[^1]: nota\n' },
     steps: `right 354 250\nwait 30\ndo split\nwait 30\nkey Ctrl+a\ntype parti/bi\nkey Enter\nwait 30\nkey Ctrl+s`,

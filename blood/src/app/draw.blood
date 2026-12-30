@@ -290,9 +290,15 @@ priv fn branch(app: App, mut v: ui.View<Msg>, parent: u64, depth: u64) {
                 }
             }
             v.row("open", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { radius: 5.0, hover_bg: .Some(app.ink(.Hover)), clip_children: true }) }) { mut v =>
-                v.on_click(.Do(.OpenPart(part)))
                 show_icon(app, mut v, if bad { .FileX } else { .FileText }, if bad { .Error } else { .Muted }, 15.0)
                 write_text(app, mut v, "name", if p.label.is_empty() { base_name(p.url) } else { p.label.clone() }, 14.0, UI_REGULAR, if bad { .Error } else { .Text }, .Fill)
+                v.on_input_masked(ui.InputMask.of(.Down)) { move event =>
+                    match event.kind {
+                        .Down { button: .Right, .. } => .Send(.PartMenu { x: event.rect.x + event.x, y: event.rect.y + event.y, part })
+                        .Down { button: .Left, .. } => .Send(.Do(.OpenPart(part)))
+                        _ => .Pass
+                    }
+                }
             }
         }
         if !shut { branch(app, mut v, part, depth + 1) }

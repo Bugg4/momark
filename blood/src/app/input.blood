@@ -9,6 +9,7 @@ pub enum Msg {
     Do(Command)
     Typed { field: FieldId, text: str }
     EntryMenu { x: f32, y: f32, entry: u64 }
+    PartMenu { x: f32, y: f32, part: u64 }
     /// A name to show under the pointer.
     Pointer(ui.InputEvent)
 }

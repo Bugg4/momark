@@ -210,6 +210,7 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
             let path = picture_key(p.url, app.editor().own_path())
             if !is_external(path) { Chooser.show_file(path) }
         }
+        .ShowPart(part) => Chooser.show_file(app.editor().whole.parts[part].path)
         .DrawOn(at) => { app.open_studio(at); follow = false }
         .Split(block) => if block < app.editor().main().blocks.len() { let at = app.editor().main().blocks[block].span.from; app.when_saved(.Split { at }) }
         .Set(settings) => app.set_settings(settings)

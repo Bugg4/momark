@@ -119,6 +119,17 @@ pub fn App.heading_now(app: App) -> u64 {
     if e.block_at(e.head) is .Some(i) && e.main().blocks[i].kind == .Heading { e.main().blocks[i].depth } else { 0 }
 }
 
+/// What can be done with an imported file, on the page and in the list of them.
+pub fn App.part_items(app: App, part: u64) -> Vec<MenuItem> {
+    let out: Vec<MenuItem> = []
+    let w = app.editor().whole
+    let p = w.parts[part]
+    if p.problem == .None { out.push(item(app.t(.EditChapter), "", .OpenPart(part))) }
+    if p.problem != .Missing { out.push(item(app.t(.ImageShow), "", .ShowPart(part))) }
+    if p.parent == 0 && app.editor().at == 0 { for s in w.steps { if s.kind == .Open && s.part == part { out.push(item(app.t(.RemoveChapter), "", .RemoveChapter(s.block))) } } }
+    out
+}
+
 /// The menu of the right button: first what concerns the thing that was clicked.
 pub fn App.context_menu(mut app: App, x: f32, y: f32, laid: Option<u64>, frag: Option<u64>) {
     let items: Vec<MenuItem> = []
@@ -126,9 +137,7 @@ pub fn App.context_menu(mut app: App, x: f32, y: f32, laid: Option<u64>, frag: O
     if laid is .Some(n) && !e.source {
         let l = e.page.laids[n]
         if l.kind == .Open {
-            let p = e.whole.parts[l.part]
-            if p.problem == .None { items.push(item(app.t(.EditChapter), "", .OpenPart(l.part))) }
-            if p.parent == 0 && e.at == 0 { items.push(item(app.t(.RemoveChapter), "", .RemoveChapter(e.whole.steps[l.step].block))) }
+            items = app.part_items(l.part)
         } else if l.part == e.at {
             let b = e.main().blocks[l.block]
             if b.kind == .Heading {
