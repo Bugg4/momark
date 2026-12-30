@@ -91,10 +91,12 @@ pub fn App.on_page(mut app: App, e: ui.InputEvent) needs { std.sys.Fs, std.sys.E
     match e.kind {
         .Focus => { app.page_focus = true; app.terminal.focused = false; app.blink_from = app.now }
         .Blur => app.page_focus = false
+        .Text { .. } if app.zen => {}
         .Text { text } => {
             app.tabs[i].editor.insert(text)
             app.after_typing()
         }
+        .Key { key, .. } if app.zen => app.zen_key(key, e.mods)
         .Key { key, .. } => { app.page_key(key, e.mods) }
         .Wheel { dx, dy, .. } => {
             let along = if e.mods.shift { dy } else { dx }
@@ -111,6 +113,7 @@ pub fn App.on_page(mut app: App, e: ui.InputEvent) needs { std.sys.Fs, std.sys.E
         .Down { button, clicks } => {
             app.menu = .None
             app.blink_from = app.now
+            if button != .Left && app.zen { return }
             if button == .Right { app.right_button(e.x, e.y); return }
             if button != .Left { return }
             app.press(e.x, e.y, clicks, e.mods, left, width)
@@ -218,7 +221,7 @@ priv fn App.step_into(mut app: App, x: f32, y: f32) needs { Metrics } {
 
 priv fn App.press(mut app: App, x: f32, y: f32, clicks: u32, mods: ui.Mods, left: f32, width: f32) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Chooser, Metrics, ui.WindowHost } {
     let i = app.active
-    if x > app.area_w() - 14.0 && app.scroll_most() > 0.0 {
+    if !app.zen && x > app.area_w() - 14.0 && app.scroll_most() > 0.0 {
         let (top, h) = app.thumb()
         if y >= top && y <= top + h { app.drag = .Scroll { grab: y - top } } else {
             app.tabs[i].editor.scroll = std.num.clamp(app.editor().scroll + (if y < top { 0.0 - app.area_h() * 0.9 } else { app.area_h() * 0.9 }), 0.0, app.scroll_most())
@@ -226,7 +229,7 @@ priv fn App.press(mut app: App, x: f32, y: f32, clicks: u32, mods: ui.Mods, left
         return
     }
     if !app.editor().source { app.step_into(x, y) }
-    if !app.editor().source && app.corner(x, y) is .Some(c) {
+    if !app.editor().source && !app.zen && app.corner(x, y) is .Some(c) {
         if clicks == 2 { app.run(.PictureOriginal(c.0)); return }
         app.drag = .Picture { at: c.0, x, w: c.1 }
         app.resizing = c.1
@@ -240,7 +243,9 @@ priv fn App.press(mut app: App, x: f32, y: f32, clicks: u32, mods: ui.Mods, left
         let (part, block, kind) = (l.part, l.block, l.kind)
         // Along the bottom of a wide table there is its scrollbar.
         if l.wide > 0.0 && u.y > l.h - 12.0 { app.drag = .Slide { block: slide_key(l), grab: x }; return }
+        // Of those that change something, none.
         match u.action {
+            .Check(_) | .Callout(_) if app.zen => return
             .Check(at) => { app.tabs[i].editor.check(at); app.refresh(); return }
             .Entry(n) => { app.run(.GoEntry(n)); return }
             .NoteBack => {
@@ -265,7 +270,8 @@ priv fn App.press(mut app: App, x: f32, y: f32, clicks: u32, mods: ui.Mods, left
                 app.follow_note(part, text, false)
                 return
             }
-            if f.link > 0 && mods.cmd { app.open_link_of(u.laid, k); return }
+            if f.link > 0 && (mods.cmd || app.zen) { app.open_link_of(u.laid, k); return }
+            if f.kind == .Image && app.zen { return }
             if f.kind == .Image && !mods.shift {
                 let from = f.from
                 if clicks == 2 { app.drag = .None; app.run(.DrawOn(from)); return }
@@ -288,12 +294,13 @@ priv fn App.press(mut app: App, x: f32, y: f32, clicks: u32, mods: ui.Mods, left
             return
         }
         let b = app.editor().main().blocks[block].kind
-        if b == .Rule || b == .Toc { app.tabs[i].editor.picked = .Some(block); return }
+        if b == .Rule || b == .Toc { if app.zen { return }; app.tabs[i].editor.picked = .Some(block); return }
     }
     let px = x - left
     let py = y + app.editor().scroll - PAGE_TOP
     // Below the last block, where nothing can be written: a new paragraph.
     let e = app.editor()
+    if app.zen && py > e.page.height { return }
     if !e.source && py > e.page.height + 4.0 && e.page.laids.len() > 0 {
         let last = e.page.laids[e.page.laids.len() - 1]
         let own = e.main().blocks[if e.is_own(last) { last.block } else { e.main().blocks.len() - 1 }]
@@ -403,6 +410,13 @@ priv fn App.drag_to(mut app: App, x: f32, y: f32, left: f32, width: f32) needs {
 
 /// The shape of the pointer, and what it lights up.
 priv fn App.point_at(mut app: App, x: f32, y: f32) {
+    app.point_on(x, y)
+    if !app.zen { return }
+    app.hint = ""
+    app.on_picture = .None
+    if app.under(x, y) is .Some(u) { app.cursor = if u.action is .Entry(_) || u.action == .NoteBack || (u.frag is .Some(k) && (app.editor().page.laids[u.laid].frags[k].link > 0 || app.editor().page.laids[u.laid].frags[k].kind == .Note)) { .Pointer } else if u.frag.is_some() { .Text } else { .Default } }
+}
+priv fn App.point_on(mut app: App, x: f32, y: f32) {
     app.glow = .None
     app.on_picture = .None
     app.hint = ""

@@ -91,6 +91,7 @@ pub fn App.set_settings(mut app: App, settings: DocSettings) {
 /// Run a command.
 pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Chooser, Metrics, ui.WindowHost } {
     if command is .Draw(what) { app.draw_command(what); return }
+    if app.zen && !app.zen_allows(command) { return }
     // Whatever else is wanted, what was drawn is saved first.
     if app.studio.open && !(command is .Answer(_)) && command != .CloseDialog && command != .None && !app.close_studio() { return }
     let i = app.active
@@ -191,6 +192,7 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
         }
         .Submit => if app.dialog == .Palette { let n = app.palette.chosen; app.run(.PaletteRun(n)); return } else { app.submit() }
         .Answer(n) => app.answer(n)
+        .Zen => { let on = !app.zen; app.set_zen(on); follow = false }
         .ToggleSource => app.show_source(!app.tabs[i].editor.source)
         .ShowSource(on) => app.show_source(on)
         .ToggleContents => { app.session.contents_open = !app.session.contents_open; app.session_due = app.now }
@@ -243,7 +245,7 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
     if app.tabs.is_empty() || app.ended { return }
     app.apply_font()
     app.blink_from = app.now
-    if follow && app.dialog == .None && app.menu.is_none() { app.show_cursor() } else { app.refresh() }
+    if follow && !app.zen && app.dialog == .None && app.menu.is_none() { app.show_cursor() } else { app.refresh() }
 }
 
 priv fn start_window(path: str) needs { std.sys.Process } {
@@ -326,7 +328,7 @@ priv fn App.submit(mut app: App) needs { std.sys.Fs } {
 }
 
 /// The cursor and the height of its line stay.
-priv fn App.show_source(mut app: App, on: bool) needs { Metrics } {
+pub fn App.show_source(mut app: App, on: bool) needs { Metrics } {
     let i = app.active
     if app.tabs[i].editor.source == on { return }
     if on { app.tabs[i].editor.leave(); app.refresh() }

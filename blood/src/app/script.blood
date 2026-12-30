@@ -45,7 +45,7 @@ pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) ->
         "right" | "ctrl" | "double" => {
             app.on_page(ui.InputEvent {
                 kind: .Down { button: if line.starts_with("right") { .Right } else { .Left }, clicks: if line.starts_with("double") { 2 } else { 1 } }
-                x: numbers[0] - app.left_w(), y: numbers[1] - TOP, rect: ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, mods: ui.Mods { cmd: line.starts_with("ctrl") }, time_ns: app.now
+                x: numbers[0] - app.left_w(), y: numbers[1] - app.top(), rect: ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, mods: ui.Mods { cmd: line.starts_with("ctrl") }, time_ns: app.now
             })
             app.prepare(); w.invalidate()
         }
@@ -87,7 +87,7 @@ pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) ->
 
 priv fn command_named(name: str, s: DocSettings) -> Command {
     match name {
-        "source" => .ToggleSource, "settings" => .Settings, "find" => .Find, "terminal" => .Terminal, "link" => .Link, "note" => .NoteAdd, "file" => .OpenMenu(.File), "quotes" => .OpenMenu(.Quote), "quote" => .Callout(.None), "callout" => .Callout(.Warning)
+        "source" => .ToggleSource, "zen" => .Zen, "settings" => .Settings, "find" => .Find, "terminal" => .Terminal, "link" => .Link, "note" => .NoteAdd, "file" => .OpenMenu(.File), "quotes" => .OpenMenu(.Quote), "quote" => .Callout(.None), "callout" => .Callout(.Warning)
         "save" => .Save, "saveas" => .SaveAs, "export" => .Export, "picture" => .Picture, "import" => .Import, "new" => .NewTab, "close" => .CloseActive, "english" => .Language(.En), "table" => .InsertTable
         "bullets" => .List(0), "numbers" => .List(1), "tasks" => .List(2), "h2" => .Heading(2), "h0" => .Heading(0)
         "numbering" => .Category(2), "all" => .SelectAll, "justify" => .Set(DocSettings { justify: true, ..s.clone() }), "georgia" => .Set(DocSettings { font: "Liberation Serif", ..s.clone() }), "fonts" => .OpenMenu(.Fonts), "word" => .ImportWord, "showpicture" => .ShowPicture(0), "closewindow" => .CloseWindow

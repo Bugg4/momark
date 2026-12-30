@@ -261,6 +261,11 @@ const cases = {
     start: { 'a.md': 'uno\n' }, steps: 'key Ctrl+Space\nwait 20\ntype gusttificato\nkey Enter\nwait 20\nkey Ctrl+Space\nwait 20\ntype titolo\nkey Down Up\nwait 20\nkey Enter\nwait 20',
     text: '---\nmomark:\n  justify: true\n---\n\n# uno\n',
   },
+  'zen can only be read': {
+    start: { ...BOOK, 'a.md': '- [ ] uno\n\n!include [Cap](c.md)\n\nfine\n' }, steps: 'key Alt+z\nwait 30\ntype X\nkey Enter Back Del Tab Ctrl+x Ctrl+b Ctrl+v Ctrl+z Space\nwait 20\nkey Home\nclick 300 50\nclick 700 700\nwait 20\ntype Y\ntext {}/zen\nkey Escape\nwait 30\nkey Ctrl+Home\ntype Z',
+    files: { zen: '- [ ] uno\n\n!include [Cap](c.md)\n\nfine\n' }, text: (text) => text.includes('Zuno'),
+  },
+  'a link in zen opens with one click': { start: { 'a.md': '[link](https://example.com)\n' }, steps: 'key Alt+z\nwait 40\nclick 280 52\nwait 200', called: /^xdg-open https:\/\/example.com\n$/ },
   'a title goes in a file of its own': {
     start: { 'a.md': '# A\n\n## B\n\nuno[^1]\n\n### C\n\ndue\n\n## D\n\n[^1]: nota\n' },
     steps: `right 354 250\nwait 30\ndo split\nwait 30\nkey Ctrl+a\ntype parti/bi\nkey Enter\nwait 30\nkey Ctrl+s`,

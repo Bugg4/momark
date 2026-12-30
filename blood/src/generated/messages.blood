@@ -192,6 +192,7 @@ pub enum Say {
     CalloutImportant
     CalloutWarning
     CalloutCaution
+    Zen
     Palette
     PaletteKey
     PaletteHint
@@ -424,6 +425,7 @@ pub fn say_en(what: Say) -> str {
         .CalloutImportant => "Important"
         .CalloutWarning => "Warning"
         .CalloutCaution => "Caution"
+        .Zen => "Zen mode"
         .Palette => "Command bar…"
         .PaletteKey => "Ctrl+Space"
         .PaletteHint => "Search a command"
@@ -657,6 +659,7 @@ pub fn say_it(what: Say) -> str {
         .CalloutImportant => "Importante"
         .CalloutWarning => "Avviso"
         .CalloutCaution => "Attenzione"
+        .Zen => "Modalità zen"
         .Palette => "Barra dei comandi…"
         .PaletteKey => "Ctrl+Spazio"
         .PaletteHint => "Cerca un comando"

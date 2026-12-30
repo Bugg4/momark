@@ -34,11 +34,11 @@ pub fn draw_page(app: App, mut v: ui.View<Msg>) {
             paint_block(app, mut v, i, left, up + l.y)
         }
         if e.source { let _ = v.paint_rect(ui.PaintRect { at: rect(left - 10.0, 0.0, 1.0, h), fill: app.ink(.Line) }) }
-        if app.scroll_most() > 0.0 {
+        if app.scroll_most() > 0.0 && !app.zen {
             let (top, tall) = app.thumb()
             let _ = v.paint_rect(ui.PaintRect { at: rect(w - 11.0, top + 2.0, 8.0, tall - 4.0), fill: ui.Color.with_alpha(app.ink(.Muted), if app.drag is .Scroll { .. } { 0.8 } else { 0.45 }), radius: 4.0 })
         }
-        if app.tab().blank() && !e.source { draw_recent(app, mut v) }
+        if app.tab().blank() && !e.source && !app.zen { draw_recent(app, mut v) }
         // What is made of other elements comes after what is painted.
         for i in 0..e.page.laids.len() {
             let l = e.page.laids[i]
@@ -51,7 +51,7 @@ pub fn draw_page(app: App, mut v: ui.View<Msg>) {
             }
             for k in 0..l.frags.len() { if l.frags[k].kind == .Image { draw_picture(app, mut v, i, k, left + l.frags[k].x, up + l.y + l.frags[k].y) } }
         }
-        if e.table_block() is .Some(block) { draw_table_tools(app, mut v, block, w, h) }
+        if !app.zen && e.table_block() is .Some(block) { draw_table_tools(app, mut v, block, w, h) }
         if app.drop_line is .Some(at) { placed(mut v, 2, at.x, at.y, at.w, at.h) { mut v => v.rect("line", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style: v.style(ui.Style { bg: .Some(app.ink(.Accent)), radius: 1.5 }) }) } }
         if app.carried is .Some(c) { draw_carried(app, mut v, c) }
         if app.finding { draw_find(app, mut v, w) }
@@ -140,7 +140,7 @@ priv fn paint_block(app: App, mut v: ui.View<Msg>, i: u64, x: f32, y: f32) {
     if app.caret is .Some(c) && c.laid == i && app.page_focus && blink_half(app.now, app.blink_from) == 0 {
         let _ = v.paint_rect(ui.PaintRect { at: rect(x + c.x - 0.75, y + c.y, 1.5, c.h), fill: app.ink(.Text) })
     }
-    if own && l.lines.len() == 1 && l.frags.is_empty() && app.tab().blank() && !e.source && e.text.is_empty() {
+    if own && l.lines.len() == 1 && l.frags.is_empty() && app.tab().blank() && !e.source && !app.zen && e.text.is_empty() {
         let f = Frag { x: 0.0, y: 0.0, w: 300.0, text: app.t(.Placeholder), face: DOC, size: 17.0, ink: .Muted }
         put(app, mut v, f, x, y + l.lines[0].base)
     }
@@ -197,7 +197,7 @@ priv fn draw_picture(app: App, mut v: ui.View<Msg>, i: u64, k: u64, x: f32, y: f
         }
     }
     let s = e.selection()
-    let chosen = l.part == e.at && s.from <= f.from && s.to >= f.to && s.from < s.to
+    let chosen = !app.zen && l.part == e.at && s.from <= f.from && s.to >= f.to && s.from < s.to
     if chosen && !resizing {
         placed(mut v, id + 3000000000, x - 3.0, y - f.height - 3.0, w + 6.0, h + 6.0) { mut v =>
             v.rect("chosen", ui.Box { w: .Fixed { pt: w + 6.0 }, h: .Fixed { pt: h + 6.0 }, style: v.style(ui.Style { border_w: 2.0, border: .Some(app.ink(.Accent)), radius: 3.0 }) })

@@ -59,21 +59,23 @@ pub fn draw(app: App, mut v: ui.View<Msg>) {
     let ground = v.style(ui.Style { bg: .Some(app.ink(.Desk)), clip_children: true })
     v.stack(ROOT, ui.Box { h: .Fill, style: ground }) { mut v =>
         v.col("app", ui.Box { h: .Fill }) { mut v =>
-            draw_menu_bar(app, mut v)
-            draw_tabs(app, mut v)
-            draw_toolbar(app, mut v)
-            v.row("body", ui.Box { h: .Fixed { pt: app.area_h() } }) { mut v =>
-                draw_contents(app, mut v)
-                draw_page(app, mut v)
-                draw_imports(app, mut v)
+            if !app.zen {
+                draw_menu_bar(app, mut v)
+                draw_tabs(app, mut v)
+                draw_toolbar(app, mut v)
             }
-            if app.terminal.open { draw_terminal(app, mut v) }
+            v.row("body", ui.Box { h: .Fixed { pt: app.area_h() } }) { mut v =>
+                if !app.zen { draw_contents(app, mut v) }
+                draw_page(app, mut v)
+                if !app.zen { draw_imports(app, mut v) }
+            }
+            if app.terminal.open && !app.zen { draw_terminal(app, mut v) }
         }
         if app.studio.open { draw_studio(app, mut v) }
         if app.dialog != .None { draw_dialog(app, mut v) }
         if app.menu is .Some(menu) { draw_menu(app, mut v, menu) }
         if !app.notice.is_empty() { draw_notice(app, mut v) }
-        shortcuts(app, mut v)
+        if app.zen { zen_shortcuts(app, mut v) } else { shortcuts(app, mut v) }
     }
 }
 
@@ -395,6 +397,7 @@ priv fn shortcuts(app: App, mut v: ui.View<Msg>) {
     }
     v.key(.Char { ch: 'f' }, ui.Mods { cmd: true, opt: true }, .Do(.NoteAdd))
     v.key(.Space, ctrl, .Do(.Palette(false)))
+    for c in [122u32, 90] { v.key(.Char { ch: c }, ui.Mods { opt: true }, .Do(.Zen)) }
     v.key(.Tab, ctrl, .Do(.NextTab))
     v.key(.Tab, both, .Do(.PreviousTab))
     v.key(.PageDown, ctrl, .Do(.NextTab))

@@ -21,7 +21,7 @@ pub enum Command {
     /// The command bar; with true, only the fonts.
     Palette(bool), PaletteMove(i64), PaletteScroll(bool), PaletteRun(u64)
     Settings, Category(u64), CloseDialog, Submit
-    ToggleSource, ShowSource(bool), ToggleContents, ToggleImports, Terminal, TerminalNew, TerminalShow(u64), TerminalClose(u64)
+    Zen, ToggleSource, ShowSource(bool), ToggleContents, ToggleImports, Terminal, TerminalNew, TerminalShow(u64), TerminalClose(u64)
     ZoomIn, ZoomOut, ZoomReset, Language(Locale)
     Format(u16), Heading(u64), List(u64), Callout(Callout), CodeBlock, Rule, Table(TableEdit), InsertTable
     Link, RemoveLink, OpenLinkAt, Picture, Toc, Import
@@ -123,6 +123,9 @@ pub struct App {
     pub flash: Vec<Mark> = []
     pub flash_until: u64 = 0
     pub drag: Drag = .None
+    /// Only the document, to read: see zen.blood.
+    pub zen: bool = false
+    pub zen_source: bool = false
     /// New width of the picture whose corner is being dragged.
     pub resizing: f32 = 0.0
     pub cursor: ui.PointerCursor = .Default
@@ -192,10 +195,12 @@ pub const BAR_H: f32 = 45.0
 pub const TOP: f32 = 111.0
 
 pub fn App.narrow(app: App) -> bool { app.width < 900.0 }
-pub fn App.left_w(app: App) -> f32 { if app.session.contents_open { std.num.clamp(app.width * 0.22, 190.0, 280.0) } else { 41.0 } }
-pub fn App.right_w(app: App) -> f32 { if app.session.imports_open && !app.narrow() { std.num.clamp(app.width * 0.18, 170.0, 230.0) } else { 41.0 } }
+pub fn App.left_w(app: App) -> f32 { if app.zen { 0.0 } else if app.session.contents_open { std.num.clamp(app.width * 0.22, 190.0, 280.0) } else { 41.0 } }
+pub fn App.right_w(app: App) -> f32 { if app.zen { 0.0 } else if app.session.imports_open && !app.narrow() { std.num.clamp(app.width * 0.18, 170.0, 230.0) } else { 41.0 } }
 pub fn App.area_w(app: App) -> f32 { std.num.max(app.width - app.left_w() - app.right_w(), 200.0) }
-pub fn App.area_h(app: App) -> f32 { std.num.max(app.height - TOP - app.terminal.height_now(), 80.0) }
+/// Where the page begins.
+pub fn App.top(app: App) -> f32 { if app.zen { 0.0 } else { TOP } }
+pub fn App.area_h(app: App) -> f32 { std.num.max(app.height - (if app.zen { 0.0 } else { TOP + app.terminal.height_now() }), 80.0) }
 
 /// Where the text starts in the page area, and how wide it is.
 pub fn App.column(app: App) -> (f32, f32) {
@@ -218,7 +223,7 @@ pub fn App.refresh(mut app: App) needs { Metrics } {
     app.tabs[app.active].editor.wake()
     let (_, width) = app.column()
     let words = app.words()
-    let look = Look { width, version: app.look_version }
+    let look = Look { width, version: app.look_version, plain: app.zen }
     app.tabs[app.active].editor.refresh(mut app.set, look, words)
     let most = app.scroll_most()
     let scroll = app.tabs[app.active].editor.scroll

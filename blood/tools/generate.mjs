@@ -78,6 +78,7 @@ const OWN_WORDS = {
   calloutImportant: ['Important', 'Importante'],
   calloutWarning: ['Warning', 'Avviso'],
   calloutCaution: ['Caution', 'Attenzione'],
+  zen: ['Zen mode', 'Modalità zen'],
   palette: ['Command bar…', 'Barra dei comandi…'],
   paletteKey: ['Ctrl+Space', 'Ctrl+Spazio'],
   paletteHint: ['Search a command', 'Cerca un comando'],

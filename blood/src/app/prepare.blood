@@ -36,9 +36,9 @@ pub fn App.prepare(mut app: App) needs { Metrics } {
         let s = e.selection()
         for f in e.page.laids[chosen[0].laid].frags { if f.kind == .Image && s.from <= f.from && s.to >= f.to && std.f32.abs(f.w - chosen[0].w) < 2.0 { chosen.clear(); caret = .None; break } }
     }
-    app.caret = move caret
+    app.caret = if app.zen { .None } else { move caret }
     app.chosen_in = move chosen
-    app.ghosts = move ghosts
+    app.ghosts = if app.zen { [] } else { move ghosts }
 }
 
 priv fn make_ghosts(e: Editor, mut set: Setter, mut out: Vec<Ghost>) needs { Metrics } {

@@ -1,0 +1,82 @@
+/// Zen: only the document, chapters and all, as if it was one. It can be read, searched and copied, not changed.
+namespace momark
+
+/// What is at the top stays there, also if the chapters lose their frames or get them back.
+pub fn App.set_zen(mut app: App, on: bool) needs { std.sys.Fs, Metrics } {
+    if app.zen == on { return }
+    let i = app.active
+    if on {
+        app.zen_source = app.editor().source
+        if app.zen_source { app.show_source(false) }
+        app.tabs[i].editor.close_hole()
+    }
+    app.refresh()
+    let place: Option<(u64, u64, f32)> = .None
+    for l in app.editor().page.laids {
+        if l.kind == .Open || l.y + l.h + PAGE_TOP <= app.editor().scroll { continue }
+        // From the start, it stays at the start.
+        if app.editor().scroll > 0.0 { place = .Some((l.part, l.block, l.y - app.editor().scroll)) }
+        break
+    }
+    app.zen = on
+    app.finding = false
+    app.marks.clear()
+    app.flash.clear()
+    app.hint = ""
+    app.menu = .None
+    app.dialog = .None
+    app.terminal.focused = false
+    app.on_picture = .None
+    app.focus = .Some(page_id())
+    app.refresh()
+    if place is .Some(p) { for l in app.editor().page.laids { if l.kind != .Open && l.part == p.0 && l.block == p.1 { app.tabs[i].editor.scroll = std.num.clamp(l.y - p.2, 0.0, app.scroll_most()); break } } }
+    if !on && app.zen_source { app.show_source(true) }
+}
+
+/// Without the empty paragraph that is there only for the cursor.
+priv fn Editor.close_hole(mut e: Editor) {
+    e.picked = .None
+    let at = e.head
+    for b in e.main().blocks {
+        if b.hole && e.head >= b.span.from && e.head <= b.span.to { break }
+        if !b.hole && b.lines.len() > 0 { at = b.lines[b.lines.len() - 1].to }
+    }
+    if e.block_at(e.head) is .Some(k) && e.main().blocks[k].hole { e.go(at, false); e.read() }
+}
+
+/// The commands that only look.
+pub fn App.zen_allows(app: App, command: Command) -> bool {
+    match command {
+        .Zen | .Copy | .SelectAll | .Find | .FindNext | .FindPrevious | .FindClose | .ZoomIn | .ZoomOut | .ZoomReset | .GoEntry(_) => true
+        .NextTab | .PreviousTab | .SelectTab(_) | .TabNumber(_) | .LastTab => true
+        // Questions, as when the window is closed.
+        .CloseWindow | .Answer(_) | .CloseDialog | .Submit | .None => true
+        _ => app.dialog != .None
+    }
+}
+
+/// The keys go through the page: there is no cursor to move.
+pub fn App.zen_key(mut app: App, key: ui.KeyIn, mods: ui.Mods) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Chooser, Metrics, ui.WindowHost } {
+    let page = app.area_h() * 0.9
+    let by: f32 = match key {
+        .Up => -60.0, .Down => 60.0, .PageUp => 0.0 - page, .PageDown => page, .Space => if mods.shift { 0.0 - page } else { page }
+        .Home => -1.0e9, .End => 1.0e9
+        .Escape => { app.run(if app.finding { .FindClose } else { .Zen }); return }
+        _ => return
+    }
+    let i = app.active
+    app.tabs[i].editor.scroll = std.num.clamp(app.editor().scroll + by, 0.0, app.scroll_most())
+}
+
+pub fn zen_shortcuts(app: App, mut v: ui.View<Msg>) {
+    if app.menu.is_some() || app.dialog != .None { return }
+    if app.finding {
+        v.key(.Escape, ui.Mods {}, .Do(.FindClose))
+        v.key(.Enter, ui.Mods {}, .Do(.FindNext))
+        v.key(.Enter, ui.Mods { shift: true }, .Do(.FindPrevious))
+    }
+    for c in [122u32, 90] { v.key(.Char { ch: c }, ui.Mods { opt: true }, .Do(.Zen)) }
+    let ctrl = ui.Mods { cmd: true }
+    let keys: [(u32, Command); 7] = [('c', .Copy), ('a', .SelectAll), ('f', .Find), ('+', .ZoomIn), ('=', .ZoomIn), ('-', .ZoomOut), ('0', .ZoomReset)]
+    for k in keys { v.key(.Char { ch: k.0 }, ctrl, .Do(k.1.clone())) }
+}

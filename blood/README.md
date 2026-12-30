@@ -53,6 +53,8 @@ imported in its place; the notes and the addresses that it needs go with it (`sr
 Ctrl+Space opens the command bar: all commands with their group and keys, found by some of their letters, in
 Italian or in English; those that cannot be used now are grey (`src/app/palette.blood`, `src/core/fuzzy.blood`).
 
+Alt+Z is zen: only the document, chapters and all, as if it was one; to read, not to change (`src/app/zen.blood`).
+
 ## Compared
 
 | | Electron | Blood |

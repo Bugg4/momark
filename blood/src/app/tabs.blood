@@ -22,6 +22,7 @@ pub fn App.select(mut app: App, index: u64) {
     app.tabs[index].editor.wake()
     if index != app.active { app.dialog = .None; app.finding = false; app.marks.clear(); app.flash.clear() }
     app.active = index
+    if app.zen && app.tabs[index].editor.source { app.tabs[index].editor.source = false; app.tabs[index].editor.page = Page {}; app.tabs[index].editor.read() }
     app.menu = .None
     app.glow = .None
     app.focus = .Some(page_id())

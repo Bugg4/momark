@@ -10,9 +10,10 @@ pub struct Page {
     pub height: f32 = 0.0
 }
 
-/// What the look of a page depends on, besides its text.
+/// What the look of a page depends on, besides its text. A `plain` one does not show what is a chapter, or left
+/// out of the contents: nothing but the document.
 @derive(Copy, Eq)
-pub struct Look { pub width: f32, pub size: f32 = 17.0, pub version: u64 = 0 }
+pub struct Look { pub width: f32, pub size: f32 = 17.0, pub version: u64 = 0, pub plain: bool = false }
 
 const HEADINGS: [f32; 6] = [2.0, 1.5, 1.22, 1.05, 0.95, 0.95]
 const ITEM_INDENT: f32 = 28.0
@@ -35,6 +36,7 @@ pub fn compose(mut set: Setter, w: Whole, look: Look, words: Words, move old: Pa
     let prev: Option<(u64, u64)> = .None
     for index in 0..w.steps.len() {
         let step = w.steps[index]
+        if look.plain && (step.kind == .Open || step.kind == .Close) { prev = .None; continue }
         if step.kind == .Close {
             let i = open.len() - 1
             let top = open[i].1
@@ -129,7 +131,7 @@ pub fn shares_list(a: Block, b: Block) -> bool {
 
 priv fn laid_key(w: Whole, step: Step, b: Block, p: Part, look: Look, before: Option<u64>, gap: f32) -> u64 {
     let h = hash_text(p.text[b.span.from..b.span.to])
-    let extra = "${step.number} ${look.width.to_u64()} ${(look.size * 8.0).to_u64()} ${look.version} ${gap.to_u64()} ${w.settings.justify} ${b.omitted} ${b.fit} ${step.part} ${b.kind == .Heading}"
+    let extra = "${step.number} ${look.width.to_u64()} ${(look.size * 8.0).to_u64()} ${look.version} ${gap.to_u64()} ${w.settings.justify} ${b.omitted} ${b.fit} ${step.part} ${b.kind == .Heading} ${look.plain}"
     for level in b.path {
         let first = !(before is .Some(o) && has_level(p.blocks[o], level.id))
         extra.push(" ${level.callout.name()} ${level.number} $first ${level.marker.len()}")
@@ -244,7 +246,7 @@ priv fn lay_block(mut set: Setter, w: Whole, step: Step, look: Look, words: Word
                 flow.width = std.num.max(60.0, flow.width - taken)
             }
             out.h = lay_text(mut set, mut out, p.text, p.inlines[step.block][0], b.lines[0].from, 0.0, flow, w.notes, step.part, p.path)
-            if b.omitted {
+            if b.omitted && !look.plain {
                 let last = out.lines[out.lines.len() - 1]
                 out.frags.push(label(mut set, "⊘", last.x + last.w + flow.size * 0.35, last.base - flow.size * 0.06, flow.size * 0.9, UI_REGULAR, .Muted))
             }

@@ -50,6 +50,7 @@ pub fn App.menu_items(app: App, menu: Menu) -> Vec<MenuItem> {
         }
         .View => {
             items.push(item("${app.t(.ViewDocument)} / ${app.t(.ViewSource)}", "Ctrl+E", .ToggleSource))
+            items.push(item(app.t(.Zen), "Alt+Z", .Zen))
             items.push(choice(app.t(.TocPanel), app.session.contents_open, .ToggleContents))
             items.push(choice(app.t(.Imports), app.session.imports_open, .ToggleImports))
             items.push(item(app.t(.Terminal), app.t(.TerminalKey), .Terminal))
