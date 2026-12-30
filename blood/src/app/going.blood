@@ -77,7 +77,7 @@ pub fn App.follow_note(mut app: App, part: u64, label: str, to_text: bool) needs
             if in_note(p.blocks[laid.block]) { continue }
             for k in 0..laid.frags.len() { if laid.frags[k].kind == .Note && p.text[laid.frags[k].from..laid.frags[k].to] == "[^$label]" { found = .Some((n, k)); break } }
         } else {
-            for level in p.blocks[laid.block].path { if level.kind == .Note && p.text[level.label.from..level.label.to] == label { found = .Some((n, 0)) } }
+            if p.note_name(laid.block) == label { found = .Some((n, 0)) }
         }
     }
     let .Some(place) = found else { return }

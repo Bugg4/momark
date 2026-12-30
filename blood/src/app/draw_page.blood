@@ -38,7 +38,7 @@ pub fn draw_page(app: App, mut v: ui.View<Msg>) {
             let (top, tall) = app.thumb()
             let _ = v.paint_rect(ui.PaintRect { at: rect(w - 11.0, top + 2.0, 8.0, tall - 4.0), fill: ui.Color.with_alpha(app.ink(.Muted), if app.drag is .Scroll { .. } { 0.8 } else { 0.45 }), radius: 4.0 })
         }
-        if app.tab().blank() && !e.source { draw_recent(app, mut v, left) }
+        if app.tab().blank() && !e.source { draw_recent(app, mut v) }
         // What is made of other elements comes after what is painted.
         for i in 0..e.page.laids.len() {
             let l = e.page.laids[i]
@@ -222,12 +222,11 @@ priv fn draw_carried(app: App, mut v: ui.View<Msg>, c: view Carried) {
     }
 }
 
-priv fn draw_recent(app: App, mut v: ui.View<Msg>, left: f32) {
+priv fn draw_recent(app: App, mut v: ui.View<Msg>) {
     let list = app.recent_shown()
     if list.is_empty() { return }
     let w = std.num.min(560.0, app.area_w() - 48.0)
     let x = (app.area_w() - w) / 2.0
-    let _ = left
     let head = Frag { x: 0.0, y: 0.0, w, text: app.t(.Recent), face: UI_SEMIBOLD, size: 13.0, ink: .Muted }
     put(app, mut v, head, x + 10.0, RECENT_TOP - 12.0)
     for i in 0..list.len() {

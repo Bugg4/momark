@@ -45,7 +45,6 @@ pub enum Icon {
     PanelLeftOpen
     PanelRightClose
     PanelRightOpen
-    SquareTerminal
     Type
     AppWindow
     Info
@@ -59,7 +58,7 @@ pub enum Icon {
     DeleteColumn
 }
 
-pub const ICONS: [Icon; 53] = [
+pub const ICONS: [Icon; 52] = [
     .FilePlus
     .FolderOpen
     .Save
@@ -101,7 +100,6 @@ pub const ICONS: [Icon; 53] = [
     .PanelLeftOpen
     .PanelRightClose
     .PanelRightOpen
-    .SquareTerminal
     .Type
     .AppWindow
     .Info
@@ -158,7 +156,6 @@ pub fn Icon.shapes(icon: Icon) -> str {
         .PanelLeftOpen => r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/><path d="m14 9 3 3-3 3"/>"#
         .PanelRightClose => r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m8 9 3 3-3 3"/>"#
         .PanelRightOpen => r#"<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M15 3v18"/><path d="m10 15-3-3 3-3"/>"#
-        .SquareTerminal => r#"<path d="m7 11 2-2-2-2"/><path d="M11 13h4"/><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>"#
         .Type => r#"<path d="M12 4v16"/><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2"/><path d="M9 20h6"/>"#
         .AppWindow => r#"<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M14 4v4"/><path d="M18 4v4"/><path d="M2 8h20"/>"#
         .Info => r#"<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>"#

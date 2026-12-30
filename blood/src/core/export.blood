@@ -235,8 +235,7 @@ priv fn write_notes(x: Exporter) -> Vec<str> {
         let p = x.whole.parts[index]
         for i in 0..p.blocks.len() {
             if !in_note(p.blocks[i]) || (i > 0 && same_note(p.blocks[i - 1], p.blocks[i])) { continue }
-            let label = Span {}
-            for level in p.blocks[i].path { if level.kind == .Note { label = level.label } }
+            let label = label_of_note(p.blocks[i])
             let n = x.whole.notes.lookup(note_key(index, p.text[label.from..label.to])) ?? 0
             let to = note_end(p, i).0
             let edits: Vec<Edit> = []

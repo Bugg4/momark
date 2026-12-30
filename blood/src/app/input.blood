@@ -242,9 +242,7 @@ priv fn App.press(mut app: App, x: f32, y: f32, clicks: u32, mods: ui.Mods, left
             .Check(at) => { app.tabs[i].editor.check(at); app.refresh(); return }
             .Entry(n) => { app.run(.GoEntry(n)); return }
             .NoteBack => {
-                let p = app.editor().whole.parts[part]
-                let label = ""
-                for level in p.blocks[block].path { if level.kind == .Note { label = p.text[level.label.from..level.label.to].clone() } }
+                let label = app.editor().whole.parts[part].note_name(block)
                 app.follow_note(part, label, true)
                 return
             }
@@ -426,11 +424,10 @@ priv fn App.point_at(mut app: App, x: f32, y: f32) {
         if what == .Image { app.on_picture = .Some((u.laid, k)); app.cursor = .Default }
         if what == .Note {
             app.cursor = .Pointer
-            let label = app.editor().whole.parts[part].text[from + 2..to - 1].clone()
+            let p = app.editor().whole.parts[part]
+            let label = p.text[from + 2..to - 1].clone()
             let hint = ""
-            for b in app.editor().whole.parts[part].blocks { for level in b.path {
-                if level.kind == .Note && app.editor().whole.parts[part].text[level.label.from..level.label.to] == label && b.lines.len() > 0 { hint = plain_text(joined(app.editor().whole.parts[part].text, b, " ")) }
-            } }
+            for k in 0..p.blocks.len() { if p.blocks[k].lines.len() > 0 && p.note_name(k) == label { hint = plain_text(joined(p.text, p.blocks[k], " ")) } }
             app.hint = move hint
         }
         if link > 0 { if app.ctrl { app.cursor = .Pointer }; app.hint = app.t(.LinkHint) }

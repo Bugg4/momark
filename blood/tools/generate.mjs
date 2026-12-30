@@ -29,7 +29,7 @@ writeFileSync(new URL('patterns.blood', out), patterns)
 const ICONS = `file-plus folder-open save undo-2 redo-2 bold italic underline strikethrough code list list-ordered
 list-checks quote square-code link image table minus table-of-contents file-input search settings text-align-start
 text-align-center text-align-end move-horizontal wrap-text trash-2 x plus check chevron-down chevron-right chevron-up
-file-text file-x panel-left-close panel-left-open panel-right-close panel-right-open square-terminal type app-window info lightbulb
+file-text file-x panel-left-close panel-left-open panel-right-close panel-right-open type app-window info lightbulb
 message-square-warning triangle-alert octagon-alert`.split(/\s+/)
 const path = (d) => ['path', { d }]
 const cells = (rows) => ['rect', { x: '3', y: '3', width: rows ? '18' : '10', height: rows ? '10' : '18', rx: '1' }]
@@ -67,7 +67,9 @@ function pascal(name) {
 const { translator } = await import(new URL('src/shared/i18n.ts', root))
 const source = readFileSync(new URL('src/shared/i18n.ts', root), 'utf8')
 const english = source.slice(source.indexOf('const en = {'), source.indexOf('export type Messages'))
-const keys = [...english.matchAll(/^  (\w+):/gm)].map((match) => match[1])
+const NOT_HERE = `terminalResize dropFailed languageChanged addToDictionary documentFiles markdownFiles formatWord images
+allFiles textStyle tocHint importHint viewHint expand collapse loading sourceOnly`.split(/\s+/)
+const keys = [...english.matchAll(/^  (\w+):/gm)].map((match) => match[1]).filter((key) => !NOT_HERE.includes(key))
 // What only this version has: English, Italian.
 const OWN_WORDS = {
   quoteHint: ['Quote or callout', 'Citazione o riquadro'],

@@ -89,10 +89,8 @@ pub fn read_part(text: str, path: str, from: u64, hole: Option<u64>) -> Part {
 priv fn follow(mut w: Whole, part: u64, mut chain: Vec<str>, chapters: Map<str, str>, mut counter: Counter, hole: Option<u64>, current: u64) {
     for i in 0..w.parts[part].blocks.len() {
         let kind = w.parts[part].blocks[i].kind
-        let is_note = false
-        for level in w.parts[part].blocks[i].path { if level.kind == .Note { is_note = true } }
         // Notes of chapters are listed at the end, with the others.
-        if is_note && part > 0 { continue }
+        if part > 0 && in_note(w.parts[part].blocks[i]) { continue }
         if kind == .Comment || kind == .LinkDef { continue }
         if kind == .Toc {
             if part > 0 { continue }
@@ -187,9 +185,7 @@ priv fn number_notes(mut w: Whole) {
             let b = w.parts[part].blocks[i]
             if !in_note(b) { continue }
             refer(w.parts[part], part, i, mut late)
-            for level in b.path {
-                if level.kind == .Note { unused.push(note_key(part, w.parts[part].text[level.label.from..level.label.to])) }
-            }
+            unused.push(note_key(part, w.parts[part].note_name(i)))
         }
     }
     for list in [move keys, move late, move unused] {
@@ -201,21 +197,20 @@ priv fn number_notes(mut w: Whole) {
     let extra: Vec<(u64, u64, u64)> = []
     for part in 1..std.num.max(1, w.parts.len()) {
         for i in 0..w.parts[part].blocks.len() {
-            for level in w.parts[part].blocks[i].path {
-                if level.kind != .Note { continue }
-                let n = w.notes.lookup(note_key(part, w.parts[part].text[level.label.from..level.label.to])) ?? 0
-                extra.push((n, part, i))
-            }
+            if in_note(w.parts[part].blocks[i]) { extra.push((w.notes.lookup(note_key(part, w.parts[part].note_name(i))) ?? 0, part, i)) }
         }
     }
     extra.sort_by { a, b => a.0.cmp(b.0) }
     for e in extra { w.steps.push(Step { kind: .Note, part: e.1, block: e.2, number: "${e.0}" }) }
 }
 
-pub fn in_note(b: Block) -> bool {
-    for level in b.path { if level.kind == .Note { return true } }
-    false
+/// The label of the note that a block is in; empty if it is in none.
+pub fn label_of_note(b: Block) -> Span {
+    for level in b.path { if level.kind == .Note { return level.label } }
+    Span {}
 }
+pub fn in_note(b: Block) -> bool { !label_of_note(b).is_empty() }
+pub fn Part.note_name(p: Part, block: u64) -> str { let label = label_of_note(p.blocks[block]); p.text[label.from..label.to].clone() }
 
 priv fn refer(p: Part, part: u64, block: u64, mut keys: Vec<str>) {
     for line in p.inlines[block] {

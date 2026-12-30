@@ -70,7 +70,7 @@ pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) ->
         // As another program would.
         "write" => { let to = rest.find(" ") ?? rest.len(); let _ = try std.sys.Fs.write(rest[0..to], std.bytes.of_str(rest[std.num.min(to + 1, rest.len())..rest.len()])) }
         "chosen" => { app.chosen([rest.clone()]); app.prepare(); w.invalidate() }
-        "do" => { app.run(command_named(rest)); app.prepare(); w.invalidate() }
+        "do" => { app.run(command_named(rest, app.editor().whole.settings)); app.prepare(); w.invalidate() }
         "shot" => {
             // Twice: the first may only have measured.
             for _ in 0..2 { w.invalidate(); let kind = w.step_host_with(app, mut sh, draw); let _ = sh.present_offscreen(mut w, kind, false) }
@@ -82,12 +82,12 @@ pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) ->
     true
 }
 
-priv fn command_named(name: str) -> Command {
+priv fn command_named(name: str, s: DocSettings) -> Command {
     match name {
         "source" => .ToggleSource, "settings" => .Settings, "find" => .Find, "terminal" => .Terminal, "link" => .Link, "note" => .NoteAdd, "file" => .OpenMenu(.File), "quotes" => .OpenMenu(.Quote), "quote" => .Callout(.None), "callout" => .Callout(.Warning)
         "save" => .Save, "saveas" => .SaveAs, "export" => .Export, "picture" => .Picture, "import" => .Import, "new" => .NewTab, "close" => .CloseActive, "english" => .Language(.En), "table" => .InsertTable
         "bullets" => .List(0), "numbers" => .List(1), "tasks" => .List(2), "h2" => .Heading(2), "h0" => .Heading(0)
-        "numbering" => .Category(2), "all" => .SelectAll, "justify" => .Justify(true), "georgia" => .Font("Liberation Serif"), "fonts" => .OpenMenu(.Fonts), "word" => .ImportWord, "closewindow" => .CloseWindow
+        "numbering" => .Category(2), "all" => .SelectAll, "justify" => .Set(DocSettings { justify: true, ..s.clone() }), "georgia" => .Set(DocSettings { font: "Liberation Serif", ..s.clone() }), "fonts" => .OpenMenu(.Fonts), "word" => .ImportWord, "closewindow" => .CloseWindow
         _ => .None
     }
 }

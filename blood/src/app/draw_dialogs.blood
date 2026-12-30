@@ -18,10 +18,10 @@ priv fn App.settings_shown(app: App) -> Vec<Setting> {
     let from = app.with(.Heading, "level", "${app.number_from()}")
     let all: Vec<Setting> = [
         Setting { category: 0, label: .Font, hint: .FontHint, menu: .Some(.Fonts), value: if s.font.is_empty() { app.t(.FontDefault) } else { s.font.clone() } }
-        Setting { category: 0, label: .Justify, hint: .JustifyHint, on: s.justify, toggle: .Justify(!s.justify) }
+        Setting { category: 0, label: .Justify, hint: .JustifyHint, on: s.justify, toggle: .Set(DocSettings { justify: !s.justify, ..s.clone() }) }
         Setting { category: 1, label: .TocDepth, hint: .TocDepthHint, menu: .Some(.TocDepth), value: move heading }
-        Setting { category: 1, label: .TocSelf, hint: .TocSelfHint, on: s.toc.own, toggle: .TocOwn(!s.toc.own) }
-        Setting { category: 1, label: .TocFigures, hint: .TocFiguresHint, on: s.toc.pictures, toggle: .TocPictures(!s.toc.pictures) }
+        Setting { category: 1, label: .TocSelf, hint: .TocSelfHint, on: s.toc.own, toggle: .Set(DocSettings { toc: TocOptions { own: !s.toc.own, ..s.toc }, ..s.clone() }) }
+        Setting { category: 1, label: .TocFigures, hint: .TocFiguresHint, on: s.toc.pictures, toggle: .Set(DocSettings { toc: TocOptions { pictures: !s.toc.pictures, ..s.toc }, ..s.clone() }) }
         Setting { category: 2, label: .Numbering, hint: .NumberingHint, menu: .Some(.Numbering), value: match s.numbering { .Some(n) => pattern_sample(n.pattern), .None => app.t(.NumberingOff) } }
         Setting { category: 2, label: .NumberingFrom, hint: .NumberingFromHint, menu: .Some(.NumberFrom), value: move from, off: s.numbering.is_none() }
         Setting { category: 3, label: .Autosave, hint: .AutosaveHint, menu: .Some(.Autosave), value: app.minutes(app.session.autosave) }

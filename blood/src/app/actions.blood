@@ -202,18 +202,7 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
             app.look_version += 1
             app.session_due = app.now
         }
-        .Justify(on) => { let s = app.editor().whole.settings.clone(); s.justify = on; app.set_settings(s) }
-        .Font(name) => { let s = app.editor().whole.settings.clone(); s.font = name.clone(); app.set_settings(s) }
-        .TocDepth(n) => { let s = app.editor().whole.settings.clone(); s.toc.depth = n; app.set_settings(s) }
-        .TocOwn(on) => { let s = app.editor().whole.settings.clone(); s.toc.own = on; app.set_settings(s) }
-        .TocPictures(on) => { let s = app.editor().whole.settings.clone(); s.toc.pictures = on; app.set_settings(s) }
-        .NumberWith(pattern) => {
-            let s = app.editor().whole.settings.clone()
-            let from = app.number_from()
-            s.numbering = match pattern { .Some(p) => .Some(Numbering { pattern: p, from }), .None => .None }
-            app.set_settings(s)
-        }
-        .NumberFrom(n) => { let s = app.editor().whole.settings.clone(); if s.numbering is .Some(own) { s.numbering = .Some(Numbering { pattern: own.pattern, from: n }) }; app.set_settings(s) }
+        .Set(settings) => app.set_settings(settings)
         .Autosave(n) => { app.session.autosave = n; app.session_due = app.now }
         .GoEntry(n) => { app.reveal(n); follow = false; app.focus = .Some(page_id()) }
         .OpenPart(part) => { let path = app.editor().whole.parts[part].path.clone(); if app.editor().whole.parts[part].problem != .Missing { app.open_path(path, true) } }

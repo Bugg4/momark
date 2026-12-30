@@ -293,8 +293,8 @@ pub fn Builder.read(mut b: Builder, part: u64, from: u64) -> Vec<u64> {
         let after: Vec<u64> = []
         for k in b.beside { flow(b.tree(part), k, mut after) }
         for i in 0..after.len() { let _ = try queue.insert(q + i, after[i]) }
-        if b.tree(part).child(node, "w:pPr/w:rPr/w:del").is_some() { for x in pieces { carried.push(copy(x)) }; continue }
-        if carried.len() > 0 { for x in pieces { carried.push(copy(x)) }; pieces = move std.mem.take(mut carried) }
+        if b.tree(part).child(node, "w:pPr/w:rPr/w:del").is_some() { for x in pieces { carried.push(x.clone()) }; continue }
+        if carried.len() > 0 { for x in pieces { carried.push(x.clone()) }; pieces = move std.mem.take(mut carried) }
         b.paragraph(part, node, move pieces, mut open, mut out)
         if part == 0 && b.diagrams.lookup(node) is .Some(lines) {
             for line in lines { b.item(line.0, false, "typed", 1, [Piece { text: line.1.clone() }], mut open, mut out) }
@@ -302,14 +302,13 @@ pub fn Builder.read(mut b: Builder, part: u64, from: u64) -> Vec<u64> {
     }
     out
 }
-pub fn copy(p: Piece) -> Piece { Piece { kind: p.kind, text: p.text.clone(), style: p.style, link: p.link.clone(), alt: p.alt.clone(), width: p.width, floating: p.floating } }
 
 priv fn Builder.paragraph(mut b: Builder, part: u64, node: u64, move pieces: Vec<Piece>, mut open: Vec<Open>, mut out: Vec<u64>) {
     let none = Info {}
     let marks = move std.mem.take(mut b.marks)
     let known = part == 0 && b.infos.contains(node)
     let (is_contents, is_title_of, is_title, is_quote, is_code, continues, level) = if known && b.infos.get_view(node) is .Some(i) { (i.is_contents, i.is_contents_title, i.is_title, i.is_quote, i.is_code, i.continues, i.heading) } else { (false, false, false, false, false, false, none.heading) }
-    let place: Option<ItemPlace> = if known && b.infos.get_view(node) is .Some(i) { copy_place(i.list) } else { .None }
+    let place: Option<ItemPlace> = if known && b.infos.get_view(node) is .Some(i) { i.list.clone() } else { .None }
     if is_contents {
         if !b.has_contents { out.push(b.add(Made { kind: .Toc })) }
         b.has_contents = true
@@ -325,7 +324,7 @@ priv fn Builder.paragraph(mut b: Builder, part: u64, node: u64, move pieces: Vec
         open.clear()
         let words: Vec<Piece> = []
         let pictures: Vec<Piece> = []
-        for p in pieces { if p.kind == .Picture { pictures.push(copy(p)) } else if p.kind == .Break { words.push(Piece { text: " " }) } else { words.push(copy(p)) } }
+        for p in pieces { if p.kind == .Picture { pictures.push(p.clone()) } else if p.kind == .Break { words.push(Piece { text: " " }) } else { words.push(p.clone()) } }
         drop_uniform(mut words, momark.BOLD | momark.ITALIC | momark.UNDER)
         let id = b.add(Made { kind: .Heading, pieces: move words, depth: if is_title { 0 } else { std.num.min(level ?? 1, 6) } })
         b.heads.push(Head { block: id, number: move place })
@@ -354,14 +353,11 @@ priv fn Builder.paragraph(mut b: Builder, part: u64, node: u64, move pieces: Vec
     // Pictures beside the text go before it.
     let beside: Vec<Piece> = []
     let rest: Vec<Piece> = []
-    for p in pieces { if p.floating { beside.push(copy(p)) } else { rest.push(copy(p)) } }
+    for p in pieces { if p.floating { beside.push(p.clone()) } else { rest.push(p.clone()) } }
     if beside.len() > 0 { out.push(b.add(Made { kind: .Para, pieces: move beside })) }
     let id = b.add(Made { kind: .Para, pieces: move rest })
     if is_quote { id = b.add(Made { kind: .Quote, kids: [id] }) }
     out.push(id)
-}
-priv fn copy_place(l: Option<ItemPlace>) -> Option<ItemPlace> {
-    if l is .Some(p) { .Some(ItemPlace { key: p.key.clone(), level: p.level, ordered: p.ordered, number: p.number, format: ListLevel { format: p.format.format.clone(), text: p.format.text.clone(), start: p.format.start } }) } else { .None }
 }
 
 priv fn Builder.item(mut b: Builder, level: u64, ordered: bool, key: str, start: u64, move pieces: Vec<Piece>, mut open: Vec<Open>, mut out: Vec<u64>) {
@@ -447,7 +443,7 @@ priv fn Builder.table(mut b: Builder, part: u64, node: u64, mut out: Vec<u64>) {
     if !header && !marked { made.push([]) }
     for r in grid {
         let line: Vec<Vec<Piece>> = []
-        for x in used { line.push(if x < r.len() { [copy(p) for p in r[x].pieces] } else { [] }) }
+        for x in used { line.push(if x < r.len() { [p.clone() for p in r[x].pieces] } else { [] }) }
         made.push(move line)
     }
     out.push(b.add(Made { kind: .Table, rows: move made, aligns: move aligns }))
@@ -483,7 +479,7 @@ priv fn Builder.cell(mut b: Builder, part: u64, node: u64) -> Cell {
             first = false
             if part == 0 && b.infos.get_view(at) is .Some(i) { if i.list is .Some(l) { out.pieces.push(Piece { text: if l.ordered { "${l.number}. " } else { "• " } }) } }
         }
-        for p in own { out.pieces.push(copy(p)) }
+        for p in own { out.pieces.push(p.clone()) }
     }
     out
 }

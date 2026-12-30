@@ -17,7 +17,6 @@ pub enum Say {
     TerminalNew
     TerminalClose
     TerminalHide
-    TerminalResize
     TerminalFailed
     NewTab
     NewWindow
@@ -46,7 +45,6 @@ pub enum Say {
     FindNext
     FindPrevious
     FindClose
-    DropFailed
     Undo
     Redo
     Cut
@@ -58,11 +56,6 @@ pub enum Say {
     ZoomOut
     ZoomReset
     Language
-    LanguageChanged
-    AddToDictionary
-    DocumentFiles
-    MarkdownFiles
-    FormatWord
     ImportMenu
     ImportSaveAs
     ImportFailed
@@ -76,8 +69,6 @@ pub enum Say {
     NoteEquations
     NotePictureFormat
     NoteNumbering
-    Images
-    AllFiles
     Cancel
     Ok
     DontSave
@@ -94,7 +85,6 @@ pub enum Say {
     ExportProblems
     ProblemMissing
     ProblemLoop
-    TextStyle
     Normal
     Heading
     Bold
@@ -116,12 +106,9 @@ pub enum Say {
     Image
     Table
     Toc
-    TocHint
     ImportChapter
-    ImportHint
     ViewSource
     ViewDocument
-    ViewHint
     TableLabel
     AlignLeft
     AlignCenter
@@ -173,8 +160,6 @@ pub enum Say {
     ImportsEmpty
     ImportsPanelShow
     ImportsPanelHint
-    Expand
-    Collapse
     TocPanelHint
     Font
     FontDefault
@@ -200,9 +185,7 @@ pub enum Say {
     ChapterMissing
     ChapterLoop
     ChapterEmpty
-    Loading
     ImportSelf
-    SourceOnly
     QuoteHint
     CalloutNote
     CalloutTip
@@ -228,7 +211,6 @@ pub fn say_en(what: Say) -> str {
         .TerminalNew => "New terminal in the folder of this document"
         .TerminalClose => "Close this terminal"
         .TerminalHide => "Hide the terminal"
-        .TerminalResize => "Drag to resize"
         .TerminalFailed => "The terminal could not be started"
         .NewTab => "New tab"
         .NewWindow => "New window"
@@ -257,7 +239,6 @@ pub fn say_en(what: Say) -> str {
         .FindNext => "Next"
         .FindPrevious => "Previous"
         .FindClose => "Close"
-        .DropFailed => "Only pictures can be dropped here, such as JPG or PNG."
         .Undo => "Undo"
         .Redo => "Redo"
         .Cut => "Cut"
@@ -269,11 +250,6 @@ pub fn say_en(what: Say) -> str {
         .ZoomOut => "Zoom out"
         .ZoomReset => "Normal size"
         .Language => "Language"
-        .LanguageChanged => "The language will change the next time you open MoMark."
-        .AddToDictionary => "Add to dictionary"
-        .DocumentFiles => "Documents"
-        .MarkdownFiles => "Markdown documents"
-        .FormatWord => "Word documents"
         .ImportMenu => "Convert from Word…"
         .ImportSaveAs => "Save the converted document"
         .ImportFailed => "“{name}” could not be converted"
@@ -287,8 +263,6 @@ pub fn say_en(what: Say) -> str {
         .NoteEquations => "equations, left out ({count})"
         .NotePictureFormat => "pictures in a format that cannot be shown here ({count})"
         .NoteNumbering => "the numbers of the headings: the most similar style was chosen"
-        .Images => "Images"
-        .AllFiles => "All files"
         .Cancel => "Cancel"
         .Ok => "OK"
         .DontSave => "Don't save"
@@ -305,7 +279,6 @@ pub fn say_en(what: Say) -> str {
         .ExportProblems => "Exported, but some chapters could not be added"
         .ProblemMissing => "{url}: file not found"
         .ProblemLoop => "{url}: it imports itself"
-        .TextStyle => "Text style"
         .Normal => "Normal text"
         .Heading => "Heading {level}"
         .Bold => "Bold"
@@ -327,12 +300,9 @@ pub fn say_en(what: Say) -> str {
         .Image => "Image"
         .Table => "Table"
         .Toc => "Contents"
-        .TocHint => "Insert a table of contents that updates itself"
         .ImportChapter => "Import"
-        .ImportHint => "Import chapters from other files"
         .ViewSource => "Source"
         .ViewDocument => "Document"
-        .ViewHint => "Switch between the document and its Markdown source"
         .TableLabel => "Table"
         .AlignLeft => "Align column left"
         .AlignCenter => "Center column"
@@ -384,8 +354,6 @@ pub fn say_en(what: Say) -> str {
         .ImportsEmpty => "This document does not import others."
         .ImportsPanelShow => "Show the panel of imported documents"
         .ImportsPanelHint => "The tree of the chapters, on the right."
-        .Expand => "Expand {name}"
-        .Collapse => "Collapse {name}"
         .TocPanelHint => "The table of contents beside the document."
         .Font => "Font"
         .FontDefault => "Default"
@@ -411,9 +379,7 @@ pub fn say_en(what: Say) -> str {
         .ChapterMissing => "File not found: {url}"
         .ChapterLoop => "This file imports itself, so it is not shown again: {url}"
         .ChapterEmpty => "This chapter is empty."
-        .Loading => "Loading…"
         .ImportSelf => "A document cannot import itself."
-        .SourceOnly => "This document cannot be shown formatted, so its source is shown instead."
         .QuoteHint => "Quote or callout"
         .CalloutNote => "Note"
         .CalloutTip => "Tip"
@@ -440,7 +406,6 @@ pub fn say_it(what: Say) -> str {
         .TerminalNew => "Nuovo terminale nella cartella di questo documento"
         .TerminalClose => "Chiudi questo terminale"
         .TerminalHide => "Nascondi il terminale"
-        .TerminalResize => "Trascina per ridimensionare"
         .TerminalFailed => "Non è stato possibile avviare il terminale"
         .NewTab => "Nuova scheda"
         .NewWindow => "Nuova finestra"
@@ -469,7 +434,6 @@ pub fn say_it(what: Say) -> str {
         .FindNext => "Successivo"
         .FindPrevious => "Precedente"
         .FindClose => "Chiudi"
-        .DropFailed => "Qui si possono trascinare solo immagini, per esempio JPG o PNG."
         .Undo => "Annulla"
         .Redo => "Ripeti"
         .Cut => "Taglia"
@@ -481,11 +445,6 @@ pub fn say_it(what: Say) -> str {
         .ZoomOut => "Riduci"
         .ZoomReset => "Dimensione normale"
         .Language => "Lingua"
-        .LanguageChanged => "La lingua cambierà alla prossima apertura di MoMark."
-        .AddToDictionary => "Aggiungi al dizionario"
-        .DocumentFiles => "Documenti"
-        .MarkdownFiles => "Documenti Markdown"
-        .FormatWord => "Documenti Word"
         .ImportMenu => "Converti da Word…"
         .ImportSaveAs => "Salva il documento convertito"
         .ImportFailed => "Impossibile convertire “{name}”"
@@ -499,8 +458,6 @@ pub fn say_it(what: Say) -> str {
         .NoteEquations => "le equazioni, escluse ({count})"
         .NotePictureFormat => "le immagini in un formato che qui non si vede ({count})"
         .NoteNumbering => "i numeri dei titoli: è stato scelto lo stile più simile"
-        .Images => "Immagini"
-        .AllFiles => "Tutti i file"
         .Cancel => "Annulla"
         .Ok => "OK"
         .DontSave => "Non salvare"
@@ -517,7 +474,6 @@ pub fn say_it(what: Say) -> str {
         .ExportProblems => "Esportato, ma alcuni capitoli non sono stati aggiunti"
         .ProblemMissing => "{url}: file non trovato"
         .ProblemLoop => "{url}: importa se stesso"
-        .TextStyle => "Stile del testo"
         .Normal => "Testo normale"
         .Heading => "Titolo {level}"
         .Bold => "Grassetto"
@@ -539,12 +495,9 @@ pub fn say_it(what: Say) -> str {
         .Image => "Immagine"
         .Table => "Tabella"
         .Toc => "Indice"
-        .TocHint => "Inserisci un indice che si aggiorna da solo"
         .ImportChapter => "Importa"
-        .ImportHint => "Importa capitoli da altri file"
         .ViewSource => "Sorgente"
         .ViewDocument => "Documento"
-        .ViewHint => "Passa dal documento al suo sorgente Markdown e viceversa"
         .TableLabel => "Tabella"
         .AlignLeft => "Allinea la colonna a sinistra"
         .AlignCenter => "Centra la colonna"
@@ -596,8 +549,6 @@ pub fn say_it(what: Say) -> str {
         .ImportsEmpty => "Questo documento non ne importa altri."
         .ImportsPanelShow => "Mostra il pannello dei documenti importati"
         .ImportsPanelHint => "L'albero dei capitoli, a destra."
-        .Expand => "Espandi {name}"
-        .Collapse => "Comprimi {name}"
         .TocPanelHint => "L'indice accanto al documento."
         .Font => "Carattere"
         .FontDefault => "Predefinito"
@@ -623,9 +574,7 @@ pub fn say_it(what: Say) -> str {
         .ChapterMissing => "File non trovato: {url}"
         .ChapterLoop => "Questo file importa se stesso, quindi non viene mostrato di nuovo: {url}"
         .ChapterEmpty => "Questo capitolo è vuoto."
-        .Loading => "Caricamento…"
         .ImportSelf => "Un documento non può importare se stesso."
-        .SourceOnly => "Questo documento non può essere mostrato formattato: ecco il sorgente."
         .QuoteHint => "Citazione o riquadro"
         .CalloutNote => "Nota"
         .CalloutTip => "Suggerimento"

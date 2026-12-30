@@ -987,14 +987,11 @@ pub fn Editor.note_text(e: Editor, label: str) -> Option<(str, Span)> {
     let out = ""
     let place: Option<Span> = .None
     for i in 0..p.blocks.len() {
-        for level in p.blocks[i].path {
-            if level.kind != .Note || e.text[level.label.from..level.label.to] != label { continue }
-            if p.blocks[i].lines.is_empty() { continue }
-            let from = p.blocks[i].lines[0].from
-            let to = p.blocks[i].lines[p.blocks[i].lines.len() - 1].to
-            if place is .Some(old) { place = .Some(Span { from: old.from, to }); out.push("\n") } else { place = .Some(Span { from, to }) }
-            out.push(joined(e.text, p.blocks[i], " "))
-        }
+        if p.note_name(i) != label || p.blocks[i].lines.is_empty() { continue }
+        let from = p.blocks[i].lines[0].from
+        let to = p.blocks[i].lines[p.blocks[i].lines.len() - 1].to
+        if place is .Some(old) { place = .Some(Span { from: old.from, to }); out.push("\n") } else { place = .Some(Span { from, to }) }
+        out.push(joined(e.text, p.blocks[i], " "))
     }
     match place { .Some(s) => .Some((move out, s)), .None => .None }
 }
@@ -1048,13 +1045,10 @@ pub fn Editor.remove_note(mut e: Editor, label: str) {
                 edits.push(Edit { from: piece.span.from, to: piece.span.to, text: "" })
             }
         }
-        for level in p.blocks[i].path {
-            if level.kind == .Note && e.text[level.label.from..level.label.to] == label && !(i > 0 && has_level(p.blocks[i - 1], level.id)) {
-                let to = p.blocks[i].span.to
-                for k in i..p.blocks.len() { if has_level(p.blocks[k], level.id) { to = p.blocks[k].span.to } }
-                while byte_at(e.text, to) == '\n' { to += 1 }
-                edits.push(Edit { from: p.blocks[i].span.from, to, text: "" })
-            }
+        if p.note_name(i) == label && !(i > 0 && same_note(p.blocks[i - 1], p.blocks[i])) {
+            let to = note_end(p, i).0
+            while byte_at(e.text, to) == '\n' { to += 1 }
+            edits.push(Edit { from: p.blocks[i].span.from, to, text: "" })
         }
     }
     edits.sort_by { a, b => a.from.cmp(b.from) }
@@ -1091,8 +1085,7 @@ priv fn Editor.tidy_notes(mut e: Editor) {
             }
         }
         if !inside || (i > 0 && same_note(p.blocks[i - 1], p.blocks[i])) { continue }
-        let label = Span {}
-        for level in p.blocks[i].path { if level.kind == .Note { label = level.label } }
+        let label = label_of_note(p.blocks[i])
         let (to, next) = note_end(p, i)
         let own: Vec<Edit> = []
         for k in i..p.blocks.len() {

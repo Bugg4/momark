@@ -70,15 +70,15 @@ pub fn App.open_menu(mut app: App, menu: Menu) {
             for n in 1..7u64 { items.push(choice(app.with(.Heading, "level", "$n"), now == n, .Heading(n))) }
         }
         .Fonts => {
-            items.push(choice(app.t(.FontDefault), s.font.is_empty(), .Font("")))
-            if !s.font.is_empty() && !app.fonts.contains(s.font) { items.push(choice(app.with(.FontMissing, "font", s.font), true, .Font(s.font.clone()))) }
-            for f in app.fonts { items.push(choice(f, f == s.font, .Font(f.clone()))) }
+            items.push(choice(app.t(.FontDefault), s.font.is_empty(), .Set(DocSettings { font: "", ..s.clone() })))
+            if !s.font.is_empty() && !app.fonts.contains(s.font) { items.push(choice(app.with(.FontMissing, "font", s.font), true, .Set(s.clone()))) }
+            for f in app.fonts { items.push(choice(f, f == s.font, .Set(DocSettings { font: f.clone(), ..s.clone() }))) }
         }
-        .TocDepth => for n in 1..7u64 { items.push(choice(app.with(.Heading, "level", "$n"), s.toc.depth == n, .TocDepth(n))) }
-        .NumberFrom => for n in 1..7u64 { items.push(choice(app.with(.Heading, "level", "$n"), app.number_from() == n, .NumberFrom(n))) }
+        .TocDepth => for n in 1..7u64 { items.push(choice(app.with(.Heading, "level", "$n"), s.toc.depth == n, .Set(DocSettings { toc: TocOptions { depth: n, ..s.toc }, ..s.clone() }))) }
+        .NumberFrom => if s.numbering is .Some(own) { for n in 1..7u64 { items.push(choice(app.with(.Heading, "level", "$n"), own.from == n, .Set(DocSettings { numbering: .Some(Numbering { from: n, ..own }), ..s.clone() }))) } }
         .Numbering => {
-            items.push(choice(app.t(.NumberingOff), s.numbering.is_none(), .NumberWith(.None)))
-            for p in PATTERNS { items.push(choice(pattern_sample(p), s.numbering is .Some(n) && n.pattern == p, .NumberWith(.Some(p)))) }
+            items.push(choice(app.t(.NumberingOff), s.numbering.is_none(), .Set(DocSettings { numbering: .None, ..s.clone() })))
+            for p in PATTERNS { items.push(choice(pattern_sample(p), s.numbering is .Some(n) && n.pattern == p, .Set(DocSettings { numbering: .Some(Numbering { pattern: p, from: app.number_from() }), ..s.clone() }))) }
         }
         .Autosave => for n in [0u64, 1, 2, 5, 10, 15] { items.push(choice(app.minutes(n), app.session.autosave == n, .Autosave(n))) }
         .Language => { items.push(choice("Italiano", app.locale == .It, .Language(.It))); items.push(choice("English", app.locale == .En, .Language(.En))) }

@@ -290,7 +290,6 @@ priv fn lay_lines(mut set: Setter, mut out: Laid, units: Vec<Unit>, start: u64, 
 
     let y = top
     let first: u64 = 0
-    let first_chunk: u64 = 0
     for n in 0..breaks.len() + 1 {
         let is_last = n == breaks.len()
         let end_chunk = if is_last { chunks.len() - 1 } else { breaks[n] }
@@ -335,8 +334,6 @@ priv fn lay_lines(mut set: Setter, mut out: Laid, units: Vec<Unit>, start: u64, 
         out.lines.push(Line { x: line_x, y, w: x - line_x, h: height, base, from: line_from, to: std.num.max(line_from, line_to), first: first_frag, last: out.frags.len(), cell })
         y += height
         first = last
-        first_chunk = end_chunk + 1
     }
-    let _ = first_chunk
     y
 }

@@ -26,7 +26,7 @@ pub enum Command {
     NoteAdd, NoteEdit(str), NoteRemove(str)
     GoEntry(u64), OpenPart(u64), RemoveChapter(u64), Omit(u64), Unnumber(u64)
     PictureLabel(u64), PictureOriginal(u64)
-    Justify(bool), Font(str), TocDepth(u64), TocOwn(bool), TocPictures(bool), NumberWith(Option<Pattern>), NumberFrom(u64), Autosave(u64)
+    Set(DocSettings), Autosave(u64)
     Fold(u64)
     OpenMenu(Menu), CloseMenu
     /// The buttons of a question.
