@@ -106,7 +106,7 @@ fn live(mut app: App, mut sh: ui.Window) -> u8 needs { std.os.Libc, std.sys.Stdi
         if app.focus is .Some(id) {
             app.focus = .None
             w.input_with(mut app, .Focus { id }, draw, receive)
-            handle(mut app)
+            handle(mut app, mut w)
             continue
         }
         if step < steps.len() {
@@ -118,7 +118,7 @@ fn live(mut app: App, mut sh: ui.Window) -> u8 needs { std.os.Libc, std.sys.Stdi
         let wait: u64 = if app.terminal.open { 12 } else if app.drag == .Text { 16 } else { 60 }
         let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0u64, 32u64)
         open = sh.poll_inputs_with(wait, mut into, mut w, mut app, text, draw, receive)
-        handle(mut app)
+        handle(mut app, mut w)
         if !open && !app.ended {
             // The button of the window: first the questions about what is not saved.
             app.run(.CloseWindow)
@@ -136,16 +136,24 @@ pub fn receive(mut app: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<
     move cmds
 }
 
-pub fn handle(mut app: App) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Chooser, Metrics, ui.WindowHost } {
+pub fn handle(mut app: App, mut w: ui.Scene<Msg>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Chooser, Metrics, ui.WindowHost } {
+    if !app.inbox.is_empty() { w.invalidate() }
     for msg in move std.mem.take(mut app.inbox) { if !app.ended { on(mut app, msg) } }
 }
 
 fn on(mut app: App, msg: Msg) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Chooser, Metrics, ui.WindowHost } {
     app.now = std.perf.now_ns()
+    // An explanation is for where the mouse was.
+    if msg is .Do(_) { app.hint = "" }
+    if msg is .Page(e) && (e.kind is .Down { .. } || e.kind is .Key { .. } || e.kind is .Text { .. } || e.kind is .Wheel { .. }) { app.hint = "" }
     match msg {
         .Page(e) => app.on_page(e)
         .Term(e) => app.on_term(e)
-        .Do(command) => app.run(command)
+        .Do(command) => {
+            app.run(command)
+            // Menus and buttons give the keyboard back.
+            if !app.ended && app.focus.is_none() && app.menu.is_none() && app.dialog == .None && !app.finding && !app.terminal.focused { app.focus = .Some(page_id()) }
+        }
         .Typed { field, text } => match field {
             .Find => { app.query = text.clone(); app.mark = 0; app.look_for(); app.show_mark() }
             .LinkText | .Answer => app.field_a = text.clone()

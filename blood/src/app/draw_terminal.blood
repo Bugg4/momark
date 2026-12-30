@@ -2,12 +2,14 @@ namespace momark
 
 const TERM_PAPER: u32 = 0x1b1c1f
 const TERM_TEXT: u32 = 0xe4e4e2
+/// Easier to read on dark than the classic ones, whose blue almost disappears. The same as in the other version.
+priv const SIXTEEN: [u32; 16] = [0x2e3436, 0xcc0000, 0x4e9a06, 0xc4a000, 0x3465a4, 0x75507b, 0x06989a, 0xd3d7cf, 0x555753, 0xef2929, 0x8ae234, 0xfce94f, 0x729fcf, 0xad7fa8, 0x34e2e2, 0xeeeeec]
 
 priv fn term_color(c: vt.Color, screen: vt.Terminal, otherwise: u32) -> ui.Color {
     match c {
         .Default => ui.Color.from_rgb(otherwise, 1.0)
         .Rgb { r, g, b } => ui.Color.srgb(r, g, b, 1.0)
-        .Indexed(n) => { let own = screen.palette_color(.Palette(n)); ui.Color.srgb(own.r, own.g, own.b, 1.0) }
+        .Indexed(n) => if n < 16 { ui.Color.from_rgb(SIXTEEN[n.to_u64()], 1.0) } else { let own = screen.palette_color(.Palette(n)); ui.Color.srgb(own.r, own.g, own.b, 1.0) }
     }
 }
 

@@ -352,6 +352,11 @@ priv fn lay_table(mut set: Setter, mut out: Laid, w: Whole, step: Step, flow: Fl
         sum_most += most[c]
         sum_least += least[c]
     }
+    if sum_most < flow.width / 2.0 {
+        // Small tables take half of the page.
+        for c in 0..columns { most[c] *= flow.width / 2.0 / sum_most }
+        sum_most = flow.width / 2.0
+    }
     let widths: Vec<f32> = []
     for c in 0..columns {
         widths.push(if sum_most <= flow.width { most[c] } else if sum_least >= flow.width { least[c] } else {

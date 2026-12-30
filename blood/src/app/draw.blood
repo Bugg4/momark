@@ -16,20 +16,37 @@ pub fn show_icon(app: App, mut v: ui.View<Msg>, icon: Icon, ink: Ink, size: f32)
 pub fn tool(app: App, mut v: ui.View<Msg>, key: str, icon: Icon, label: str, command: Command, on: bool = false, off: bool = false, words: bool = false, up: bool = false) {
     let hover = app.ink(.Hover)
     let style = v.style(ui.Style { radius: 5.0, bg: if on { .Some(app.ink(.AccentSoft)) } else { .None }, hover_bg: if off { .None } else { .Some(if on { app.ink(.AccentSoft) } else { hover }) }, opacity: if off { 0.38 } else { 1.0 } })
-    v.row(key, ui.Box { w: if words { .Hug } else { .Fixed { pt: 32.0 } }, h: .Fixed { pt: 32.0 }, align: .Center, justify: .Center, gap: 6.0, pad: if words { ui.Insets.xy(9.0, 0.0) } else { ui.Insets.all(0.0) }, style }) { mut v =>
+    if words {
+        v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 32.0 }, align: .Center, justify: .Center, gap: 6.0, pad: ui.Insets.xy(9.0, 0.0), style }) { mut v =>
+            if !off { v.on_click(.Do(command.clone())) }
+            v.describe_label(label)
+            show_icon(app, mut v, icon, if on { .Accent } else { .Text }, 18.0)
+            write_text(app, mut v, "words", label.clone(), 14.0, UI_REGULAR, .Text)
+        }
+        return
+    }
+    v.stack(key, ui.Box { w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 32.0 }, style }) { mut v =>
         if !off { v.on_click(.Do(command.clone())) }
         v.describe_label(label)
-        show_icon(app, mut v, icon, if on { .Accent } else { .Text }, 18.0)
-        if words { write_text(app, mut v, "words", label.clone(), 14.0, UI_REGULAR, .Text) }
-        if !words && v.hover_within(v.scope_id()) { tooltip(app, mut v, label, up) }
+        v.row("face", ui.Box { w: .Fixed { pt: 32.0 }, h: .Fixed { pt: 32.0 }, align: .Center, justify: .Center }) { mut v => show_icon(app, mut v, icon, if on { .Accent } else { .Text }, 18.0) }
+        if v.hover_within(v.scope_id()) { tooltip(app, mut v, label, up, side_of(key)) }
     }
 }
 
-pub fn tooltip(app: App, mut v: ui.View<Msg>, label: str, up: bool) {
-    let over = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(app.ink(.Text)), radius: 5.0 })
-    let y: f32 = if up { -34.0 } else { 38.0 }
-    let _ = y
-    v.col("hint", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets.xy(8.0, 5.0), style: over }) { mut v => v.decorative(); write_text(app, mut v, "text", label.clone(), 12.5, UI_REGULAR, .Paper) }
+/// Names must stay in the window: those near its sides grow towards the middle.
+priv fn side_of(key: str) -> ui.Align {
+    match key { "new" | "open" | "save" => .Start, "find" | "settings" | "close" | "imports" | "fold" | "hide" => .End, _ => .Center }
+}
+
+/// Over or under something 32 points large, whatever its own width is.
+pub fn tooltip(app: App, mut v: ui.View<Msg>, label: str, up: bool, side: ui.Align) {
+    let wide = label.char_count().to_f32() * 6.5 + 18.0
+    let over = v.style(ui.Style { overlay: true, blocks_input: false, pad: ui.Insets { left: 0.0, top: if up { 0.0 } else { 38.0 }, right: 0.0, bottom: if up { 38.0 } else { 0.0 } } })
+    // What does not fit goes out on the side away from where it is held.
+    v.col("hint", ui.Box { w: .Fixed { pt: 32.0 }, h: .Fixed { pt: if up { 32.0 } else { 66.0 } }, align: side, justify: if up { .End } else { .Start }, style: over }) { mut v =>
+        v.decorative()
+        v.row("box", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: 27.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { bg: .Some(app.ink(.Text)), radius: 5.0 }) }) { mut v => write_text(app, mut v, "text", label.clone(), 12.5, UI_REGULAR, .Paper) }
+    }
 }
 
 pub fn divider(app: App, mut v: ui.View<Msg>, key: str) {
@@ -98,10 +115,12 @@ priv fn draw_tabs(app: App, mut v: ui.View<Msg>) {
         let t = app.tab()
         let (say, ink): (Say, Ink) = if t.dirty() { (if t.editor.path.is_empty() { .Unsaved } else { .SavedNot }, .Text) } else { (.Saved, .Muted) }
         if !t.blank() {
-            v.row("state", ui.Box { w: .Hug, h: .Fixed { pt: 33.0 }, align: .Center, gap: 5.0 }) { mut v =>
-                if !t.dirty() { show_icon(app, mut v, .Check, .Muted, 15.0) }
-                write_text(app, mut v, "text", app.t(say), 13.0, UI_REGULAR, ink)
-                if v.hover_within(v.scope_id()) && t.dirty() { tooltip(app, mut v, app.t(if t.editor.path.is_empty() { .SavedNever } else { .SavedSoon }), false) }
+            v.stack("state", ui.Box { w: .Hug, h: .Fixed { pt: 33.0 } }) { mut v =>
+                v.row("words", ui.Box { w: .Hug, h: .Fixed { pt: 33.0 }, align: .Center, gap: 5.0 }) { mut v =>
+                    if !t.dirty() { show_icon(app, mut v, .Check, .Muted, 15.0) }
+                    write_text(app, mut v, "text", app.t(say), 13.0, UI_REGULAR, ink)
+                }
+                if v.hover_within(v.scope_id()) && t.dirty() { tooltip(app, mut v, app.t(if t.editor.path.is_empty() { .SavedNever } else { .SavedSoon }), false, .End) }
             }
         }
     }
@@ -239,7 +258,7 @@ priv fn draw_imports(app: App, mut v: ui.View<Msg>) {
     v.col("imports", ui.Box { w: .Fixed { pt: w }, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: 0.0, w: 1.0, h: app.area_h() }, fill: app.ink(.Line) })
         if !open {
-            v.row("shut", ui.Box { pad: ui.Insets.xy(4.0, 6.0) }) { mut v => tool(app, mut v, "open", .PanelRightOpen, app.t(.ImportsShow), .ToggleImports) }
+            v.row("shut", ui.Box { pad: ui.Insets.xy(4.0, 6.0) }) { mut v => tool(app, mut v, "fold", .PanelRightOpen, app.t(.ImportsShow), .ToggleImports) }
             return
         }
         panel_head(app, mut v, .Imports, .PanelRightClose, .ImportsHide, .ToggleImports)
@@ -284,6 +303,11 @@ pub fn cover(app: App, mut v: ui.View<Msg>, key: str, x: f32, y: f32, dim: bool,
     let style = v.style(ui.Style { overlay: true, bg: .Some(if dim { app.ink(.Shade) } else { app.ink(.None) }) })
     v.col(key, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 }, style }) { mut v =>
         v.on_click(.Do(close.clone()))
+        // Only the keys declared here work while the rest is covered.
+        if close == .CloseMenu { v.key(.Escape, ui.Mods {}, .Do(.CloseMenu)) } else {
+            v.key(.Escape, ui.Mods {}, .Do(.CloseDialog))
+            if app.dialog is .Message { .. } { v.key(.Enter, ui.Mods {}, .Do(.Answer(0))) } else if app.dialog != .Settings { v.key(.Enter, ui.Mods {}, .Do(.Submit)) }
+        }
         body(mut v)
     }
 }
@@ -337,12 +361,7 @@ priv fn draw_notice(app: App, mut v: ui.View<Msg>) {
 priv fn shortcuts(app: App, mut v: ui.View<Msg>) {
     let ctrl = ui.Mods { cmd: true }
     let both = ui.Mods { cmd: true, shift: true }
-    if app.menu.is_some() { v.key(.Escape, ui.Mods {}, .Do(.CloseMenu)); return }
-    if app.dialog != .None {
-        v.key(.Escape, ui.Mods {}, .Do(.CloseDialog))
-        if app.dialog is .Message { .. } { v.key(.Enter, ui.Mods {}, .Do(.Answer(0))) } else if app.dialog != .Settings { v.key(.Enter, ui.Mods {}, .Do(.Submit)) }
-        return
-    }
+    if app.menu.is_some() || app.dialog != .None { return }
     if app.finding {
         v.key(.Escape, ui.Mods {}, .Do(.FindClose))
         v.key(.Enter, ui.Mods {}, .Do(.FindNext))

@@ -636,7 +636,7 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
             app.look_for()
             app.nearest_mark()
             app.show_mark()
-            app.focus = .Some(ui.key(ROOT).child("app").child("body").child("page").child("find").child("query"))
+            app.focus = .Some(ui.key(ROOT).child("app").child("body").child("page").child("find").child("bar").child("query"))
             follow = false
         }
         .FindNext | .FindPrevious => {
