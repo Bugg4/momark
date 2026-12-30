@@ -214,6 +214,32 @@ pub fn Editor.replace_selecting(mut e: Editor, from: u64, to: u64, with: str, an
     e.read()
 }
 
+/// Make some changes at once: they are undone together, and the cursor stays on the text where it was.
+pub fn Editor.change(mut e: Editor, move edits: Vec<Edit>) {
+    let own = move edits
+    if own.is_empty() { return }
+    own.sort_by { a, b => a.from.cmp(b.from) }
+    let (from, to) = (own[0].from, own[own.len() - 1].to)
+    let (anchor, head) = (carried(own, e.anchor), carried(own, e.head))
+    let text = apply_edits(e.text, from, to, move own)
+    if text != e.text[from..to] { e.replace_selecting(from, to, text, anchor, head) }
+}
+pub fn Editor.swap(mut e: Editor, from: u64, to: u64, with: str) { e.change([Edit { from, to, text: with.clone() }]) }
+
+/// Where a place goes with some changes, in their order: after what is written there, and to the start of
+/// what is not there any more. Those inside another do not count, as in `apply_edits`.
+pub fn carried(edits: Vec<Edit>, at: u64) -> u64 {
+    let more: i64 = 0
+    let done: u64 = 0
+    for x in edits {
+        if x.from < done { continue }
+        done = x.to
+        if at < x.to { return ((if at > x.from { x.from } else { at }).to_i64() + more).to_u64() }
+        more += x.text.len().to_i64() - (x.to - x.from).to_i64()
+    }
+    (at.to_i64() + more).to_u64()
+}
+
 /// Make the last two changes one, to undo them together.
 pub fn Editor.join_last(mut e: Editor, since: u64) {
     if e.undo.len() <= since + 1 { return }

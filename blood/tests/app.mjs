@@ -190,6 +190,9 @@ const cases = {
     start: { ...BOOK, 'b.md': 'due\n' }, open: ['b.md', 'a.md'], steps: `${TITLE}type X\nkey Ctrl+w\nwait 30\nanswer 1\nwait 30\nkey Ctrl+Shift+t\nwait 30\ntype z\nkey Ctrl+s\nwait 20`,
     files: { 'a.md': 'zuno\n\n!include [Cap](c.md)\n\nfine\n', 'c.md': BOOK['c.md'] },
   },
+  'what is selected stays selected when it becomes a list': { start: { 'a.md': '- [ ] x\n- [x] y\n' }, steps: 'key Shift+Down\ndo numbers\ntype @', text: '1. @y\n' },
+  'points become numbers from 1': { start: { 'a.md': '- a\n- b\n- c\n' }, steps: 'do all\ndo numbers', text: '1. a\n2. b\n3. c\n' },
+  'two lines become one title, and the cursor stays in its word': { start: { 'a.md': 'uno\\\ndue\n' }, steps: 'key Down Right\ndo h2\ntype @', text: '## uno d@ue\n' },
   'a picture of the window': { start: { 'a.md': '# T\n' }, steps: 'do settings\nshot {}/shot.png', files: { 'shot.png': (text) => text.length > 5000 } },
 }
 

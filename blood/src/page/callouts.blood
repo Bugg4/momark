@@ -69,14 +69,8 @@ pub fn Editor.open_callout(mut e: Editor) {
     e.typing = style
 }
 
-/// Replace some text that the cursor is not in.
-priv fn Editor.swap(mut e: Editor, from: u64, to: u64, with: str) {
-    let (anchor, head) = (moved_with(e.anchor, from, to, with.len()), moved_with(e.head, from, to, with.len()))
-    e.replace_selecting(from, to, with, anchor, head)
-}
-priv fn moved_with(at: u64, from: u64, to: u64, more: u64) -> u64 { if at < from { at } else if at >= to { at + more - (to - from) } else { from } }
 priv fn lines_start(b: Block) -> u64 { if b.comments.is_empty() { b.span.from } else { b.comments.from } }
-priv fn after_quote(s: str, line: u64) -> u64 {
+pub fn after_quote(s: str, line: u64) -> u64 {
     let at = skip_blanks(s, line, line_end(s, line))
     if byte_at(s, at) != '>' { return at }
     if byte_at(s, at + 1) == ' ' { at + 2 } else { at + 1 }
