@@ -177,6 +177,19 @@ const cases = {
     steps: 'click 600 208\nwait 20\nkey End Enter\ntype > [!WARNING]\ntype attento\nkey Ctrl+s\ndo export\nchosen {}/tutto.md',
     files: { 'c.md': 'uno\n\n> [!WARNING]\n> attento\n', 'tutto.md': 'uno\n\n> [!WARNING]\n> attento\n\nfine\n' },
   },
+  'the document and its chapters save themselves': {
+    start: BOOK, steps: `type x\n${TITLE}type X\nlater\nwait 20\nwait 20\nwait 20`,
+    files: { 'a.md': 'xuno\n\n!include [Cap](c.md)\n\nfine\n', 'c.md': '## CapX\n\ntesto\n' },
+  },
+  'but never over what another program wrote': { start: { 'a.md': 'uno\n' }, steps: 'type x\nwrite {}/a.md altro\nlater\nwait 20\nwait 20', files: { 'a.md': 'altro' }, text: 'xuno\n' },
+  'a chapter changed in place goes on in its own tab, and is asked for once': {
+    start: BOOK, steps: `${TITLE}type X\n${BUTTON}key End\ntype Y\nkey Ctrl+w\nwait 30\nanswer 0\nwait 30\nkey Ctrl+w\nwait 30`,
+    files: { 'a.md': BOOK['a.md'], 'c.md': '## CapXY\n\ntesto\n' },
+  },
+  'changes that are not wanted go away, also those of the chapters': {
+    start: { ...BOOK, 'b.md': 'due\n' }, open: ['b.md', 'a.md'], steps: `${TITLE}type X\nkey Ctrl+w\nwait 30\nanswer 1\nwait 30\nkey Ctrl+Shift+t\nwait 30\ntype z\nkey Ctrl+s\nwait 20`,
+    files: { 'a.md': 'zuno\n\n!include [Cap](c.md)\n\nfine\n', 'c.md': BOOK['c.md'] },
+  },
   'a picture of the window': { start: { 'a.md': '# T\n' }, steps: 'do settings\nshot {}/shot.png', files: { 'shot.png': (text) => text.length > 5000 } },
 }
 

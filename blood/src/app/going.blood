@@ -1,0 +1,110 @@
+/// Going to a place: a link, a title, a note.
+namespace momark
+
+pub fn App.open_link(mut app: App, url: str, from: str) needs { std.sys.Fs, Chooser, Metrics } {
+    let low = lower(url)
+    if low.starts_with("http://") || low.starts_with("https://") || low.starts_with("mailto:") { Chooser.open_url(url); return }
+    if byte_at(url, 0) == '#' {
+        // A heading of this document.
+        let slugs = Slugger {}
+        for i in 0..app.editor().whole.entries.len() {
+            let e = app.editor().whole.entries[i]
+            if e.kind == .Heading && "#${slugs.next(e.text)}" == decode_url(url) { app.reveal(i); return }
+        }
+        return
+    }
+    if is_external(url) { return }
+    let base: Option<str> = if from.is_empty() { .None } else { .Some(from.clone()) }
+    let .Some(path) = resolve_from(base, url) else { return }
+    // Never launch other files from a link: just show where they are.
+    if is_markdown(path) { app.open_path(path, true) } else { Chooser.show_file(path) }
+}
+
+/// Scroll to an entry of the contents, and light it up.
+pub fn App.reveal(mut app: App, entry: u64) needs { Metrics } {
+    if entry >= app.editor().whole.entries.len() { return }
+    let e = app.editor().whole.entries[entry]
+    let (part, block) = (e.part, e.block)
+    if app.editor().source {
+        // Chapters are where they are imported.
+        let at = part
+        let own = block
+        while at > 0 {
+            let up = app.editor().whole.parts[at].parent
+            for s in app.editor().whole.steps { if s.kind == .Open && s.part == at { own = s.block } }
+            at = up
+        }
+        let place = app.editor().whole.parts[0].blocks[own].span.from
+        app.tabs[app.active].editor.go(place, false)
+        for laid in app.editor().page.laids { if laid.origin <= place && place <= laid.origin + 100000 && laid.lines.len() > 0 && laid.lines[laid.lines.len() - 1].to >= place { app.scroll_to(laid.y); break } }
+        return
+    }
+    app.tabs[app.active].editor.go_in(part)
+    app.refresh()
+    let block = app.editor().whole.entries[entry].block
+    let found: Option<u64> = .None
+    for i in 0..app.editor().page.laids.len() { let l = app.editor().page.laids[i]; if l.part == part && l.block == block && is_text(l) { found = .Some(i); break } }
+    let .Some(i) = found else { return }
+    let y = app.editor().page.laids[i].y
+    app.scroll_to(y)
+    app.light_up(i)
+    if app.editor().at == part {
+        let b = app.editor().main().blocks[block]
+        if b.lines.len() > 0 { let at = b.lines[b.lines.len() - 1].to; app.tabs[app.active].editor.go(at, false) }
+    }
+}
+
+pub fn App.scroll_to(mut app: App, y: f32) { app.tabs[app.active].editor.scroll = std.num.clamp(PAGE_TOP + y - 60.0, 0.0, app.scroll_most()) }
+
+/// Light up a block for a moment.
+pub fn App.light_up(mut app: App, laid: u64) {
+    app.flash.clear()
+    for l in app.tabs[app.active].editor.page.laids[laid].lines { app.flash.push(Mark { laid, x: l.x - 3.0, y: l.y, w: l.w + 6.0, h: l.h }) }
+    app.flash_until = app.now + 1400000000
+}
+
+/// From a number in the text to its note, and from one in the list to the text.
+pub fn App.follow_note(mut app: App, part: u64, label: str, to_text: bool) needs { Metrics } {
+    let i = app.active
+    app.tabs[i].editor.go_in(part)
+    app.refresh()
+    let found: Option<(u64, u64)> = .None
+    for n in 0..app.tabs[i].editor.page.laids.len() {
+        let laid = app.tabs[i].editor.page.laids[n]
+        if laid.part != part || laid.kind == .Open || found.is_some() { continue }
+        let p = app.tabs[i].editor.whole.parts[part]
+        if to_text {
+            if in_note(p.blocks[laid.block]) { continue }
+            for k in 0..laid.frags.len() { if laid.frags[k].kind == .Note && p.text[laid.frags[k].from..laid.frags[k].to] == "[^$label]" { found = .Some((n, k)); break } }
+        } else {
+            for level in p.blocks[laid.block].path { if level.kind == .Note && p.text[level.label.from..level.label.to] == label { found = .Some((n, 0)) } }
+        }
+    }
+    let .Some(place) = found else { return }
+    let laid = app.tabs[i].editor.page.laids[place.0]
+    let y = laid.y
+    let marks: Vec<Mark> = []
+    let caret: Option<u64> = .None
+    if to_text {
+        // The word before the number, or the whole phrase if it has a format.
+        let f = laid.frags[place.1]
+        y += f.y - 40.0
+        caret = .Some(f.to)
+        let k = place.1
+        while k > 0 {
+            k -= 1
+            let b = laid.frags[k]
+            if b.kind == .Label || (b.kind == .Space && laid.frags[place.1 - 1].style == 0) || b.style != laid.frags[place.1 - 1].style { break }
+            marks.push(Mark { laid: place.0, x: b.x - 1.0, y: b.y - b.size * 1.05, w: b.w + 2.0, h: b.size * 1.4 })
+        }
+    } else {
+        for l in laid.lines { marks.push(Mark { laid: place.0, x: l.x - 3.0, y: l.y, w: l.w + 6.0, h: l.h }) }
+        if laid.lines.len() > 0 { caret = .Some(laid.lines[laid.lines.len() - 1].to) }
+    }
+    if caret is .Some(at) { app.tabs[i].editor.go(at, false) }
+    let seen = app.tabs[i].editor.scroll
+    let top = PAGE_TOP + y
+    if top < seen + 20.0 || top > seen + app.area_h() - 80.0 { app.scroll_to(y - app.area_h() / 3.0) }
+    app.flash = move marks
+    app.flash_until = app.now + 1400000000
+}

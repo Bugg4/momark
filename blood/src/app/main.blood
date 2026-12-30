@@ -54,7 +54,7 @@ fn live(mut app: App, mut sh: ui.Window) -> u8 needs { std.os.Libc, std.sys.Stdi
         if words[i] == "--new-window" { fresh = true } else if words[i] == "--script" && i + 1 < words.len() { script = std.sys.Fs.read_text(words[i + 1]) ?? "" } else if !words[i].starts_with("--") && !(i > 0 && words[i - 1].starts_with("--script")) { files.push(words[i].clone()) }
     }
     if !fresh { app.restore() }
-    if app.tabs.is_empty() { let tab = app.start_tab("", Loaded { text: "", crlf: std.os.windows() }); app.tabs.push(move tab) }
+    if app.tabs.is_empty() { app.new_tab() }
     for f in files { app.open_file(std.sys.Fs.resolve(f) ?? f.clone()) }
     load_icons(mut app, mut sh)
     app.apply_font()
@@ -191,16 +191,7 @@ fn housekeeping(mut app: App, mut sh: ui.Window, mut shells: Shells) -> bool nee
         if app.editor().version != version || app.editor().whole.parts.len() != chapters || !app.editor().fresh { changed = true }
     }
     app.spread()
-    if app.session.autosave > 0 {
-        let wait = app.session.autosave * 60000000000
-        for k in 0..app.loose.len() {
-            if !app.loose[k].dirty() { app.loose[k].due = 0 } else if app.loose[k].due == 0 { app.loose[k].due = app.now + wait } else if app.now > app.loose[k].due { app.autosave_loose(k); changed = true }
-        }
-        for i in 0..app.tabs.len() {
-            if !app.tabs[i].dirty() { app.tabs[i].due = 0; continue }
-            if app.tabs[i].due == 0 { app.tabs[i].due = app.now + app.session.autosave * 60000000000 } else if app.now > app.tabs[i].due { app.autosave(i); changed = true }
-        }
-    }
+    if app.autosave_due() { changed = true }
     // Text without a file is remembered while it is written.
     let version: u64 = 0
     for t in app.tabs { version += t.editor.version + t.editor.head + t.editor.scroll.to_u64() }

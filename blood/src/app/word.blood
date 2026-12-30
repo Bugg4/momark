@@ -1,0 +1,41 @@
+/// Documents of Word, made into Markdown.
+namespace momark
+
+pub fn App.convert(mut app: App, source: str) needs { std.sys.Fs, Chooser } {
+    let bytes = std.sys.Fs.read(source) ?? []
+    let made = try momark.docx.convert(bytes)
+    if made is .Ok(_) {
+        app.ask_file(.ImportSaveAs, "${folder_of(source)}/${stem(source)}.md", .Markdown, .WordTo { source: source.clone() }, true)
+    } else { app.tell(app.with(.ImportFailed, "name", base_name(source)), app.t(.ImportFailedDetail)) }
+}
+
+pub fn App.convert_to(mut app: App, source: str, target: str) needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read(source) ?? []
+    let made = try momark.docx.convert(bytes)
+    let .Ok(doc) = made else { return }
+    // Next to the document, like the pictures that are pasted; never over other files.
+    let folder = std.path.join(folder_of(target), "images").clone()
+    let addresses: Vec<str> = []
+    let n: u64 = 1
+    let text = doc.text.clone()
+    let done = try {
+        if doc.pictures.len() > 0 { std.sys.Fs.make_dir_all(folder)? }
+        for p in doc.pictures {
+            while file_exists("$folder/${stem(target)}-$n.${p.extension}") { n += 1 }
+            let name = "${stem(target)}-$n.${p.extension}"
+            std.sys.Fs.write("$folder/$name", p.bytes.clone())?
+            addresses.push(encode_url("images/$name"))
+            n += 1
+        }
+        // The last first: "picture-1" is also the start of "picture-10".
+        let k = addresses.len()
+        while k > 0 { k -= 1; text = text.clone().replace("momark-picture-${k + 1}.", addresses[k]).clone() }
+        let _ = save_file(target, text, std.os.windows(), false)?
+    }
+    if !(done is .Ok(_)) { app.tell(app.t(.SaveFailed), target); return }
+    app.open_path(target)
+    if doc.notes.is_empty() { return }
+    let lines: Vec<str> = [app.t(.ImportCheck)]
+    for note in doc.notes { lines.push("• ${app.with(note.what, "count", "${note.count}")}") }
+    app.tell(app.with(.ImportDone, "name", base_name(source)), std.text.join(lines, "\n"))
+}

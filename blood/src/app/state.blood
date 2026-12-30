@@ -6,27 +6,10 @@ namespace momark
 pub struct Tab {
     pub id: u64
     pub editor: Editor
-    /// As it is in the file.
-    pub saved: str = ""
-    pub crlf: bool = false
-    pub bom: bool = false
-    pub modified: i64 = 0
     /// The tab this one was opened from, to go back to.
     pub opener: u64 = 0
-    /// When it will save itself.
-    pub due: u64 = 0
-    pub settled: bool = false
 }
-pub fn Tab.dirty(t: Tab) -> bool { t.editor.document() != t.saved }
-pub fn Tab.blank(t: Tab) -> bool { t.editor.path.is_empty() && !t.dirty() }
-
-/// A chapter that was changed where it is shown, and has no tab of its own.
-pub struct Loose {
-    pub path: str, pub text: str, pub saved: str, pub crlf: bool = false, pub bom: bool = false, pub modified: i64 = 0
-    /// The tab it was changed in.
-    pub owner: u64, pub due: u64 = 0
-}
-pub fn Loose.dirty(l: Loose) -> bool { l.text != l.saved }
+pub fn Tab.blank(t: Tab) -> bool { t.editor.path.is_empty() && t.editor.document().is_empty() }
 
 @derive(Eq)
 pub enum Command {
@@ -98,7 +81,8 @@ pub struct App {
     pub session: Session = Session {}
     pub tabs: Vec<Tab> = []
     pub active: u64 = 0
-    pub loose: Vec<Loose> = []
+    /// Each file once, of the tabs or only shown in them.
+    pub files: Vec<FileState> = []
     pub next_id: u64 = 1
     pub closed: Vec<str> = []
     pub set: Setter = Setter {}

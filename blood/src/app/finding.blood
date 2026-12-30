@@ -1,0 +1,85 @@
+/// Looking for some words in the page.
+namespace momark
+
+/// Look for the text in all that is shown, ignoring capitals and accents.
+pub fn App.look_for(mut app: App) needs { Metrics } {
+    app.refresh()
+    let i = app.active
+    let wanted = "${app.query} ${app.tabs[i].editor.version} ${app.tabs[i].editor.look.width.to_u64()} ${app.tabs[i].editor.source}"
+    if wanted == app.marks_for { return }
+    app.marks_for = move wanted
+    app.marks.clear()
+    let query = fold(app.query)
+    if query.is_empty() { return }
+    for n in 0..app.tabs[i].editor.page.laids.len() {
+        // The text of the block, and the frag and place that each of its bytes comes from.
+        let text = ""
+        let from: Vec<(u64, u64, u64)> = []
+        for line in app.tabs[i].editor.page.laids[n].lines {
+            for k in line.first..line.last {
+                let f = app.tabs[i].editor.page.laids[n].frags[k]
+                if f.kind != .Text && f.kind != .Space { if f.kind == .Image { text.push("\u{fffc}"); for _ in 0..3 { from.push((k, 0, 0)) } }; continue }
+                let at: u64 = 0
+                let whole = if f.exact { std.num.min(f.to - f.from, f.text.len()) } else { f.text.len() }
+                while at < whole {
+                    let next = next_char(f.text, at)
+                    let letter = fold(f.text[at..next])
+                    for _ in 0..letter.len() { from.push((k, at, next)) }
+                    text.push(letter)
+                    at = next
+                }
+            }
+        }
+        let at: u64 = 0
+        while std.text.find_sub_in(text, at, text.len(), query) is .Some(hit) {
+            let boxes: Vec<Mark> = []
+            let k = hit
+            while k < hit + query.len() {
+                let frag = from[k].0
+                let start = from[k].1
+                let end = from[k].2
+                while k < hit + query.len() && from[k].0 == frag { end = from[k].2; k += 1 }
+                let f = app.tabs[i].editor.page.laids[n].frags[frag]
+                let x = f.x + app.set.fonts.width(f.text[0..start], f.size, f.face)
+                let w = if f.kind == .Space { f.w } else { app.set.fonts.width(f.text[start..end], f.size, f.face) }
+                boxes.push(Mark { laid: n, x, y: f.y - f.size * 1.05, w, h: f.size * 1.4 })
+            }
+            app.marks.push(move boxes)
+            at = hit + query.len()
+        }
+    }
+    if app.mark >= app.marks.len() { app.mark = 0 }
+}
+
+pub fn App.show_mark(mut app: App) {
+    if app.mark >= app.marks.len() { return }
+    let m = app.marks[app.mark][0]
+    let y = app.editor().page.laids[m.laid].y + m.y
+    let seen = app.editor().scroll
+    if PAGE_TOP + y < seen + 60.0 || PAGE_TOP + y + m.h > seen + app.area_h() - 30.0 { app.scroll_to(y - app.area_h() / 3.0) }
+}
+
+/// Writing goes on from what was found, in its place.
+pub fn App.select_mark(mut app: App) needs { Metrics } {
+    if app.mark >= app.marks.len() || app.marks[app.mark].is_empty() { return }
+    let i = app.active
+    let (a, b) = (app.marks[app.mark][0], app.marks[app.mark][app.marks[app.mark].len() - 1])
+    let laid = app.editor().page.laids[a.laid]
+    if !is_text(laid) { return }
+    let (y, slide, part) = (laid.y, app.editor().slide_of(laid), laid.part)
+    app.tabs[i].editor.go_in(part)
+    let .Some(from) = app.tabs[i].editor.place_near(a.x - slide, y + a.y + a.h / 2.0, mut app.set) else { return }
+    let .Some(to) = app.tabs[i].editor.place_near(b.x + b.w - slide, y + b.y + b.h / 2.0, mut app.set) else { return }
+    app.tabs[i].editor.go(from, false)
+    app.tabs[i].editor.go(to, true)
+}
+
+/// The first match from the cursor on.
+pub fn App.nearest_mark(mut app: App) {
+    let e = app.editor()
+    let own: u64 = 0
+    if e.line_of(e.selection().from) is .Some(f) { own = f.0 }
+    let best: u64 = 0
+    for k in 0..app.marks.len() { if app.marks[k][0].laid >= own { best = k; break } }
+    app.mark = best
+}

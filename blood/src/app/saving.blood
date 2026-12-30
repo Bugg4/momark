@@ -1,0 +1,278 @@
+/// Saving, and what other programs do to the same files.
+namespace momark
+
+/// A file whose text the program has: that of a tab, or a chapter that was changed where it is shown.
+pub struct FileState {
+    /// The tab that it is open in, or that it was changed in as a chapter.
+    pub tab: u64 = 0
+    /// It has its own tab: its text is in the editor of that, and not here.
+    pub own: bool = false
+    /// Empty if it was never saved.
+    pub path: str = ""
+    pub text: str = ""
+    /// As it was when it was read or written the last time.
+    pub disk: Loaded = Loaded { text: "" }
+    /// When it will save itself.
+    pub due: u64 = 0
+}
+
+/// The file of a tab.
+pub fn App.file_of(app: App, tab: u64) -> u64 {
+    for k in 0..app.files.len() { if app.files[k].own && app.files[k].tab == tab { return k } }
+    0
+}
+pub fn App.drop_file(mut app: App, tab: u64) { app.files.retain { f => !(f.own && f.tab == tab) } }
+
+/// The text of a file as it is now.
+priv fn App.text_of(app: App, file: u64) -> view str from { app } {
+    if app.files[file].own { for i in 0..app.tabs.len() { if app.tabs[i].id == app.files[file].tab { return app.tabs[i].editor.document() } } }
+    app.files[file].text
+}
+priv fn App.dirty(app: App, file: u64) -> bool { app.text_of(file) != app.files[file].disk.text }
+/// Another program wrote it.
+priv fn App.changed_outside(app: App, file: u64) -> bool needs { std.sys.Fs } {
+    let known = app.files[file].disk.modified
+    !app.files[file].path.is_empty() && (modified_at(app.files[file].path) ?? known) != known
+}
+
+/// The files that a tab shows, its own and the chapters, with changes that are not saved.
+priv fn App.changed_in(app: App, index: u64) -> Vec<u64> {
+    let t = app.tabs[index]
+    let keys: Set<str> = Set.new()
+    for key in t.editor.chapters.keys_view() { let _ = keys.insert(path_key(key)) }
+    [k for k in 0..app.files.len() if (app.files[k].tab == t.id || keys.contains(path_key(app.files[k].path))) && app.dirty(k)]
+}
+/// Something of what a tab shows is not saved.
+pub fn App.unsaved(app: App, index: u64) -> bool { !app.changed_in(index).is_empty() }
+/// Closing a tab would lose something: not what has another tab.
+pub fn App.would_lose(app: App, index: u64) -> bool {
+    for k in app.changed_in(index) { if !app.files[k].own || app.files[k].tab == app.tabs[index].id { return true } }
+    false
+}
+/// Back to what is in the files, before a tab is closed.
+pub fn App.forget_changes(mut app: App, index: u64) needs { std.sys.Fs } {
+    let lost = app.changed_in(index)
+    let own = app.files[app.file_of(app.tabs[index].id)]
+    app.tabs[index].editor = Editor.open(own.path, own.disk.text)
+    for n in 0..lost.len() { let k = lost[lost.len() - 1 - n]; if !app.files[k].own { let _ = try app.files.remove(k) } }
+    app.reload_chapters()
+}
+
+/// Suggest the first heading as file name, as word processors do.
+priv fn App.suggested_name(app: App) -> str {
+    for e in app.editor().whole.entries {
+        if e.kind != .Heading || is_blank(e.text) { continue }
+        let out = ""
+        for c in e.text.chars() { let n: u32 = c; if n < 128 && "\\/:*?\"<>|`[]".contains(std.text.from_scalar(n)) { continue }; if out.len() < 60 { out.push_char(c) } }
+        return "${out.trim()}.md"
+    }
+    "${app.t(.Untitled)}.md"
+}
+
+pub fn App.home(app: App) -> str needs { std.sys.Env } {
+    if !app.editor().path.is_empty() { return folder_of(app.editor().path) }
+    for r in app.session.recent { return folder_of(r) }
+    std.sys.Env.var("HOME") ?? std.sys.Env.var("USERPROFILE") ?? "/"
+}
+
+pub fn App.ask_file(mut app: App, title: Say, start: str, kind: FileKind, asking: Asking, save: bool = false, many: bool = false) needs { Chooser } {
+    if app.waiting { return }
+    // A script gives the answers itself.
+    if app.scripted || Chooser.ask(FileQuestion { title: app.t(title).clone().replace("…", "").clone(), start: start.clone(), kind, save, many }) {
+        app.waiting = true
+        app.asking = asking.clone()
+    } else { app.tell(app.t(title), "zenity") }
+}
+
+/// Save the document on screen, then go on with what needed it.
+pub fn App.save(mut app: App, as_new: bool, then: Then) needs { std.sys.Fs, std.sys.Env, Chooser, Metrics, ui.WindowHost } {
+    app.spread()
+    let path = app.editor().path.clone()
+    if path.is_empty() || as_new {
+        let start = if path.is_empty() { "${app.home()}/${app.suggested_name()}" } else { path.clone() }
+        app.ask_file(.SaveAs, start, .Markdown, .SaveTo { tab: app.tab().id, then: then.clone() }, true)
+        return
+    }
+    // Changes made by other programs are never replaced without asking.
+    if app.conflict(app.active) is .Some(name) {
+        app.asking = .Overwrite { tab: app.tab().id, then: then.clone() }
+        app.dialog = .Message { title: app.with(.ChangedTitle, "name", name), detail: app.t(.ChangedDetail), buttons: [app.t(.Overwrite), app.t(.Cancel)] }
+        return
+    }
+    if app.write_all(app.active, path) { app.go_on(then) }
+}
+
+/// The name of a file that another program has changed too.
+priv fn App.conflict(app: App, index: u64) -> Option<str> needs { std.sys.Fs } {
+    let files: Vec<u64> = [app.file_of(app.tabs[index].id)]
+    for k in app.changed_in(index) { files.push(k) }
+    for k in files { if app.changed_outside(k) { return .Some(base_name(app.files[k].path)) } }
+    .None
+}
+
+/// The only place where a document is written.
+priv fn App.put_file(mut app: App, file: u64, path: str, text: str) -> bool needs { std.sys.Fs } {
+    let done = try save_file(path, text, app.files[file].disk.crlf, app.files[file].disk.bom)
+    let .Ok(modified) = done else { return false }
+    app.files[file].path = path.clone()
+    app.files[file].disk.text = text.clone()
+    app.files[file].disk.modified = modified
+    app.files[file].due = 0
+    true
+}
+
+/// Save a document and the chapters that were changed, which are part of what it shows.
+pub fn App.write_all(mut app: App, index: u64, path: str) -> bool needs { std.sys.Fs } {
+    let own = app.file_of(app.tabs[index].id)
+    for k in app.changed_in(index) {
+        if k == own { continue }
+        let (to, text) = (app.files[k].path.clone(), app.text_of(k).to_owned())
+        if !app.put_file(k, to, text) { app.tell(app.t(.SaveFailed), to); return false }
+    }
+    let old = app.tabs[index].editor.path.clone()
+    let moved = !old.is_empty() && path_key(old) != path_key(path)
+    if moved { app.tabs[index].editor.leave() }
+    let text = if moved { rebase(app.tabs[index].editor.text, old, path) } else { app.text_of(own).to_owned() }
+    if !app.put_file(own, path, text) { app.tell(app.t(.SaveFailed), path); return false }
+    if moved { let head = app.tabs[index].editor.head; let n = app.tabs[index].editor.text.len(); app.tabs[index].editor.replace(0, n, text, std.text.floor_char_boundary(text, std.num.min(head, text.len()))) }
+    if moved || old.is_empty() { app.tabs[index].editor.path = path.clone() }
+    app.autosave_failed = false
+    // What is written from now on is not the same change as what was saved.
+    for t in mut app.tabs { let n = t.editor.undo.len(); if n > 0 { t.editor.undo[n - 1].joins = false } }
+    app.remember(path)
+    app.reload_chapters()
+    true
+}
+
+/// A file saves itself. This never asks anything.
+pub fn App.autosave(mut app: App, file: u64) needs { std.sys.Fs } {
+    let path = app.files[file].path.clone()
+    if path.is_empty() || app.asking != .None || !app.dirty(file) { return }
+    let text = app.text_of(file).to_owned()
+    let good = (modified_at(path) ?? 0) == app.files[file].disk.modified && app.put_file(file, path, text)
+    app.files[file].due = 0
+    if good { app.reload_chapters() } else if !app.autosave_failed { app.autosave_failed = true; app.say(app.t(.AutosaveFailed)) }
+}
+/// Save what has waited enough, one file at a time. True if there was something.
+pub fn App.autosave_due(mut app: App) -> bool needs { std.sys.Fs } {
+    if app.session.autosave == 0 { return false }
+    for k in 0..app.files.len() {
+        if app.files[k].path.is_empty() || !app.dirty(k) { app.files[k].due = 0; continue }
+        if app.files[k].due == 0 { app.files[k].due = app.now + app.session.autosave * 60000000000 } else if app.now > app.files[k].due && app.asking == .None { app.autosave(k); return true }
+    }
+    false
+}
+
+/// Texts that are not in their files yet.
+pub fn App.live(app: App) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    for k in 0..app.files.len() { if !app.files[k].path.is_empty() && app.dirty(k) { out.insert(path_key(app.files[k].path), app.text_of(k).to_owned()) } }
+    out
+}
+
+/// What was changed in this tab changes wherever the same files are open or shown.
+pub fn App.spread(mut app: App) needs { std.sys.Fs } {
+    if app.active >= app.tabs.len() { return }
+    for i in 0..app.tabs.len() { if !app.tabs[i].editor.touched.is_empty() { app.spread_from(i) } }
+    app.tabs[app.active].editor.wake()
+}
+priv fn App.spread_from(mut app: App, i: u64) needs { std.sys.Fs } {
+    let files = move std.mem.take(mut app.tabs[i].editor.touched)
+    let done: Set<str> = Set.new()
+    for f in files {
+        if !done.insert(f.clone()) { continue }
+        let e = app.tabs[i].editor
+        let path = if f.is_empty() { e.path.clone() } else { f.clone() }
+        if path.is_empty() { continue }
+        let text = if f.is_empty() { e.document().to_owned() } else { e.chapters.lookup(f) ?? "" }
+        let key = path_key(path)
+        for j in 0..app.tabs.len() {
+            if j == i { continue }
+            if !app.tabs[j].editor.path.is_empty() && path_key(app.tabs[j].editor.path) == key { app.tabs[j].editor.set_file("", text, false) }
+            let names: Vec<str> = [k.clone() for k in app.tabs[j].editor.chapters.keys_view() if path_key(k) == key]
+            for name in names { app.tabs[j].editor.set_file(name, text, false) }
+        }
+        let known = false
+        for s in mut app.files { if !s.path.is_empty() && path_key(s.path) == key { known = true; if !s.own { s.text = text.clone() } } }
+        if known { continue }
+        let read = try load_file(path)
+        let disk = if read is .Ok(l) { l.clone() } else { Loaded { text: "", crlf: std.os.windows() } }
+        // Another program may have changed it since it was read: then the time cannot be the right one.
+        let undo = app.tabs[i].editor.undo
+        if undo.len() > 0 && undo[undo.len() - 1].file == f {
+            let u = undo[undo.len() - 1]
+            if splice(text, u.from, u.from + u.new.len(), u.old) != disk.text && text != disk.text { disk.modified = 0 }
+        }
+        app.files.push(FileState { tab: app.tabs[i].id, path: move path, text: move text, disk: move disk })
+    }
+}
+
+/// Read the chapters again, in all tabs: one of them may be what was just saved.
+pub fn App.reload_chapters(mut app: App) needs { std.sys.Fs } {
+    // Those without a tab that are saved are as in their files.
+    let n = app.files.len()
+    while n > 0 {
+        n -= 1
+        if !app.files[n].own && !app.dirty(n) && (modified_at(app.files[n].path) ?? 0) != app.files[n].disk.modified { let _ = try app.files.remove(n) }
+    }
+    let live = app.live()
+    for i in 0..app.tabs.len() {
+        let chapters = load_chapters(app.tabs[i].editor.document(), app.tabs[i].editor.path, live)
+        let names: Vec<str> = [k.clone() for k in chapters.keys_view()]
+        for name in names {
+            let text = chapters.lookup(name) ?? ""
+            if app.tabs[i].editor.chapters.contains(name) { app.tabs[i].editor.set_file(name, text, false) } else { app.tabs[i].editor.chapters.insert(name.clone(), text); app.tabs[i].editor.stale = true }
+        }
+        let gone: Vec<str> = [k.clone() for k in app.tabs[i].editor.chapters.keys_view() if !chapters.contains(k)]
+        for name in gone { let _ = app.tabs[i].editor.chapters.remove(name); app.tabs[i].editor.stale = true; if app.tabs[i].editor.file == name { app.tabs[i].editor.leave() } }
+        if i == app.active { app.tabs[i].editor.wake() }
+    }
+}
+
+/// Other programs may have changed the documents or their chapters.
+pub fn App.check_files(mut app: App) needs { std.sys.Fs } {
+    app.spread()
+    for i in 0..app.tabs.len() {
+        let k = app.file_of(app.tabs[i].id)
+        if !app.changed_outside(k) || app.dirty(k) { continue }
+        let read = try load_file(app.files[k].path)
+        if read is .Ok(loaded) {
+            app.tabs[i].editor.set_file("", loaded.text, false)
+            app.files[k].disk = loaded.clone()
+        }
+    }
+    app.reload_chapters()
+}
+
+/// What had to wait for the document to have a file.
+pub fn App.go_on(mut app: App, then: Then) needs { std.sys.Fs, std.sys.Env, Chooser, Metrics, ui.WindowHost } {
+    let home = "${app.home()}/"
+    match then {
+        .Nothing => {}
+        .Export => app.ask_file(.Export, "$home${stem(app.editor().path)} (${app.t(.ExportSuffix)}).md", .Markdown, .ExportTo, true)
+        .Chapters => app.ask_file(.ImportChapter, home, .Markdown, .PickChapters, false, true)
+        .Picture => app.ask_file(.Image, home, .Pictures, .PickPicture)
+        .PastePicture => app.paste_picture()
+        .Close { tabs, all } => app.close_tabs(tabs, all)
+    }
+}
+
+/// Relative addresses need a folder to be relative to.
+pub fn App.when_saved(mut app: App, then: Then) needs { std.sys.Fs, std.sys.Env, Chooser, Metrics, ui.WindowHost } {
+    if !app.editor().path.is_empty() { app.go_on(then); return }
+    app.asking = .SaveFirst { then: then.clone() }
+    app.dialog = .Message { title: app.t(.SaveFirstTitle), detail: app.t(.SaveFirstDetail), buttons: [app.t(.Save), app.t(.Cancel)] }
+}
+
+pub fn App.export(mut app: App, target: str) needs { std.sys.Fs } {
+    // Over an open document or a chapter it would destroy the original.
+    for t in app.tabs { if !t.editor.path.is_empty() && path_key(t.editor.path) == path_key(target) { app.tell(app.t(.SaveFailed), base_name(target)); return } }
+    for p in app.editor().whole.parts { if path_key(p.path) == path_key(target) { app.tell(app.t(.SaveFailed), base_name(target)); return } }
+    let out = export_file(app.editor().whole, target, app.t(.Toc))
+    let done = try save_file(target, out.text, std.os.windows(), false)
+    if !(done is .Ok(_)) { app.tell(app.t(.SaveFailed), target); return }
+    if out.problems.is_empty() { return }
+    let lines: Vec<str> = []
+    for p in out.problems { lines.push(app.with(if p.problem == .Loop { .ProblemLoop } else { .ProblemMissing }, "url", p.url)) }
+    app.tell(app.t(.ExportProblems), std.text.join(lines, "\n"))
+}
