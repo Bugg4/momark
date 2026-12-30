@@ -64,6 +64,7 @@ pub fn Editor.part_text(e: Editor, laid: Laid) -> view str from { e } { if laid.
 
 /// The place nearest to a point of a line.
 pub fn Editor.place_at(e: Editor, laid: Laid, line: Line, x: f32, mut set: Setter) -> u64 needs { Metrics } {
+    let text = e.part_text(laid)
     let last = line.from
     for k in line.first..line.last {
         let f = laid.frags[k]
@@ -74,8 +75,8 @@ pub fn Editor.place_at(e: Editor, laid: Laid, line: Line, x: f32, mut set: Sette
             let at = f.from
             let left = f.x
             while at < f.to {
-                let next = next_place(e.text, at)
-                let right = f.x + set.fonts.width(e.text[f.from..next], f.size, f.face)
+                let next = next_place(text, at)
+                let right = f.x + set.fonts.width(text[f.from..next], f.size, f.face)
                 if x < (left + right) / 2.0 { return at }
                 left = right
                 at = next
@@ -303,10 +304,11 @@ priv fn Editor.vertical(e: Editor, i: u64, k: u64, down: bool, x: f32, mut set: 
 }
 
 /// The word around a place.
-pub fn Editor.word_at(e: Editor, at: u64) -> Span {
+pub fn Editor.word_at(e: Editor, at: u64) -> Span { word_in(e.text, at) }
+pub fn word_in(s: str, at: u64) -> Span {
     let from = at
     let to = at
-    while from > 0 && is_word_char(char_before(e.text, from)) { from = previous_place(e.text, from) }
-    while to < e.text.len() && is_word_char(char_at(e.text, to)) { to = next_place(e.text, to) }
+    while from > 0 && is_word_char(char_before(s, from)) { from = previous_place(s, from) }
+    while to < s.len() && is_word_char(char_at(s, to)) { to = next_place(s, to) }
     Span { from, to }
 }

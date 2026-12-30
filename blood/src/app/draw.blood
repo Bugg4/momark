@@ -93,8 +93,7 @@ priv fn draw_menu_bar(app: App, mut v: ui.View<Msg>) {
 
 priv fn draw_tabs(app: App, mut v: ui.View<Msg>) {
     v.row("tabs", ui.Box { h: .Fixed { pt: TABS_H }, align: .End, gap: 0.0, pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0 }, style: v.style(ui.Style { bg: .Some(app.ink(.Hover)) }) }) { mut v =>
-        let room = app.width - 230.0
-        let w = std.num.clamp(room / app.tabs.len().to_f32(), 60.0, 210.0)
+        let w = app.tab_w()
         for i in 0..app.tabs.len() {
             let t = app.tabs[i]
             let on = i == app.active

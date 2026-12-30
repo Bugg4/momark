@@ -111,6 +111,8 @@ pub fn resolve_from(file: Option<str>, url: str) -> Option<str> {
 }
 
 pub fn relative_from(from_file: str, to_file: str) -> str {
+    // Without a name there is no folder to start from.
+    if from_file.is_empty() { return to_file.clone().replace("\\", "/").clone() }
     let from = parts_of(from_file)
     let to = parts_of(to_file)
     let folders: u64 = if from.names.is_empty() { 0 } else { from.names.len() - 1 }

@@ -7,6 +7,8 @@ pub struct Change { pub from: u64, pub old: str, pub new: str, pub anchor: u64, 
     pub file: str = ""
     /// It was made somewhere else, as in another tab.
     pub synced: bool = false
+    /// Undone together with the one before it, which may be in another file.
+    pub linked: bool = false
 }
 
 /// One file at a time is written in: the document, or one of its chapters where it is shown. All that
@@ -251,8 +253,10 @@ priv fn Editor.put(mut e: Editor, file: str, from: u64, to: u64, with: str, anch
 pub fn Editor.undo_last(mut e: Editor) -> bool {
     let u = e.undo.pop() catch { NotFound { .. } => return false }
     e.put(u.file, u.from, u.from + u.new.len(), u.old, u.anchor, u.head)
+    let more = u.linked
     e.redo.push(move u)
     e.after_history()
+    if more { let _ = e.undo_last() }
     true
 }
 pub fn Editor.redo_last(mut e: Editor) -> bool {
@@ -260,6 +264,7 @@ pub fn Editor.redo_last(mut e: Editor) -> bool {
     e.put(u.file, u.from, u.from + u.old.len(), u.new, u.after_anchor, u.after_head)
     e.undo.push(move u)
     e.after_history()
+    if e.redo.len() > 0 && e.redo[e.redo.len() - 1].linked { let _ = e.redo_last() }
     true
 }
 priv fn Editor.after_history(mut e: Editor) {

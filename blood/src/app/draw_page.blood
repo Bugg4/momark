@@ -48,7 +48,7 @@ pub fn draw_page(app: App, mut v: ui.View<Msg>) {
         }
         if e.table_block() is .Some(block) { draw_table_tools(app, mut v, block, w, h) }
         if app.drop_line is .Some(at) { placed(mut v, 2, at.x, at.y, at.w, at.h) { mut v => v.rect("line", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style: v.style(ui.Style { bg: .Some(app.ink(.Accent)), radius: 1.5 }) }) } }
-        if app.drag is .Move { from, on: true, .. } { draw_carried(app, mut v, from) }
+        if app.carried is .Some(c) { draw_carried(app, mut v, c) }
         if app.finding { draw_find(app, mut v, w) }
         if !app.hint.is_empty() && app.menu.is_none() && app.drag == .None { draw_hint(app, mut v, w, h) }
     }
@@ -209,17 +209,12 @@ priv fn draw_picture(app: App, mut v: ui.View<Msg>, i: u64, k: u64, x: f32, y: f
 }
 
 /// A small copy of the picture that is dragged follows the pointer.
-priv fn draw_carried(app: App, mut v: ui.View<Msg>, from: u64) {
-    let e = app.editor()
-    for l in e.page.laids { if !e.is_own(l) { continue }; for f in l.frags {
-        if f.kind != .Image || f.from != from { continue }
-        let scale = std.num.min(1.0, 130.0 / std.num.max(f.w, f.height))
-        let (w, h) = (f.w * scale, f.height * scale)
-        if app.pictures.get_view(picture_key(f.text, e.own_path())) is .Some(shown) {
-            placed(mut v, 3, app.hint_x + 12.0, app.hint_y + 12.0, w, h) { mut v => v.image_styled("carried", ui.Size { w, h }, shown.id, v.style(ui.Style { opacity: 0.75 })) }
-        }
-        return
-    } }
+priv fn draw_carried(app: App, mut v: ui.View<Msg>, c: view Carried) {
+    let scale = std.num.min(1.0, 130.0 / std.num.max(1.0, std.num.max(c.w, c.h)))
+    let (w, h) = (c.w * scale, c.h * scale)
+    if app.pictures.get_view(c.key) is .Some(shown) {
+        placed(mut v, 3, app.hint_x + 12.0, app.hint_y + 12.0, w, h) { mut v => v.image_styled("carried", ui.Size { w, h }, shown.id, v.style(ui.Style { opacity: 0.75 })) }
+    }
 }
 
 priv fn draw_recent(app: App, mut v: ui.View<Msg>, left: f32) {

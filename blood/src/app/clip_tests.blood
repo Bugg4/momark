@@ -1,0 +1,12 @@
+namespace momark
+
+test "another window knows which file the copied text is from" {
+    provide { std.sys.MemFs } {
+        save_clip("/data", "/libro/a.md", "![p](img/p.png)")
+        assert load_clip("/data", "![p](img/p.png)") == "/libro/a.md"
+        assert load_clip("/data", "altro") == ""
+        assert for_file("![p](img/p.png)", load_clip("/data", "![p](img/p.png)"), "/libro/sub/b.md") == "![p](../img/p.png)"
+        // A document without a name yet has no folder to be relative to.
+        assert for_file("![p](img/p.png)", "/libro/a.md", "") == "![p](/libro/img/p.png)"
+    }
+}

@@ -3,7 +3,7 @@
 import { execFile } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const program = fileURLToPath(new URL('../out/momark', import.meta.url))
@@ -13,6 +13,9 @@ const BOOK = { 'a.md': 'uno\n\n!include [Cap](c.md)\n\nfine\n', 'c.md': '## Cap\
 // Where things are in it.
 const TITLE = 'click 600 254\nwait 20\n'
 const BUTTON = 'click 900 218\nwait 30\n'
+
+const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100"/></svg>'
+const SLOWLY = (...places) => places.map(([x, y], i) => `move ${x} ${y}\nwait 20\n${i ? '' : `down ${x} ${y}\nwait 20\n`}`).join('')
 
 /** `files` to start from, `steps` to play ({} is the folder), what the text or the files must be. */
 const cases = {
@@ -134,6 +137,35 @@ const cases = {
     steps: 'wait 30\nmove 400 200\nwait 20\ndown 400 200\nwait 20\nmove 400 230\nwait 20\nmove 400 700\nwait 20\nup 400 700\nwait 30\nmove 548 340\nwait 20\ndown 548 340\nwait 20\nmove 498 340\nwait 20\nup 498 340',
     text: 'uno\n\ndue\n\n<img src="p.svg" alt="p" width="150">\n',
   },
+  'a picture is cut from a document and pasted in one of another folder': {
+    start: { 'a.md': 'uno\n\n![p](img/p.svg)\n\ndue\n', 'img/p.svg': PICTURE, 'sub/b.md': 'tre\n' }, open: ['a.md', 'sub/b.md'],
+    steps: 'key Ctrl+1\nwait 40\nclick 400 230\nwait 20\nkey Ctrl+x Ctrl+s Ctrl+2\nwait 20\nkey End Ctrl+v Ctrl+s',
+    files: { 'a.md': 'uno\n\ndue\n', 'sub/b.md': 'tre![p](../img/p.svg)\n' },
+  },
+  'copied text keeps its links and sizes': {
+    start: { 'a.md': '[x](c.md) <img src="p.svg" alt="p" width="50">\n', 'p.svg': PICTURE, 'sub/b.md': '\n' }, open: ['a.md', 'sub/b.md'],
+    steps: 'key Ctrl+1\nwait 40\nkey Ctrl+a Ctrl+c Ctrl+2\nwait 20\nkey Ctrl+v Ctrl+s',
+    files: { 'sub/b.md': (text) => text.trim() === '[x](../c.md) <img src="../p.svg" alt="p" width="50">' },
+  },
+  'a picture is dragged into a chapter, and back with undo': {
+    start: { 'a.md': '![p](img/p.svg)\n\n!include [Cap](sub/c.md)\n', 'img/p.svg': PICTURE, 'sub/c.md': 'testo\n' },
+    steps: `wait 40\n${SLOWLY([400, 200], [400, 230], [420, 348])}up 420 348\nwait 20\nkey Ctrl+s\ntext {}/moved\nkey Ctrl+z Ctrl+s`,
+    files: { moved: '!include [Cap](sub/c.md)\n', 'a.md': '![p](img/p.svg)\n\n!include [Cap](sub/c.md)\n', 'sub/c.md': 'testo\n' },
+  },
+  'a picture is dragged out of a chapter': {
+    start: { 'a.md': '!include [Cap](sub/c.md)\n\nfine\n', 'p.svg': PICTURE, 'sub/c.md': 'testo\n\n![p](../p.svg)\n' },
+    steps: `wait 40\n${SLOWLY([400, 290], [400, 320], [400, 700])}up 400 700\nwait 20\nkey Ctrl+s`,
+    files: { 'a.md': '!include [Cap](sub/c.md)\n\nfine\n\n![p](p.svg)\n', 'sub/c.md': 'testo\n' },
+  },
+  'a picture is dragged to another document over its tab': {
+    start: { 'a.md': 'uno\n\n![p](img/p.svg)\n', 'img/p.svg': PICTURE, 'sub/b.md': 'tre\n' }, open: ['a.md', 'sub/b.md'],
+    steps: `key Ctrl+1\nwait 40\n${SLOWLY([400, 230], [400, 180], [300, 54])}wait 400\nwait 20\n${'move 400 300\nwait 20\n'}up 400 300\nwait 20\nkey Ctrl+s Ctrl+1 Ctrl+s`,
+    files: { 'a.md': 'uno\n', 'sub/b.md': 'tre\n\n![p](../img/p.svg)\n' },
+  },
+  'and Esc leaves it where it was': {
+    start: { 'a.md': 'uno\n\n![p](img/p.svg)\n', 'img/p.svg': PICTURE }, steps: `wait 40\n${SLOWLY([400, 230], [400, 180], [400, 150])}key Escape\nup 400 150\nwait 20\nkey Ctrl+s`,
+    files: { 'a.md': 'uno\n\n![p](img/p.svg)\n' },
+  },
   'a picture of the window': { start: { 'a.md': '# T\n' }, steps: 'do settings\nshot {}/shot.png', files: { 'shot.png': (text) => text.length > 5000 } },
 }
 
@@ -141,7 +173,10 @@ const tidy = (text) => text.replace(/ +/g, ' ')
 
 function play(name, { start = {}, open, steps, text, files = {}, loose }) {
   const folder = mkdtempSync(join(tmpdir(), 'momark-test-'))
-  for (const [path, content] of Object.entries(start)) writeFileSync(join(folder, path), content)
+  for (const [path, content] of Object.entries(start)) {
+    mkdirSync(dirname(join(folder, path)), { recursive: true })
+    writeFileSync(join(folder, path), content)
+  }
   cpSync(join(testdata, 'docx'), join(folder, 'docx'), { recursive: true })
   // Nothing may reach the screen or the programs of whoever runs the tests.
   const fake = join(folder, 'fake')

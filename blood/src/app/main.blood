@@ -178,6 +178,7 @@ fn housekeeping(mut app: App, mut sh: ui.Window, mut shells: Shells) -> bool nee
     if app.terminal.failed { app.terminal.failed = false; app.tell(app.t(.TerminalFailed), ""); changed = true }
     if !app.notice.is_empty() && app.now > app.notice_until { app.notice = ""; changed = true }
     if app.flash.len() > 0 && app.now > app.flash_until { app.flash.clear(); changed = true }
+    if app.change_tab_carrying() { changed = true }
     // The cursor blinks.
     if app.page_focus && blink_half(app.now, app.blink_from) != blink_half(app.checked_blink, app.blink_from) { changed = true }
     app.checked_blink = app.now

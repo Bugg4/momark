@@ -1,55 +1,132 @@
-/// Where a picture would go if it was let go now.
+/// Pictures carried with the mouse, also to another chapter or, over the name of its tab, to another
+/// document.
 namespace momark
 
-/// The place, and the line that shows it.
-pub fn App.drop_at(mut app: App, x: f32, y: f32, from: u64) -> (Drop, Option<ui.Rect>) needs { Metrics } {
-    let none: (Drop, Option<ui.Rect>) = (.None, .None)
+/// What is carried, and where it was: its tab, its file and its place in that.
+pub struct Carried { pub tab: u64, pub file: str, pub at: u64, pub text: str, pub alone: bool, pub key: str, pub w: f32, pub h: f32 }
+
+pub fn App.carry(mut app: App, from: u64) {
+    let e = app.editor()
+    let .Some(span) = e.picture_span(from) else { return }
+    let out = Carried { tab: app.tab().id, file: e.own_path(), at: from, text: e.picture_text(from), alone: e.is_alone(span.0), key: "", w: 0.0, h: 0.0 }
+    for l in e.page.laids { if e.is_own(l) { for f in l.frags { if f.kind == .Image && f.from == from { out.key = picture_key(f.text, e.own_path()); out.w = f.w; out.h = f.height } } } }
+    app.carried = .Some(move out)
+}
+
+/// Where it would go if it was let go now: the part, the place, and the line that shows it.
+pub fn App.drop_at(mut app: App, x: f32, y: f32, alone: bool) -> (u64, Drop, Option<ui.Rect>) needs { Metrics } {
+    let none: (u64, Drop, Option<ui.Rect>) = (0, .None, .None)
     let i = app.active
     let (left, width) = app.column()
+    if x < 0.0 || y < 0.0 || x > app.area_w() || y > app.area_h() { return none }
     let py = y + app.editor().scroll - PAGE_TOP
     let nearest: Option<u64> = .None
     let distance: f32 = 1e30
+    let source = app.editor().source
     for k in 0..app.editor().page.laids.len() {
         let l = app.editor().page.laids[k]
-        if !app.editor().is_own(l) || in_note(app.editor().main().blocks[l.block]) { continue }
+        if !source && (!is_text(l) || in_note(app.editor().whole.parts[l.part].blocks[l.block])) { continue }
         let d = if py < l.y { l.y - py } else if py > l.y + l.h { py - l.y - l.h } else { 0.0 }
         if d < distance { distance = d; nearest = .Some(k) }
     }
     let .Some(k) = nearest else { return none }
-    let e = app.editor()
-    let .Some(span) = e.picture_span(from) else { return none }
-    let l = e.page.laids[k]
-    let b = e.main().blocks[l.block]
-    let has_text = b.kind == .Para || b.kind == .Heading || b.kind == .Table
-    let (first, last) = e.group_of(l.block)
-    let above = py < l.y + l.h / 2.0
-    // One that has its paragraph keeps having one; in lists and tables it goes in the text.
-    let whole = b.path.is_empty() && b.kind != .Table && e.is_alone(span.0)
-    let edge = distance > 0.0 && (if above { l.block == first } else { l.block == last })
-    if has_text && !whole && !edge {
-        let .Some(at) = app.tabs[i].editor.place_near(x - left, py, mut app.set) else { return none }
-        // Not in the middle of a word.
-        let word = app.editor().word_at(at)
-        if word.from < at && at < word.to { at = if at - word.from < word.to - at { word.from } else { word.to } }
+    let part = app.editor().page.laids[k].part
+    let in_text = source
+    let above = false
+    let block: u64 = 0
+    if !source {
+        let e = app.editor()
+        let l = e.page.laids[k]
+        let b = e.whole.parts[part].blocks[l.block]
+        let (first, last) = group_of(e.whole.parts[part].blocks, l.block)
+        above = py < l.y + l.h / 2.0
+        // One that has its paragraph keeps having one; in lists and tables it goes in the text.
+        let whole = b.path.is_empty() && b.kind != .Table && alone
+        let edge = distance > 0.0 && (if above { l.block == first } else { l.block == last })
+        in_text = (b.kind == .Para || b.kind == .Heading || b.kind == .Table) && !whole && !edge
+        block = if above { first } else { last }
+    }
+    if in_text {
         let e = app.tabs[i].editor
-        let .Some(f) = e.line_of(at) else { return none }
-        let own = e.page.laids[f.0]
-        let line = own.lines[f.1]
-        let bar = ui.Rect { x: left + x_of(e, own, line, at, mut app.set) - e.slide_of(own) - 1.5, y: PAGE_TOP + own.y + line.y - e.scroll, w: 3.0, h: line.h }
-        return (.Text(at), .Some(bar))
+        let l = e.page.laids[k]
+        // The nearest line of that block.
+        let best: Option<u64> = .None
+        let far: f32 = 1e30
+        let px = x - left + e.slide_of(l)
+        for n in 0..l.lines.len() {
+            let line = l.lines[n]
+            let top = l.y + line.y
+            let dy = if py < top { top - py } else if py > top + line.h { py - top - line.h } else { 0.0 }
+            let dx: f32 = if line.cell == 0 { 0.0 } else if px < line.x { line.x - px } else if px > line.x + line.w { px - line.x - line.w } else { 0.0 }
+            if dy * 1000.0 + dx < far { far = dy * 1000.0 + dx; best = .Some(n) }
+        }
+        let .Some(n) = best else { return none }
+        let line = l.lines[n]
+        let at = e.place_at(l, line, px, mut app.set)
+        // Not in the middle of a word.
+        let word = word_in(e.part_text(l), at)
+        if !source && word.from < at && at < word.to { at = if at - word.from < word.to - at { word.from } else { word.to } }
+        let bar = ui.Rect { x: left + x_of(e, l, line, at, mut app.set) - e.slide_of(l) - 1.5, y: PAGE_TOP + l.y + line.y - e.scroll, w: 3.0, h: line.h }
+        return (part, .Text(at), .Some(bar))
     }
     // Next to the whole list or quote.
-    let block = if above { first } else { last }
-    let line_y = l.y + l.h + 8.0
-    for own in e.page.laids { if e.is_own(own) && own.block == block { line_y = if above { own.y - 9.0 } else { own.y + own.h + 7.0 } } }
-    let bar = ui.Rect { x: left, y: PAGE_TOP + line_y - e.scroll, w: width, h: 3.0 }
-    (if above { .Above(block) } else { .Below(block) }, .Some(bar))
+    let e = app.editor()
+    let line_y = e.page.laids[k].y
+    for own in e.page.laids { if is_text(own) && own.part == part && own.block == block { line_y = if above { own.y - 9.0 } else { own.y + own.h + 7.0 } } }
+    (part, if above { .Above(block) } else { .Below(block) }, .Some(ui.Rect { x: left, y: PAGE_TOP + line_y - e.scroll, w: width, h: 3.0 }))
 }
 
-pub fn App.let_go(mut app: App, from: u64) {
-    let drop = app.drop
-    app.drop = .None
-    app.drop_line = .None
-    app.tabs[app.active].editor.move_picture(from, drop)
+pub fn App.let_go(mut app: App) needs { std.sys.Fs } {
+    let (part, drop) = (app.drop_part, app.drop)
+    let taken = move std.mem.take(mut app.carried)
+    app.stop_drag()
+    let .Some(c) = move taken else { return }
+    if drop == .None || part >= app.editor().whole.parts.len() { return }
+    let i = app.active
+    let to = if part == 0 { app.editor().path.clone() } else { app.editor().whole.parts[part].path.clone() }
+    let same_tab = app.tab().id == c.tab
     app.on_picture = .None
+    if (same_tab && c.file.is_empty() && part == 0) || (!c.file.is_empty() && path_key(c.file) == path_key(to)) {
+        app.tabs[i].editor.go_in(part)
+        if app.editor().picture_text(c.at) == c.text { app.tabs[i].editor.move_picture(c.at, drop) }
+        return
+    }
+    // From one file to another: its address is written again for the new place.
+    let .Some(k) = app.index_of(c.tab) else { return }
+    let home: Option<u64> = .None
+    for n in 0..app.tabs[k].editor.whole.parts.len() {
+        let p = app.tabs[k].editor.whole.parts[n]
+        if home.is_none() && p.problem == .None && (if n == 0 { app.tabs[k].editor.path == c.file } else { p.path == c.file }) { home = .Some(n) }
+    }
+    let .Some(from) = home else { return }
+    app.tabs[k].editor.go_in(from)
+    if app.tabs[k].editor.picture_text(c.at) != c.text { return }
+    app.tabs[k].editor.take_picture(c.at)
+    app.spread()
+    app.tabs[i].editor.go_in(part)
+    app.tabs[i].editor.drop_picture(for_file(c.text, c.file, to), drop, same_tab)
+}
+
+/// A piece of a file, to put in another: its pictures and links still work. One without a name has only
+/// whole addresses.
+pub fn for_file(text: str, from: str, to: str) -> str { if from.is_empty() || path_key(from) == path_key(to) { text.clone() } else { rebase(text, from, to) } }
+
+/// The tab under a place of the page area, which may be outside of it.
+pub fn App.tab_under(app: App, x: f32, y: f32) -> Option<u64> {
+    let (wx, wy) = (x + app.left_w() - 8.0, y + TOP)
+    if wy < MENU_H || wy > MENU_H + TABS_H || wx < 0.0 { return .None }
+    let n = (wx / app.tab_w()).to_u64()
+    if n < app.tabs.len() { .Some(n) } else { .None }
+}
+pub fn App.tab_w(app: App) -> f32 { std.num.clamp((app.width - 230.0) / app.tabs.len().to_f32(), 60.0, 210.0) }
+
+/// Held for a moment over the name of a tab, a picture goes in that document.
+pub fn App.change_tab_carrying(mut app: App) -> bool needs { Metrics } {
+    let .Some(over) = app.over_tab else { return false }
+    if app.carried.is_none() { app.over_tab = .None; return false }
+    if app.now < over.1 + 350000000 { return false }
+    app.over_tab = .None
+    app.select(over.0)
+    app.refresh()
+    true
 }

@@ -118,7 +118,7 @@ pub fn App.on_page(mut app: App, e: ui.InputEvent) needs { std.sys.Fs, std.sys.E
         .Mods => if app.inside && app.drag == .None { app.point_at(app.hint_x, app.hint_y) }
         .Cancel => { app.stop_drag() }
         .Up { .. } => {
-            if app.drag is .Move { from, on, .. } { app.drag = .None; if on { app.let_go(from); app.refresh() }; return }
+            if app.drag is .Move { on, .. } { if on { app.let_go(); app.refresh() }; app.stop_drag(); return }
             if app.drag is .Picture { at, .. } {
                 // The width is written once, at the end.
                 if app.picture_from(at) is .Some(p) {
@@ -142,7 +142,7 @@ pub fn App.on_page(mut app: App, e: ui.InputEvent) needs { std.sys.Fs, std.sys.E
 }
 
 /// As if it had never begun.
-fn App.stop_drag(mut app: App) { app.drag = .None; app.resizing = 0.0; app.drop = .None; app.drop_line = .None }
+fn App.stop_drag(mut app: App) { app.drag = .None; app.resizing = 0.0; app.drop = .None; app.drop_line = .None; app.carried = .None; app.over_tab = .None }
 
 priv fn App.after_typing(mut app: App) needs { Metrics } {
     app.blink_from = app.now
@@ -372,14 +372,19 @@ priv fn App.drag_to(mut app: App, x: f32, y: f32, left: f32, width: f32) needs {
         .Move { from, x: start_x, y: start_y, on } => {
             // A click is never perfectly still.
             if !on && std.f32.abs(x - start_x) + std.f32.abs(y - start_y) < 6.0 { return }
+            if !on { app.carry(from) }
             app.drag = .Move { from, x: start_x, y: start_y, on: true }
             app.hint_x = x
             app.hint_y = y
             app.cursor = .Default
             let height = app.area_h()
-            let push = if y < 30.0 { y - 30.0 } else if y > height - 30.0 { y - height + 30.0 } else { 0.0 }
+            let tab = app.tab_under(x, y)
+            if tab is .Some(n) { if !(app.over_tab is .Some(o) && o.0 == n) { app.over_tab = if n == app.active { .None } else { .Some((n, app.now)) } } } else { app.over_tab = .None }
+            let push = if y < -8.0 { 0.0 } else if y < 30.0 { y - 30.0 } else if y > height - 30.0 { y - height + 30.0 } else { 0.0 }
             if push != 0.0 { app.tabs[i].editor.scroll = std.num.clamp(app.editor().scroll + push * 0.5, 0.0, app.scroll_most()) }
-            let (drop, line) = app.drop_at(x, y, from)
+            let alone = if app.carried is .Some(c) { c.alone } else { false }
+            let (part, drop, line) = app.drop_at(x, y, alone)
+            app.drop_part = part
             app.drop = drop
             app.drop_line = line
         }

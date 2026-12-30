@@ -24,8 +24,7 @@ pub fn Editor.is_alone(e: Editor, span: Span) -> bool {
 }
 
 /// The first and the last block of the list or quote that one is in; itself if it is in none.
-pub fn Editor.group_of(e: Editor, block: u64) -> (u64, u64) {
-    let blocks = e.main().blocks
+pub fn group_of(blocks: Vec<Block>, block: u64) -> (u64, u64) {
     if blocks[block].path.is_empty() { return (block, block) }
     let own = blocks[block].path[0]
     let first = block
@@ -62,18 +61,37 @@ priv fn Editor.hole_of(e: Editor, span: Span) -> (u64, u64, str) {
     (span.from, span.to, "")
 }
 
-pub fn Editor.move_picture(mut e: Editor, at: u64, drop: Drop) {
-    let .Some(found) = e.picture_span(at) else { return }
+/// Its Markdown, with its link. On one line, as it may go anywhere.
+pub fn Editor.picture_text(e: Editor, at: u64) -> str {
+    let .Some(found) = e.picture_span(at) else { return "" }
     let (span, own) = found
-    let raw = ""
-    let block = e.block_at(at) ?? 0
-    for line in e.main().inlines[block] { for p in line.pictures { if p.span == own { raw = "${e.text[span.from..own.from]}${write_picture(p)}${e.text[own.to..span.to]}" } } }
-    if raw.is_empty() { return }
-    let s = e.text.clone()
-    // Where it goes, what comes before it and after it there.
-    let (to, lead, tail): (u64, str, str) = match drop {
-        .None => return
-        .Text(place) => { if place >= span.from && place <= span.to { return }; (place, "", "") }
+    for line in e.main().inlines[e.block_at(at) ?? 0] { for p in line.pictures { if p.span == own { return "${e.text[span.from..own.from]}${write_picture(p)}${e.text[own.to..span.to]}" } } }
+    ""
+}
+
+/// The picture that is selected, and nothing else with it.
+pub fn Editor.chosen_picture(e: Editor) -> Option<u64> {
+    if e.source || !e.has_selection() { return .None }
+    let s = e.selection()
+    let block = e.block_at(s.from)?
+    for line in e.main().inlines[block] { for p in line.pictures {
+        if p.span.from >= s.from && p.span.to <= s.to && e.picture_span(p.span.from) is .Some(found) && found.0 == s { return .Some(p.span.from) }
+    } }
+    .None
+}
+
+pub fn Editor.take_picture(mut e: Editor, at: u64) {
+    let .Some(found) = e.picture_span(at) else { return }
+    let (from, until, gap) = e.hole_of(found.0)
+    e.replace(from, until, gap, from)
+}
+
+/// The place in the text, what comes before a picture that is dropped there, and after it.
+priv fn Editor.landing(e: Editor, drop: Drop) -> (u64, str, str) {
+    let s = e.text
+    match drop {
+        .None => (e.head, "", "")
+        .Text(place) => (place, "", "")
         .Above(b) => {
             let first = e.main().blocks[b]
             let from = line_start(s, if first.comments.is_empty() { first.span.from } else { first.comments.from })
@@ -85,6 +103,25 @@ pub fn Editor.move_picture(mut e: Editor, at: u64, drop: Drop) {
             (end, "\n\n", if end + 1 < s.len() && s.byte(end + 1) != '\n' { "\n" } else { "" })
         }
     }
+}
+
+/// One that comes from another file; it is undone with what was done before if it is `linked`.
+pub fn Editor.drop_picture(mut e: Editor, raw: str, drop: Drop, linked: bool) {
+    let (to, lead, tail) = e.landing(drop)
+    let own = raw.clone()
+    if drop is .Text(_) && !e.source && e.block_at(to) is .Some(b) { if e.main().blocks[b].kind == .Table { own = own.clone().replace("|", "\\|").clone() } }
+    e.replace_selecting(to, to, "$lead$own$tail", to + lead.len(), to + lead.len() + own.len())
+    if linked { e.undo[e.undo.len() - 1].linked = true }
+}
+
+pub fn Editor.move_picture(mut e: Editor, at: u64, drop: Drop) {
+    let .Some(found) = e.picture_span(at) else { return }
+    let span = found.0
+    let raw = e.picture_text(at)
+    if raw.is_empty() || drop == .None { return }
+    if drop is .Text(place) { if place >= span.from && place <= span.to { return } }
+    let s = e.text.clone()
+    let (to, lead, tail) = e.landing(drop)
     let (from, until, gap) = e.hole_of(span)
     if to > from && to < until { return }
     let written = "$lead$raw$tail"

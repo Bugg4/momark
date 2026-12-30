@@ -88,6 +88,19 @@ pub struct Session {
     pub zoom: i64 = 0
 }
 
+/// Which file the copied text is from, for the other windows. The text itself is not written.
+@derive(std.Json)
+priv struct Clip { file: str = "", hash: u64 = 0 }
+pub fn save_clip(folder: str, file: str, text: str) needs { std.sys.Fs } {
+    let _ = try { std.sys.Fs.make_dir_all(folder)?; std.sys.Fs.write_atomic("$folder/copied.json", std.bytes.of_str(std.json.encode(Clip { file: file.clone(), hash: hash_text(text) })))? }
+}
+/// Empty if the text comes from somewhere else.
+pub fn load_clip(folder: str, text: str) -> str needs { std.sys.Fs } {
+    let raw = std.sys.Fs.read_text("$folder/copied.json") catch { _ => return "" }
+    let clip = std.json.decode<Clip>(raw) catch { _ => Clip {} }
+    if clip.hash == hash_text(text) { clip.file.clone() } else { "" }
+}
+
 pub fn data_folder() -> str needs { std.sys.Env } {
     if std.sys.Env.var("MOMARK_USER_DATA") is .Some(own) { return own.clone() }
     if std.os.windows() { return "${std.sys.Env.var("APPDATA") ?? "."}\\MoMark Blood" }

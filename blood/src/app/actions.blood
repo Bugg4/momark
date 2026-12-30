@@ -233,7 +233,10 @@ priv fn App.live(app: App) -> Map<str, str> {
 /// What was changed in this tab changes wherever the same files are open or shown.
 pub fn App.spread(mut app: App) needs { std.sys.Fs } {
     if app.active >= app.tabs.len() { return }
-    let i = app.active
+    for i in 0..app.tabs.len() { if !app.tabs[i].editor.touched.is_empty() { app.spread_from(i) } }
+    app.tabs[app.active].editor.wake()
+}
+priv fn App.spread_from(mut app: App, i: u64) needs { std.sys.Fs } {
     let files = move std.mem.take(mut app.tabs[i].editor.touched)
     if files.is_empty() { return }
     let done: Set<str> = Set.new()
@@ -763,11 +766,17 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
             let text = app.copied()
             if !text.is_empty() {
                 let _ = ui.WindowHost.clipboard_write(app.handle, std.bytes.of_str(text))
-                if command == .Cut { if app.tabs[i].editor.picked is .Some(b) { app.tabs[i].editor.remove_block(b) } else { app.tabs[i].editor.delete_range(app.tabs[i].editor.selection()) } }
+                app.clip = text.clone()
+                app.clip_file = app.editor().own_path()
+                save_clip(app.folder, app.clip_file, text)
+                if command == .Cut { if app.editor().chosen_picture() is .Some(at) { app.tabs[i].editor.take_picture(at) } else if app.tabs[i].editor.picked is .Some(b) { app.tabs[i].editor.remove_block(b) } else { app.tabs[i].editor.delete_range(app.tabs[i].editor.selection()) } }
             }
         }
         .Paste | .PastePlain => {
-            let text = read_clipboard(app.handle)
+            let text = if app.scripted { app.clip.clone() } else { read_clipboard(app.handle) }
+            // Addresses are relative to the file they are in: in another they must be different.
+            let from = if text == app.clip { app.clip_file.clone() } else { load_clip(app.folder, text) }
+            text = for_file(text, from, app.editor().own_path())
             if text.is_empty() { if command == .Paste { app.when_saved(.PastePicture) } } else { app.tabs[i].editor.paste(text) }
         }
         .SelectAll => {

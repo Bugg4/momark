@@ -163,6 +163,13 @@ pub struct App {
     pub ghosts: Vec<Ghost> = []
     /// Where the picture that is dragged would go.
     pub drop: Drop = .None
+    pub drop_part: u64 = 0
+    pub carried: Option<Carried> = .None
+    /// The tab that it is held over, and since when.
+    pub over_tab: Option<(u64, u64)> = .None
+    /// What was copied last, and its file, for the addresses in it.
+    pub clip: str = ""
+    pub clip_file: str = ""
     pub drop_line: Option<ui.Rect> = .None
     /// The pointer is over the page.
     pub inside: bool = false
