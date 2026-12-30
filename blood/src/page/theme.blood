@@ -4,6 +4,8 @@ namespace momark
 @derive(Copy, Eq, Hash)
 pub enum Ink {
     None, Paper, Desk, Text, Muted, Line, Hover, Accent, AccentSoft, Error, Selection, Found, FoundNow, Flash, Raised, Shade
+    // Callouts, near those of GitHub.
+    Note, Tip, Important, Warning, Caution
 }
 
 priv fn Ink.pair(ink: Ink) -> (u32, u32, f32) {
@@ -23,9 +25,17 @@ priv fn Ink.pair(ink: Ink) -> (u32, u32, f32) {
         .FoundNow => (0xffab3d, 0xb36b00, 1.0)
         .Flash => (0x1f6f63, 0x6cc7b6, 0.25)
         .Raised => (0xffffff, 0x3a3c42, 1.0)
+        .Note => (0x0969da, 0x5aa5ff, 1.0)
+        .Tip => (0x1a7f37, 0x4cc264, 1.0)
+        .Important => (0x8250df, 0xb58cfa, 1.0)
+        .Warning => (0x9a6700, 0xdba830, 1.0)
+        .Caution => (0xc42032, 0xff7a72, 1.0)
         .Shade => (0x000000, 0x000000, 0.3)
     }
 }
+
+pub fn Callout.ink(c: Callout) -> Ink { match c { .None => .Line, .Note => .Note, .Tip => .Tip, .Important => .Important, .Warning => .Warning, .Caution => .Caution } }
+pub fn Callout.icon(c: Callout) -> Icon { match c { .None => .Quote, .Note => .Info, .Tip => .Lightbulb, .Important => .MessageSquareWarning, .Warning => .TriangleAlert, .Caution => .OctagonAlert } }
 
 pub fn Ink.color(ink: Ink, dark: bool) -> ui.Color {
     let (light, night, alpha) = ink.pair()

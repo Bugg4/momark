@@ -166,6 +166,17 @@ const cases = {
     start: { 'a.md': 'uno\n\n![p](img/p.svg)\n', 'img/p.svg': PICTURE }, steps: `wait 40\n${SLOWLY([400, 230], [400, 180], [400, 150])}key Escape\nup 400 150\nwait 20\nkey Ctrl+s`,
     files: { 'a.md': 'uno\n\n![p](img/p.svg)\n' },
   },
+  'a callout is chosen from the menu, and changed by clicking its title': {
+    start: { 'a.md': 'uno\n\ndue\n' },
+    // The menu of the button, then the word of the title, then the fourth line of its menu.
+    steps: 'do quotes\nwait 20\nclick 660 238\nwait 20\ntype X\nclick 400 167\nwait 20\nclick 420 280\nwait 20\ntype Y\nkey Ctrl+s',
+    files: { 'a.md': '> [!IMPORTANT]\n> YXuno\n\ndue\n' },
+  },
+  'a callout typed by hand, also in a chapter, and exported': {
+    start: { 'a.md': '!include [C](c.md)\n\nfine\n', 'c.md': 'uno\n' },
+    steps: 'click 600 208\nwait 20\nkey End Enter\ntype > [!WARNING]\ntype attento\nkey Ctrl+s\ndo export\nchosen {}/tutto.md',
+    files: { 'c.md': 'uno\n\n> [!WARNING]\n> attento\n', 'tutto.md': 'uno\n\n> [!WARNING]\n> attento\n\nfine\n' },
+  },
   'a picture of the window': { start: { 'a.md': '# T\n' }, steps: 'do settings\nshot {}/shot.png', files: { 'shot.png': (text) => text.length > 5000 } },
 }
 

@@ -1,0 +1,83 @@
+/// Callouts, as GitHub has them: quotes whose first line is only "[!NOTE]", or another of the five.
+namespace momark
+
+/// The quote that the cursor is in, and what callout it is: `.None` for only a quote.
+pub fn Editor.callout_now(e: Editor) -> Option<Callout> {
+    let block = e.picked ?? e.block_at(e.head)?
+    let b = e.main().blocks[block]
+    if b.path.is_empty() || b.path[0].kind != .Quote { .None } else { .Some(b.path[0].callout) }
+}
+
+/// Make what is selected a callout, or change the one there is. The one it is already goes away;
+/// `.None` is for a plain quote.
+pub fn Editor.set_callout(mut e: Editor, kind: Callout) {
+    if e.source { return }
+    let since = e.undo.len()
+    let .Some(now) = e.callout_now() else {
+        if kind == .None { e.toggle_quote(); return }
+        e.picked = .None
+        let list = e.selected_blocks()
+        if list.is_empty() { return }
+        let (from, to) = (line_start(e.text, lines_start(e.main().blocks[list[0]])), e.main().blocks[list[list.len() - 1]].span.to)
+        e.requote(from, to, false)
+        if e.callout_now() is .Some(_) { e.set_callout(kind) }
+        e.join_last(since)
+        return
+    }
+    if now == .None && kind == .None { e.toggle_quote(); return }
+    let first = group_of(e.main().blocks, e.picked ?? e.block_at(e.head) ?? 0).0
+    let title = e.main().blocks[first].clone()
+    if now == .None {
+        let at = after_quote(e.text, line_start(e.text, lines_start(title)))
+        // A table would take the line above it for its own.
+        let gap = if title.kind == .Table { "\n>\n> " } else { "\n> " }
+        e.swap(at, at, "[!${kind.name()}]$gap")
+    } else if kind == now || kind == .None {
+        e.remove_title(first)
+        if kind == now {
+            let (a, b) = group_of(e.main().blocks, first)
+            let (from, to) = (line_start(e.text, lines_start(e.main().blocks[a])), e.main().blocks[b].span.to)
+            e.requote(from, to, true)
+        }
+    } else { e.swap(title.lines[0].from, title.lines[0].to, "[!${kind.name()}]") }
+    e.join_last(since)
+}
+
+/// A callout becomes a plain quote.
+pub fn Editor.remove_title(mut e: Editor, block: u64) {
+    let title = e.main().blocks[block].clone()
+    if title.kind != .Callout { return }
+    let to = title.span.to
+    if block + 1 < e.main().blocks.len() {
+        let next = e.main().blocks[block + 1]
+        if has_level(next, title.path[0].id) && next.span.from > title.span.to { to = after_quote(e.text, line_start(e.text, lines_start(next))) }
+    }
+    e.swap(title.lines[0].from, to, "")
+}
+
+/// The empty line that is shown in a callout without text is not in the file: it is written when there is
+/// something to put there.
+pub fn Editor.open_callout(mut e: Editor) {
+    if e.source || e.picked.is_some() || e.has_selection() { return }
+    let .Some(block) = e.block_at(e.head) else { return }
+    if block == 0 { return }
+    let title = e.main().blocks[block - 1]
+    if title.kind != .Callout || e.main().blocks[block].span.from != title.span.to { return }
+    let style = e.typing
+    e.replace(title.span.to, title.span.to, "\n> ", title.span.to + 3, true)
+    e.opened = true
+    e.typing = style
+}
+
+/// Replace some text that the cursor is not in.
+priv fn Editor.swap(mut e: Editor, from: u64, to: u64, with: str) {
+    let (anchor, head) = (moved_with(e.anchor, from, to, with.len()), moved_with(e.head, from, to, with.len()))
+    e.replace_selecting(from, to, with, anchor, head)
+}
+priv fn moved_with(at: u64, from: u64, to: u64, more: u64) -> u64 { if at < from { at } else if at >= to { at + more - (to - from) } else { from } }
+priv fn lines_start(b: Block) -> u64 { if b.comments.is_empty() { b.span.from } else { b.comments.from } }
+priv fn after_quote(s: str, line: u64) -> u64 {
+    let at = skip_blanks(s, line, line_end(s, line))
+    if byte_at(s, at) != '>' { return at }
+    if byte_at(s, at + 1) == ' ' { at + 2 } else { at + 1 }
+}

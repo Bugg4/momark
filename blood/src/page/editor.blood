@@ -24,6 +24,8 @@ pub struct Editor {
     pub root: str = ""
     /// Files that were changed here, for the other tabs.
     pub touched: Vec<str> = []
+    /// A line was made for what comes next, to undo with it.
+    pub opened: bool = false
     /// A text was changed from outside: it must be read again before anything else.
     pub stale: bool = false
     pub chapters: Map<str, str> = Map.new()
@@ -58,7 +60,7 @@ pub fn Editor.open(path: str, text: str) -> Editor {
     let first = 0u64
     for i in 0..e.main().blocks.len() {
         let b = e.main().blocks[i]
-        if is_shown(b) && !b.lines.is_empty() { first = b.lines[0].from; break }
+        if is_shown(b) && b.kind != .Callout && !b.lines.is_empty() { first = b.lines[0].from; break }
     }
     e.head = first
     e.anchor = first
@@ -185,7 +187,8 @@ pub fn Editor.replace(mut e: Editor, from: u64, to: u64, with: str, caret: u64, 
 }
 
 pub fn Editor.replace_selecting(mut e: Editor, from: u64, to: u64, with: str, anchor: u64, head: u64, joins: bool = false) {
-    let change = Change { from, old: e.text[from..to].clone(), new: with.clone(), anchor: e.anchor, head: e.head, after_anchor: anchor, after_head: head, joins, file: e.file.clone() }
+    let change = Change { from, old: e.text[from..to].clone(), new: with.clone(), anchor: e.anchor, head: e.head, after_anchor: anchor, after_head: head, joins, file: e.file.clone(), linked: e.opened }
+    e.opened = false
     if e.touched.is_empty() || e.touched[e.touched.len() - 1] != e.file { e.touched.push(e.file.clone()) }
     e.text = splice(e.text, from, to, with)
     e.redo.clear()
@@ -218,16 +221,19 @@ pub fn Editor.join_last(mut e: Editor, since: u64) {
     let before = e.text.clone()
     let anchor: u64 = 0
     let head: u64 = 0
+    let linked = false
     let (after_anchor, after_head) = (e.anchor, e.head)
     while e.undo.len() > since {
         let u = e.undo.pop() ?? Change { from: 0, old: "", new: "", anchor: 0, head: 0, after_anchor: 0, after_head: 0 }
         before = splice(before, u.from, u.from + u.new.len(), u.old)
         anchor = u.anchor
         head = u.head
+        linked = u.linked
     }
     let change = difference(before, e.text)
     change.anchor = anchor; change.head = head; change.after_anchor = after_anchor; change.after_head = after_head
     change.file = e.file.clone()
+    change.linked = linked
     e.undo.push(move change)
 }
 

@@ -1,7 +1,7 @@
 /// Nothing that can be typed may stop the program: every step on the way to a document is read.
 namespace momark
 
-priv const EVERYTHING: str = "---\ntitolo: x\nmomark:\n  toc-depth: 2\n---\n\n# Uno {#a}\n\n## \n\nTesto **gr*as*so** `co de` ~~via~~ <ins>sì</ins> [link](http://a.it \"t\") ![p](a.png){width=20} [^1] <b>x</b> \\* &amp; www.a.it\nriga  \ndue\\\ntre\n\n- a\n  - b\n\n    c\n- [ ] d\n- [x] è\n\n1. x\n2. y\n\n> q\n> > r\n\n```js\nlet a\n```\n\n    code\n\n| a | b |\n|:--|--:|\n| 1 | \\| |\n\n---\n\n[toc]\n\n!include a.md\n\n[r]: http://b.it 'x'\n\n<!-- c -->\n\n<div>\nh\n</div>\n\n[^1]: nota\n    altra\n\nTitolo\n===\n\nAltro\n---\n"
+priv const EVERYTHING: str = "---\ntitolo: x\nmomark:\n  toc-depth: 2\n---\n\n# Uno {#a}\n\n## \n\nTesto **gr*as*so** `co de` ~~via~~ <ins>sì</ins> [link](http://a.it \"t\") ![p](a.png){width=20} [^1] <b>x</b> \\* &amp; www.a.it\nriga  \ndue\\\ntre\n\n- a\n  - b\n\n    c\n- [ ] d\n- [x] è\n\n1. x\n2. y\n\n> q\n> > r\n\n> [!TIP]\n> aiuto\n>\n> - b\n\n> [!note]\n\n```js\nlet a\n```\n\n    code\n\n| a | b |\n|:--|--:|\n| 1 | \\| |\n\n---\n\n[toc]\n\n!include a.md\n\n[r]: http://b.it 'x'\n\n<!-- c -->\n\n<div>\nh\n</div>\n\n[^1]: nota\n    altra\n\nTitolo\n===\n\nAltro\n---\n"
 
 test "every beginning and every piece of a document is read and laid out" {
     provide { Metrics.Fixed } {
@@ -26,14 +26,14 @@ test "typing, erasing and new lines work at every place" {
         let set = Setter {}
         let at: u64 = 0
         while at <= EVERYTHING.len() {
-            for step in 0..9 {
+            for step in 0..12 {
                 let e = Editor.open("/d/a.md", EVERYTHING)
                 e.go(at, false)
                 e.read()
                 e.refresh(mut set, LOOK, words())
                 match step {
                     0 => e.insert("x"), 1 => e.insert(" "), 2 => e.insert("*"), 3 => e.enter(false), 4 => e.enter(true)
-                    5 => e.erase(false, false, mut set), 6 => e.erase(true, false, mut set), 7 => e.toggle(BOLD), _ => e.set_heading(2)
+                    5 => e.erase(false, false, mut set), 6 => e.erase(true, false, mut set), 7 => e.toggle(BOLD), 8 => e.set_heading(2), 9 => e.set_callout(.Note), 10 => e.set_callout(.None), _ => e.set_callout(.Tip)
                 }
                 e.refresh(mut set, LOOK, words())
                 assert e.head <= e.text.len()

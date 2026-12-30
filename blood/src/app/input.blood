@@ -249,6 +249,13 @@ priv fn App.press(mut app: App, x: f32, y: f32, clicks: u32, mods: ui.Mods, left
                 return
             }
             .EditPart(n) => { app.run(.OpenPart(n)); return }
+            .Callout(n) => {
+                // What is chosen is for the one that was clicked.
+                if n + 1 < app.editor().main().blocks.len() && app.editor().main().blocks[n + 1].lines.len() > 0 { let at = app.editor().main().blocks[n + 1].lines[0].from; app.tabs[i].editor.go(at, false) }
+                app.open_menu(.Quote)
+                if app.menu is .Some(m) { app.menu = .Some(OpenMenu { menu: .Context, x: app.left_w() + x - 20.0, y: TOP + y + 14.0, width: m.width, items: m.items.clone() }) }
+                return
+            }
             _ => {}
         }
         if u.frag is .Some(k) {
@@ -411,6 +418,7 @@ priv fn App.point_at(mut app: App, x: f32, y: f32) {
     if l.wide > 0.0 && u.y > l.h - 12.0 { app.cursor = .ResizeEW; return }
     if kind == .Open { app.cursor = .Default; if u.action is .EditPart(_) { app.hint = app.t(.ChapterHint) } }
     if u.action != .None { app.cursor = .Pointer }
+    if u.action is .Callout(_) { app.hint = app.t(.CalloutChange) }
     if u.action == .NoteBack { app.hint = app.t(.NoteHint) }
     if u.frag is .Some(k) {
         let f = app.editor().page.laids[u.laid].frags[k]

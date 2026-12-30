@@ -27,6 +27,8 @@ pub enum Action {
     NoteBack
     OpenPart(u64)
     EditPart(u64)
+    /// The title of a callout, to change it.
+    Callout(u64)
 }
 
 pub struct Frag {

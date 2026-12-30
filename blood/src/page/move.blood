@@ -159,6 +159,7 @@ pub fn Editor.cross(mut e: Editor, way: Way, page: f32, mut set: Setter) -> bool
 pub enum Way { Left, Right, Up, Down, LineStart, LineEnd, WordLeft, WordRight, PageUp, PageDown, Start, End }
 
 pub fn Editor.go(mut e: Editor, at: u64, extend: bool) {
+    e.opened = false
     e.head = at
     if !extend { e.anchor = at }
     e.picked = .None

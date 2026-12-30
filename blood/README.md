@@ -38,6 +38,9 @@ also saves the chapters that were changed.
 
 `testdata/docx` has Word files with what the other version makes of them (`tools/docx-samples.mjs`).
 
+Callouts, as on GitHub (`> [!NOTE]` and the other four), are only in this version: the button of quotes makes
+them, and a click on the title changes their kind.
+
 ## Compared
 
 | | Electron | Blood |

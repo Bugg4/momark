@@ -95,6 +95,7 @@ priv fn Editor.restyle(mut e: Editor, block: u64, index: u64, area: Span, range:
 
 /// Bold, italic and the others, on or off.
 pub fn Editor.toggle(mut e: Editor, format: u16) {
+    e.open_callout()
     let on = e.current_style() & format != 0
     if !e.has_selection() {
         // Inside a word, all of it.
@@ -135,6 +136,7 @@ pub fn Editor.apply(mut e: Editor, range: Span, format: u16, off: bool) {
 
 /// Write some text where the cursor is.
 pub fn Editor.insert(mut e: Editor, text: str) {
+    e.open_callout()
     if e.source {
         let s = e.selection()
         e.replace(s.from, s.to, text, s.from + text.len(), true)
@@ -288,6 +290,7 @@ pub fn Editor.erase(mut e: Editor, forward: bool, word: bool, mut set: Setter) n
     if !is_shown(before) { return }
     if before.kind == .Rule || before.kind == .Toc || before.kind == .Include { e.picked = .Some(previous); return }
     if before.kind == .Table || before.kind == .Html { return }
+    if before.kind == .Callout { if has_level(b, before.path[0].id) { e.remove_title(previous) } else { e.picked = .Some(previous) }; return }
     if b.hole {
         // An empty paragraph just goes.
         let to = before.lines[before.lines.len() - 1].to
@@ -303,7 +306,7 @@ priv fn Editor.is_first_in(e: Editor, block: u64, level: u64) -> bool { block ==
 priv fn Editor.merge(mut e: Editor, first: u64, second: u64) {
     let a = e.main().blocks[first]
     let b = e.main().blocks[second]
-    if a.lines.is_empty() || b.lines.is_empty() || b.kind == .Rule || b.kind == .Include || b.kind == .Toc { return }
+    if a.lines.is_empty() || b.lines.is_empty() || b.kind == .Rule || b.kind == .Include || b.kind == .Toc || b.kind == .Callout || a.kind == .Callout { return }
     let from = a.lines[a.lines.len() - 1].to
     let to = b.lines[0].from
     let end = b.lines[b.lines.len() - 1].to
@@ -353,6 +356,11 @@ pub fn Editor.leave_level(mut e: Editor, block: u64) {
     let lead = outer.clone()
     if parent is .Some(p) && level.kind != .Quote { lead = "${continuation(b.path[0..depth - 1])}${marker_of(p, true)}" }
     let since = e.undo.len()
+    // The empty line of the quote that was before it is not needed any more.
+    if level.kind == .Quote && depth == 0 && start > e.main().from {
+        let above = line_start(e.text, start - 1)
+        if above > e.main().from && e.text[above..start].trim() == ">" { start = above }
+    }
     let text = ""
     let blank_above = start == e.main().from || is_blank(e.text[line_start(e.text, start - 1)..start])
     let is_item = parent.is_some() && level.kind != .Quote
@@ -420,6 +428,7 @@ priv fn Editor.has_near(e: Editor, marker: u64) -> bool {
 
 /// Enter.
 pub fn Editor.enter(mut e: Editor, line_only: bool) {
+    e.open_callout()
     let since = e.undo.len()
     if e.picked is .Some(block) { e.after_picked(block); return }
     if e.has_selection() { e.delete_range(e.selection()) }
@@ -555,6 +564,7 @@ pub fn Editor.selected_blocks(e: Editor) -> Vec<u64> {
 
 /// 0 for normal text.
 pub fn Editor.set_heading(mut e: Editor, depth: u64) {
+    e.open_callout()
     let since = e.undo.len()
     let list = e.selected_blocks()
     for n in 0..list.len() {
@@ -591,6 +601,7 @@ priv fn place_after(at: u64, start: u64, from: u64, to: u64, mark: u64, length: 
 
 /// Make a list of the selected blocks, change its kind, or take them out of it.
 pub fn Editor.toggle_list(mut e: Editor, kind: LevelKind, task: bool) {
+    e.open_callout()
     let since = e.undo.len()
     let list = e.selected_blocks()
     let all = true
@@ -733,6 +744,12 @@ pub fn Editor.toggle_quote(mut e: Editor) {
     for level in e.main().blocks[list[0]].path { if level.kind == .Quote { quoted = true } }
     let from = line_start(e.text, e.main().blocks[list[0]].span.from)
     let to = e.main().blocks[list[list.len() - 1]].span.to
+    e.requote(from, to, quoted)
+    e.join_last(since)
+}
+
+/// Put some whole lines in a quote, or take them out of it.
+fn Editor.requote(mut e: Editor, from: u64, to: u64, quoted: bool) {
     let text = ""
     let head = e.head
     let anchor = e.anchor
@@ -758,10 +775,10 @@ pub fn Editor.toggle_quote(mut e: Editor) {
         at = end + 1
     }
     e.replace_selecting(from, std.num.max(to, from), text, std.num.min(anchor, from + text.len() + 100000), head)
-    e.join_last(since)
 }
 
 pub fn Editor.toggle_code_block(mut e: Editor) {
+    e.open_callout()
     let list = e.selected_blocks()
     if list.is_empty() { return }
     let first = e.main().blocks[list[0]].clone()
@@ -798,6 +815,7 @@ priv fn skip_level_marks(s: str, b: Block) -> u64 {
 
 /// Put a block of its own after the one of the cursor, or in its place if that is empty.
 pub fn Editor.insert_block(mut e: Editor, text: str, caret: u64, top: bool = false) {
+    e.open_callout()
     if e.source {
         let at = line_end(e.text, e.head)
         let lead = if at == 0 || byte_at(e.text, at - 1) == '\n' { "" } else { "\n\n" }
@@ -954,6 +972,7 @@ pub fn Editor.link_at(e: Editor, at: u64) -> Option<(u64, u64, u64)> {
 
 /// Make a link, or change the one that is there. An empty address takes it away.
 pub fn Editor.set_link(mut e: Editor, text: str, url: str) {
+    e.open_callout()
     let s = e.selection()
     let from = s.from
     let to = s.to
@@ -991,6 +1010,7 @@ priv fn is_mail_like(s: str) -> bool { let at = s.find("@") ?? 0; at > 0 && s[at
 
 /// Pictures one after the other, where the cursor is.
 pub fn Editor.insert_pictures(mut e: Editor, pictures: Vec<Picture>) {
+    e.open_callout()
     let text = ""
     for p in pictures { text.push(write_picture(p)) }
     if e.source || e.picked.is_none() {
@@ -1049,6 +1069,7 @@ priv fn note_body(text: str) -> str {
 }
 
 pub fn Editor.add_note(mut e: Editor, text: str) {
+    e.open_callout()
     let since = e.undo.len()
     let at = e.selection().to
     let n: u64 = 1

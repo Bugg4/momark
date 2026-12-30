@@ -9,7 +9,7 @@ pub fn App.open_menu(mut app: App, menu: Menu) {
     let items: Vec<MenuItem> = []
     let (x, y, width): (f32, f32, f32) = match menu {
         .File => (6.0, MENU_H, 0.0), .Edit => (app.menu_x(1), MENU_H, 0.0), .View => (app.menu_x(2), MENU_H, 0.0)
-        .Style => (189.0, TOP - 6.0, 160.0), _ => (0.0, 0.0, 0.0)
+        .Style => (189.0, TOP - 6.0, 160.0), .Quote => (600.0, TOP - 6.0, 170.0), _ => (0.0, 0.0, 0.0)
     }
     let s = app.editor().whole.settings.clone()
     match menu {
@@ -59,6 +59,11 @@ pub fn App.open_menu(mut app: App, menu: Menu) {
             items.push(choice("Italiano", app.locale == .It, .Language(.It)))
             items.push(choice("English", app.locale == .En, .Language(.En)))
         }
+        .Quote => {
+            let now = app.editor().callout_now()
+            items.push(MenuItem { label: app.t(.Quote), command: .Callout(.None), checked: now == .Some(Callout.None), icon: .Some(IconKey { icon: .Quote, ink: .Muted }) })
+            for c in CALLOUTS { items.push(MenuItem { label: app.t(callout_name(c)), command: .Callout(c), checked: now == .Some(c), icon: .Some(IconKey { icon: c.icon(), ink: c.ink() }) }) }
+        }
         .Style => {
             let now = app.heading_now()
             items.push(choice(app.t(.Normal), now == 0, .Heading(0)))
@@ -81,6 +86,8 @@ pub fn App.open_menu(mut app: App, menu: Menu) {
     }
     app.menu = .Some(OpenMenu { menu, x, y, width, items: move items })
 }
+
+pub fn callout_name(c: Callout) -> Say { match c { .Tip => .CalloutTip, .Important => .CalloutImportant, .Warning => .CalloutWarning, .Caution => .CalloutCaution, .None => .Quote, .Note => .CalloutNote } }
 
 pub fn pattern_sample(p: Pattern) -> str {
     let c = Counter.new(.Some(Numbering { pattern: p }))

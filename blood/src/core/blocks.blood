@@ -6,7 +6,7 @@
 namespace momark
 
 @derive(Copy, Eq, Show)
-pub enum BlockKind { Para, Heading, Code, Rule, Table, Html, Comment, Toc, Include, LinkDef }
+pub enum BlockKind { Para, Heading, Code, Rule, Table, Html, Comment, Toc, Include, LinkDef, Callout }
 
 @derive(Copy, Eq, Show)
 pub enum LevelKind { Quote, Bullet, Ordered, Note }
@@ -16,6 +16,18 @@ pub enum Task { None, Open, Done }
 
 @derive(Copy, Eq, Show)
 pub enum Align { None, Left, Center, Right }
+
+/// The five of GitHub. The title of one is a block of its own, `.Callout`: the line "[!NOTE]".
+@derive(Copy, Eq, Show)
+pub enum Callout { None, Note, Tip, Important, Warning, Caution }
+pub const CALLOUTS: [Callout; 5] = [.Note, .Tip, .Important, .Warning, .Caution]
+
+pub fn Callout.name(c: Callout) -> str { match c { .Note => "NOTE", .Tip => "TIP", .Important => "IMPORTANT", .Warning => "WARNING", .Caution => "CAUTION", .None => "" } }
+priv fn read_callout(line: str) -> Callout {
+    let low = lower(line)
+    for c in CALLOUTS { if low == "[!${lower(c.name())}]" { return c } }
+    .None
+}
 
 /// Something that blocks are in: a quote, an item of a list, a note.
 @derive(Copy, Eq)
@@ -35,6 +47,8 @@ pub struct Level {
     pub indent: u64 = 0
     /// Name of a note.
     pub label: Span = Span {}
+    /// Of a quote.
+    pub callout: Callout = .None
 }
 
 @derive(Eq)
@@ -327,6 +341,13 @@ priv fn read_line(mut p: Parser, s: str, start: u64, end: u64, hole: Option<u64>
             }
         }
         extend(mut p, text, end)
+        return
+    }
+    // As on GitHub, only in a quote that is in nothing else, on its first line.
+    if b == '[' && p.stack.len() == 1 && p.stack[0].kind == .Quote && read_callout(s[text..content]) != .None && !p.blocks.any({ x => has_level(x, p.stack[0].id) }) {
+        p.blocks.push(Block { kind: .Callout, span: whole, lines: [Span { from: text, to: content }], path: p.stack.clone() })
+        p.leaf = .None
+        p.blank_before = true
         return
     }
     if b == '[' && link_definition(s, text, content) is .Some(def) {
@@ -667,6 +688,21 @@ priv fn finish(move blocks: Vec<Block>, s: str) -> Vec<Block> {
             }
         }
         out.push(move b)
+    }
+    let i: u64 = 0
+    while i < out.len() {
+        if out[i].kind == .Callout {
+            let kind = read_callout(s[out[i].lines[0].from..out[i].lines[0].to])
+            let id = out[i].path[0].id
+            let shown = false
+            for k in i..out.len() { if has_level(out[k], id) { out[k].path[0].callout = kind; if k > i && is_shown(out[k]) { shown = true } } }
+            // Something to write in, if there is nothing yet: see `Editor.open_callout`.
+            if !shown {
+                let end = out[i].span.to
+                let _ = try out.insert(i + 1, Block { kind: .Para, span: Span { from: end, to: end }, lines: [Span { from: end, to: end }], path: out[i].path.clone() })
+            }
+        }
+        i += 1
     }
     out
 }

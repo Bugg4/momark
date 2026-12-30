@@ -2,7 +2,7 @@
 namespace momark
 
 const LOOK: Look = Look { width: 600.0 }
-fn words() -> Words { Words { contents: "Contents", empty: "", missing: "{url}", loops: "{url}", edit: "", blank: "" } }
+fn words() -> Words { Words { contents: "Contents", empty: "", missing: "{url}", loops: "{url}", edit: "", blank: "", callouts: ["Note", "Tip", "Important", "Warning", "Caution"] } }
 
 priv struct Desk { e: Editor, set: Setter = Setter {} }
 /// "|" is the cursor.

@@ -19,7 +19,7 @@ const ITEM_INDENT: f32 = 28.0
 const QUOTE_INDENT: f32 = 21.0
 const NOTE_INDENT: f32 = 30.0
 
-pub struct Words { pub contents: str, pub empty: str, pub missing: str, pub loops: str, pub edit: str, pub blank: str }
+pub struct Words { pub contents: str, pub empty: str, pub missing: str, pub loops: str, pub edit: str, pub blank: str, pub callouts: Vec<str> = [] }
 
 /// `old` is the page before the last change: blocks that are the same are only moved.
 pub fn compose(mut set: Setter, w: Whole, look: Look, words: Words, move old: Page) -> Page needs { Metrics } {
@@ -71,6 +71,7 @@ pub fn compose(mut set: Setter, w: Whole, look: Look, words: Words, move old: Pa
             .Heading => em * HEADINGS[b.depth - 1] * 0.5
             .Rule => em * 1.8
             .Toc => em * 1.4
+            .Callout => em * 0.2
             _ => if in_note(b) { em * 0.45 } else { em * 0.85 }
         }
         let gap = if index == 0 || (before.is_none() && margin == 0.0) { 0.0 } else if together { em * 0.2 } else { std.num.max(margin, over) }
@@ -131,7 +132,7 @@ priv fn laid_key(w: Whole, step: Step, b: Block, p: Part, look: Look, before: Op
     let extra = "${step.number} ${look.width.to_u64()} ${(look.size * 8.0).to_u64()} ${look.version} ${gap.to_u64()} ${w.settings.justify} ${b.omitted} ${b.fit} ${step.part} ${b.kind == .Heading}"
     for level in b.path {
         let first = !(before is .Some(o) && has_level(p.blocks[o], level.id))
-        extra.push(" ${level.number} $first ${level.marker.len()}")
+        extra.push(" ${level.callout.name()} ${level.number} $first ${level.marker.len()}")
     }
     for line in p.inlines[step.block] {
         for piece in line.pieces { if piece.kind == .Note { extra.push(" ${w.notes.lookup(note_key(step.part, piece.shown)) ?? 0}") } }
@@ -191,11 +192,11 @@ priv fn lay_block(mut set: Setter, w: Whole, step: Step, look: Look, words: Word
     let depth: u64 = 0
     let base = base_in(em, DOC, em * 1.8)
     if is_first_note { out.shapes.push(Shape { x: 0.0, y: 0.0 - em * 1.0, w: look.width, h: 1.0, fill: .Line }) }
-    let bars: Vec<f32> = []
+    let bars: Vec<(f32, Ink)> = []
     for level in b.path {
         let first = !(before is .Some(o) && has_level(p.blocks[o], level.id))
         match level.kind {
-            .Quote => { bars.push(if first { x } else { x + 100000.0 }); x += QUOTE_INDENT; ink = .Muted }
+            .Quote => { bars.push((if first { x } else { x + 100000.0 }, level.callout.ink())); x += QUOTE_INDENT; if level.callout == .None { ink = .Muted } }
             .Bullet | .Ordered => {
                 x += ITEM_INDENT
                 if first {
@@ -270,13 +271,23 @@ priv fn lay_block(mut set: Setter, w: Whole, step: Step, look: Look, words: Word
             out.h = 2.0
         }
         .Table => lay_table(mut set, mut out, w, step, flow)
+        .Callout => {
+            let kind = b.path[0].callout
+            let size = em * 0.94
+            let name = ""
+            for n in 0..CALLOUTS.len() { if CALLOUTS[n] == kind && n < words.callouts.len() { name = words.callouts[n].clone() } }
+            out.h = em * 1.8
+            out.frags.push(label(mut set, name, x + size * 1.45, base_in(size, DOC + 1, out.h), size, DOC + 1, kind.ink(), .Callout(step.block)))
+            out.shapes.push(Shape { x, y: 0.0, w: width, h: out.h, action: .Callout(step.block) })
+        }
         .Toc => lay_toc(mut set, mut out, w, words, x, width, em)
         _ => {}
     }
-    for bar in bars {
+    for both in bars {
+        let (bar, tone) = both
         let first = bar < 100000.0
         let up: f32 = if first { 0.0 } else { gap }
-        out.shapes.push(Shape { x: if first { bar } else { bar - 100000.0 }, y: 0.0 - up, w: 3.0, h: out.h + up, fill: .Line })
+        out.shapes.push(Shape { x: if first { bar } else { bar - 100000.0 }, y: 0.0 - up, w: 3.0, h: out.h + up, fill: tone })
     }
     out
 }

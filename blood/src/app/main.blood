@@ -262,7 +262,9 @@ fn read_picture(path: str) -> Option<Pixels> needs { std.sys.Fs } {
 
 fn load_icons(mut app: App, mut sh: ui.Window) needs { ui.WindowHost } {
     for icon in ICONS {
-        for ink in [Ink.Text, Ink.Muted, Ink.Accent, Ink.Error] {
+        let inks: Vec<Ink> = [Ink.Text, Ink.Muted, Ink.Accent, Ink.Error]
+        for c in CALLOUTS { if c.icon() == icon { inks.push(c.ink()) } }
+        for ink in inks {
             let rgb = ink.rgb(app.dark)
             let doc = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#$rgb\" stroke-width=\"1.9\" stroke-linecap=\"round\" stroke-linejoin=\"round\">${icon.shapes()}</svg>"
             let made = try svg.render(std.bytes.of_str(doc), 48, 48)

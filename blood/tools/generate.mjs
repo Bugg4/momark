@@ -29,7 +29,8 @@ writeFileSync(new URL('patterns.blood', out), patterns)
 const ICONS = `file-plus folder-open save undo-2 redo-2 bold italic underline strikethrough code list list-ordered
 list-checks quote square-code link image table minus table-of-contents file-input search settings text-align-start
 text-align-center text-align-end move-horizontal wrap-text trash-2 x plus check chevron-down chevron-right chevron-up
-file-text file-x panel-left-close panel-left-open panel-right-close panel-right-open square-terminal type app-window`.split(/\s+/)
+file-text file-x panel-left-close panel-left-open panel-right-close panel-right-open square-terminal type app-window info lightbulb
+message-square-warning triangle-alert octagon-alert`.split(/\s+/)
 const path = (d) => ['path', { d }]
 const cells = (rows) => ['rect', { x: '3', y: '3', width: rows ? '18' : '10', height: rows ? '10' : '18', rx: '1' }]
 // Not in Lucide, see src/renderer/components/table-icons.ts.
@@ -67,13 +68,24 @@ const { translator } = await import(new URL('src/shared/i18n.ts', root))
 const source = readFileSync(new URL('src/shared/i18n.ts', root), 'utf8')
 const english = source.slice(source.indexOf('const en = {'), source.indexOf('export type Messages'))
 const keys = [...english.matchAll(/^  (\w+):/gm)].map((match) => match[1])
+// What only this version has: English, Italian.
+const OWN_WORDS = {
+  quoteHint: ['Quote or callout', 'Citazione o riquadro'],
+  calloutNote: ['Note', 'Nota'],
+  calloutTip: ['Tip', 'Suggerimento'],
+  calloutImportant: ['Important', 'Importante'],
+  calloutWarning: ['Warning', 'Avviso'],
+  calloutCaution: ['Caution', 'Attenzione'],
+  calloutChange: ['Click to change the kind of callout', 'Clicca per cambiare il tipo di riquadro'],
+}
+keys.push(...Object.keys(OWN_WORDS))
 const enumName = (key) => key.split('_').map((part) => part[0].toUpperCase() + part.slice(1)).join('')
 const quote = (text) => `"${text.replace(/[\\"]/g, '\\$&').replace(/\$/g, '$$$$')}"`
 let messages = `${NOTE}namespace momark\n\n@derive(Copy, Eq, Hash)\npub enum Say {\n${keys.map((k) => `    ${enumName(k)}`).join('\n')}\n}\n`
 for (const locale of ['en', 'it']) {
   // Names that are not given stay in the text, to be filled in later.
   const t = translator(locale)
-  const text = (key) => t(key, new Proxy({}, { get: (_, name) => `{${String(name)}}` }))
+  const text = (key) => OWN_WORDS[key]?.[locale === 'it' ? 1 : 0] ?? t(key, new Proxy({}, { get: (_, name) => `{${String(name)}}` }))
   messages += `\npub fn say_${locale}(what: Say) -> str {\n    match what {\n${keys.map((k) => `        .${enumName(k)} => ${quote(text(k))}`).join('\n')}\n    }\n}\n`
 }
 writeFileSync(new URL('messages.blood', out), messages)

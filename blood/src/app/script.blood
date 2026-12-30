@@ -82,7 +82,7 @@ pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) ->
 
 priv fn command_named(name: str) -> Command {
     match name {
-        "source" => .ToggleSource, "settings" => .Settings, "find" => .Find, "terminal" => .Terminal, "link" => .Link, "note" => .NoteAdd, "file" => .OpenMenu(.File)
+        "source" => .ToggleSource, "settings" => .Settings, "find" => .Find, "terminal" => .Terminal, "link" => .Link, "note" => .NoteAdd, "file" => .OpenMenu(.File), "quotes" => .OpenMenu(.Quote), "quote" => .Callout(.None), "callout" => .Callout(.Warning)
         "save" => .Save, "saveas" => .SaveAs, "export" => .Export, "picture" => .Picture, "import" => .Import, "new" => .NewTab, "close" => .CloseActive, "english" => .Language(.En), "table" => .InsertTable
         "numbering" => .Category(2), "all" => .SelectAll, "justify" => .Justify(true), "georgia" => .Font("Liberation Serif"), "fonts" => .OpenMenu(.Fonts), "word" => .ImportWord, "closewindow" => .CloseWindow
         _ => .None

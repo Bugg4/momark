@@ -887,7 +887,7 @@ priv fn App.edit(mut app: App, command: Command) needs { Metrics } {
         .Format(style) => app.tabs[i].editor.toggle(style)
         .Heading(n) => app.tabs[i].editor.set_heading(n)
         .List(kind) => app.tabs[i].editor.toggle_list(if kind == 1 { .Ordered } else { .Bullet }, kind == 2)
-        .Quote => app.tabs[i].editor.toggle_quote()
+        .Callout(kind) => app.tabs[i].editor.set_callout(kind)
         .CodeBlock => app.tabs[i].editor.toggle_code_block()
         .Rule => { app.tabs[i].editor.insert_block("---", 3); app.tabs[i].editor.picked = app.editor().block_at(app.editor().head) }
         .InsertTable => if app.editor().table_block().is_none() { app.tabs[i].editor.insert_table() }

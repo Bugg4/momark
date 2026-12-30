@@ -170,7 +170,7 @@ priv fn draw_toolbar(app: App, mut v: ui.View<Msg>) {
         tool(app, mut v, "bullets", .List, app.t(.BulletList), .List(0), f.list == 1, source)
         tool(app, mut v, "numbers", .ListOrdered, app.t(.OrderedList), .List(1), f.list == 2, source)
         tool(app, mut v, "tasks", .ListChecks, app.t(.TaskList), .List(2), f.list == 3, source)
-        tool(app, mut v, "quote", .Quote, app.t(.Quote), .Quote, f.quote, source)
+        tool(app, mut v, "quote", .Quote, app.t(.QuoteHint), .OpenMenu(.Quote), f.quote, source)
         tool(app, mut v, "block", .SquareCode, app.t(.CodeBlock), .CodeBlock, f.code, source)
         divider(app, mut v, "d5")
         tool(app, mut v, "link", .Link, "${app.t(.Link)} (Ctrl+K)", .Link, f.link, source)
@@ -340,6 +340,7 @@ priv fn draw_menu(app: App, mut v: ui.View<Msg>, menu: OpenMenu) {
                 v.row_ix(i, ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0), style }) { mut v =>
                     if !it.off { v.on_click(.Do(it.command.clone())) } else { v.on_click(.Do(.None)) }
                     v.row("mark", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 } }) { mut v => if it.checked { show_icon(app, mut v, .Check, .Accent, 15.0) } }
+                    if it.icon is .Some(k) { v.row("kind", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 18.0 }, align: .Center }) { mut v => show_icon(app, mut v, k.icon, k.ink, 16.0) } }
                     write_text(app, mut v, "label", it.label, 14.0, UI_REGULAR, if it.off { .Muted } else { .Text }, .Fill)
                     if !it.key.is_empty() { write_text(app, mut v, "key", it.key, 13.0, UI_REGULAR, .Muted) }
                 }

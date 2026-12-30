@@ -38,7 +38,7 @@ pub enum Command {
     Settings, Category(u64), CloseDialog, Submit
     ToggleSource, ShowSource(bool), ToggleContents, ToggleImports, Terminal, TerminalNew, TerminalShow(u64), TerminalClose(u64)
     ZoomIn, ZoomOut, ZoomReset, Language(Locale)
-    Format(u16), Heading(u64), List(u64), Quote, CodeBlock, Rule, Table(TableEdit), InsertTable
+    Format(u16), Heading(u64), List(u64), Callout(Callout), CodeBlock, Rule, Table(TableEdit), InsertTable
     Link, RemoveLink, OpenLinkAt, Picture, Toc, Import
     NoteAdd, NoteEdit(str), NoteRemove(str)
     GoEntry(u64), OpenPart(u64), RemoveChapter(u64), Omit(u64), Unnumber(u64)
@@ -52,9 +52,9 @@ pub enum Command {
 }
 
 @derive(Copy, Eq)
-pub enum Menu { File, Edit, View, Style, Fonts, TocDepth, Numbering, NumberFrom, Autosave, Language, Context }
+pub enum Menu { File, Edit, View, Style, Quote, Fonts, TocDepth, Numbering, NumberFrom, Autosave, Language, Context }
 
-pub struct MenuItem { pub label: str, pub key: str = "", pub command: Command = .None, pub checked: bool = false, pub off: bool = false, pub line: bool = false, pub face_of: str = "" }
+pub struct MenuItem { pub label: str, pub key: str = "", pub command: Command = .None, pub checked: bool = false, pub off: bool = false, pub line: bool = false, pub face_of: str = "", pub icon: Option<IconKey> = .None }
 pub struct OpenMenu { pub menu: Menu, pub x: f32, pub y: f32, pub width: f32 = 0.0, pub items: Vec<MenuItem> }
 
 @derive(Copy, Eq) pub enum FieldId { Find, LinkText, LinkAddress, Answer, Search }
@@ -185,7 +185,7 @@ pub fn App.tab(app: App) -> view Tab from { app } { app.tabs[app.active] }
 pub fn App.editor(app: App) -> view Editor from { app } { app.tabs[app.active].editor }
 
 pub fn App.words(app: App) -> Words {
-    Words { contents: app.t(.Toc), empty: app.t(.TocEmpty), missing: app.t(.ChapterMissing), loops: app.t(.ChapterLoop), edit: app.t(.EditChapter), blank: app.t(.ChapterEmpty) }
+    Words { contents: app.t(.Toc), empty: app.t(.TocEmpty), missing: app.t(.ChapterMissing), loops: app.t(.ChapterLoop), edit: app.t(.EditChapter), blank: app.t(.ChapterEmpty), callouts: [app.t(callout_name(c)) for c in CALLOUTS] }
 }
 
 pub fn App.name_of(app: App, t: Tab) -> str { if t.editor.path.is_empty() { app.t(.Untitled) } else { base_name(t.editor.path) } }

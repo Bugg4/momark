@@ -44,6 +44,11 @@ pub fn draw_page(app: App, mut v: ui.View<Msg>) {
             let l = e.page.laids[i]
             if up + l.y > h + 40.0 || up + l.y + l.h < -40.0 { continue }
             if l.wide > 0.0 { draw_wide(app, mut v, i, left, width, up + l.y); continue }
+            if !e.source && l.kind != .Open && e.whole.parts[l.part].blocks[l.block].kind == .Callout && l.frags.len() > 0 {
+                let kind = e.whole.parts[l.part].blocks[l.block].path[0].callout
+                let size = l.frags[0].size * 1.05
+                placed(mut v, i + 4000000, left + l.frags[0].x - l.frags[0].size * 1.45, up + l.y + (l.h - size) / 2.0, size, size) { mut v => show_icon(app, mut v, kind.icon(), kind.ink(), size) }
+            }
             for k in 0..l.frags.len() { if l.frags[k].kind == .Image { draw_picture(app, mut v, i, k, left + l.frags[k].x, up + l.y + l.frags[k].y) } }
         }
         if e.table_block() is .Some(block) { draw_table_tools(app, mut v, block, w, h) }

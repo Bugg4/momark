@@ -203,6 +203,13 @@ pub enum Say {
     Loading
     ImportSelf
     SourceOnly
+    QuoteHint
+    CalloutNote
+    CalloutTip
+    CalloutImportant
+    CalloutWarning
+    CalloutCaution
+    CalloutChange
 }
 
 pub fn say_en(what: Say) -> str {
@@ -407,6 +414,13 @@ pub fn say_en(what: Say) -> str {
         .Loading => "Loading…"
         .ImportSelf => "A document cannot import itself."
         .SourceOnly => "This document cannot be shown formatted, so its source is shown instead."
+        .QuoteHint => "Quote or callout"
+        .CalloutNote => "Note"
+        .CalloutTip => "Tip"
+        .CalloutImportant => "Important"
+        .CalloutWarning => "Warning"
+        .CalloutCaution => "Caution"
+        .CalloutChange => "Click to change the kind of callout"
     }
 }
 
@@ -612,5 +626,12 @@ pub fn say_it(what: Say) -> str {
         .Loading => "Caricamento…"
         .ImportSelf => "Un documento non può importare se stesso."
         .SourceOnly => "Questo documento non può essere mostrato formattato: ecco il sorgente."
+        .QuoteHint => "Citazione o riquadro"
+        .CalloutNote => "Nota"
+        .CalloutTip => "Suggerimento"
+        .CalloutImportant => "Importante"
+        .CalloutWarning => "Avviso"
+        .CalloutCaution => "Attenzione"
+        .CalloutChange => "Clicca per cambiare il tipo di riquadro"
     }
 }

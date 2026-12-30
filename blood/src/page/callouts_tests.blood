@@ -1,0 +1,56 @@
+namespace momark
+
+priv fn with_callout(text: str, kinds: Vec<Callout>) -> str {
+    let at = text.find("@") ?? text.len()
+    let own = text.replace("@", "").clone()
+    let e = Editor.open("/d/a.md", own)
+    e.go(at, false)
+    e.read()
+    for k in kinds { e.set_callout(k) }
+    let out = splice(e.text, e.head, e.head, "@")
+    while e.undo_last() {}
+    assert e.text == own
+    out
+}
+
+test "a callout is a quote with a title of its own" {
+    let blocks = read_blocks("> [!NOTE]\n> uno\n> due\n>\n> - a\n\n> [!tip]\n\n> [!NOTE] no\n\n> x\n> [!NOTE]\n\n- > [!NOTE]\n  > no\n", 0)
+    let kinds: Vec<str> = ["${if b.kind == .Callout { "Title" } else { "Text" }} ${if b.path.is_empty() { "-" } else { b.path[0].callout.name() }}" for b in blocks]
+    assert std.text.join(kinds, ", ") == "Title NOTE, Text NOTE, Text NOTE, Title TIP, Text TIP, Text , Text , Text "
+}
+test "making, changing and removing callouts" {
+    assert with_callout("uno@\n", [.Note]) == "> [!NOTE]\n> uno@\n"
+    assert with_callout("uno@\n", [.Note, .Tip]) == "> [!TIP]\n> uno@\n"
+    assert with_callout("uno@\n", [.Note, .None]) == "> uno@\n"
+    assert with_callout("uno@\n", [.Note, .Note]) == "uno@\n"
+    assert with_callout("> uno@\n>\n> due\n", [.Caution]) == "> [!CAUTION]\n> uno@\n>\n> due\n"
+    assert with_callout("> [!WARNING]\n> - a@\n> - b\n\nfine\n", [.Warning]) == "- a@\n- b\n\nfine\n"
+    assert with_callout("@", [.Important]) == "> [!IMPORTANT]\n> @"
+    assert with_callout("uno@\n", [.None, .None]) == "uno@\n"
+    assert with_callout("> | a@ | b |\n> |---|---|\n", [.Note]) == "> [!NOTE]\n>\n> | a@ | b |\n> |---|---|\n"
+}
+test "a callout typed by hand, and left with Enter" {
+    provide { Metrics.Fixed } {
+        let set = Setter {}
+        let e = Editor.open("/d/a.md", "")
+        for c in "> [!NOTE]".chars() { let one = ""; one.push_char(c); e.insert(one) }
+        e.insert("a")
+        assert e.text == "> [!NOTE]\n> a"
+        e.enter(false)
+        e.insert("b")
+        assert e.text == "> [!NOTE]\n> a\n>\n> b"
+        e.enter(false)
+        e.enter(false)
+        e.insert("c")
+        assert e.text == "> [!NOTE]\n> a\n>\n> b\n\nc"
+        // Backspace at its start takes away first the title, then the quote.
+        e.go(12, false)
+        e.read()
+        e.refresh(mut set, LOOK, words())
+        e.erase(false, false, mut set)
+        assert e.text.starts_with("> a\n>\n> b")
+        e.refresh(mut set, LOOK, words())
+        e.erase(false, false, mut set)
+        assert e.text.starts_with("a\n")
+    }
+}

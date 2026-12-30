@@ -15,7 +15,7 @@ priv fn sketch(s: str, hole: Option<u64> = .None) -> str {
         }
         out.push(match b.kind {
             .Para => "p", .Heading => "h${b.depth}", .Code => "code", .Rule => "hr", .Table => "table", .Html => "html"
-            .Comment => "comment", .Toc => "toc", .Include => "include", .LinkDef => "def"
+            .Comment => "comment", .Toc => "toc", .Include => "include", .LinkDef => "def", .Callout => "callout"
         })
         if b.kind == .Table {
             for row in b.rows { out.push("|"); for cell in row.cells { out.push("(${s[cell.from..cell.to]})") } }
