@@ -1,0 +1,735 @@
+/// The blocks of a document: paragraphs, headings, tables… each with its place in the text, which
+/// stays as it is written. Follows CommonMark and GFM, plus MoMark's own lines:
+///
+///   !include [Chapter 1](chapters/one.md)
+///   [toc]
+namespace momark
+
+@derive(Copy, Eq, Show)
+pub enum BlockKind { Para, Heading, Code, Rule, Table, Html, Comment, Toc, Include, LinkDef }
+
+@derive(Copy, Eq, Show)
+pub enum LevelKind { Quote, Bullet, Ordered, Note }
+
+@derive(Copy, Eq, Show)
+pub enum Task { None, Open, Done }
+
+@derive(Copy, Eq, Show)
+pub enum Align { None, Left, Center, Right }
+
+/// Something that blocks are in: a quote, an item of a list, a note.
+@derive(Copy, Eq)
+pub struct Level {
+    pub kind: LevelKind
+    /// The characters that start it, with the space after them.
+    pub marker: Span
+    pub number: u64 = 0
+    pub sign: u8 = 0
+    pub task: Task = .None
+    /// The character between the brackets of a task.
+    pub task_at: u64 = 0
+    /// The same for all the blocks in it, and for all the items of a list.
+    pub id: u64 = 0
+    pub list: u64 = 0
+    /// Columns to write before the other lines in it.
+    pub indent: u64 = 0
+    /// Name of a note.
+    pub label: Span = Span {}
+}
+
+@derive(Eq)
+pub struct Row { pub span: Span, pub cells: Vec<Span> }
+
+pub struct Block {
+    pub kind: BlockKind
+    /// Whole lines, without the newline of the last.
+    pub span: Span
+    /// Its own text on each line, without what the levels add.
+    pub lines: Vec<Span> = []
+    pub path: Vec<Level> = []
+    /// Of a heading.
+    pub depth: u64 = 0
+    pub omitted: bool = false
+    pub unnumbered: bool = false
+    /// The language of code.
+    pub info: Span = Span {}
+    pub fenced: bool = false
+    /// Of a definition or an import.
+    pub label: Span = Span {}
+    pub url: Span = Span {}
+    pub aligns: Vec<Align> = []
+    pub rows: Vec<Row> = []
+    /// The table wraps its text instead of scrolling.
+    pub fit: bool = false
+    /// An empty line that the cursor is on: it becomes a paragraph when something is written.
+    pub hole: bool = false
+    /// Where the comments above it start.
+    pub comments: Span = Span {}
+}
+
+pub const OMIT_COMMENT: str = "<!-- omit from toc -->"
+pub const UNNUMBERED_COMMENT: str = "<!-- momark: no number -->"
+pub const FIT_COMMENT: str = "<!-- momark: fit table -->"
+pub const INCLUDE_KEYWORD: str = "!include "
+
+@derive(Copy)
+priv enum Leaf {
+    None
+    Para
+    Fence { sign: u8, count: u64, indent: u64, depth: u64 }
+    /// Up to a blank line, or to a line with the given end.
+    Html { end: u8 }
+    Indented
+    Table
+}
+
+priv struct Parser {
+    blocks: Vec<Block> = []
+    stack: Vec<Level> = []
+    leaf: Leaf = .None
+    next_id: u64 = 1
+    /// The last item closed at each depth, for the next one to join its list.
+    closed: Vec<Level> = []
+    blank_before: bool = true
+}
+
+/// `hole` is where the cursor is, if an empty line there is to be shown.
+pub fn read_blocks(s: str, from: u64, hole: Option<u64> = .None) -> Vec<Block> {
+    let p = Parser {}
+    let at = from
+    while at < s.len() {
+        let end = line_end(s, at)
+        read_line(mut p, s, at, end, hole)
+        at = end + 1
+    }
+    close_code(mut p, s)
+    // The cursor may be after the last newline.
+    if hole is .Some(h) && h == s.len() && (s.len() == from || byte_at(s, s.len() - 1) == '\n') && p.blank_before {
+        p.blocks.push(Block { kind: .Para, span: Span { from: h, to: h }, lines: [Span { from: h, to: h }], hole: true })
+    }
+    let blocks = finish(std.mem.take(mut p.blocks), s)
+    if !blocks.any({ b => is_shown(b) }) {
+        let place = hole ?? s.len()
+        let empty = if place < from { from } else { place }
+        blocks.push(Block { kind: .Para, span: Span { from: empty, to: empty }, lines: [Span { from: empty, to: empty }], hole: true })
+    }
+    blocks
+}
+
+/// Whether a block is drawn at all.
+pub fn is_shown(b: Block) -> bool { b.kind != .Comment && b.kind != .LinkDef }
+
+/// How many columns of space there are at a place, and where they end.
+priv fn indent_at(s: str, from: u64, to: u64, start: u64) -> (u64, u64) {
+    let column = from - start
+    let first = column
+    let i = from
+    while i < to {
+        let b = s.byte(i)
+        if b == ' ' { column += 1 } else if b == '\t' { column = (column / 4 + 1) * 4 } else { break }
+        i += 1
+    }
+    (column - first, i)
+}
+
+/// The place after some columns of space.
+priv fn skip_columns(s: str, from: u64, to: u64, columns: u64) -> u64 {
+    let i = from
+    let left = columns
+    while i < to && left > 0 && is_blank_byte(s.byte(i)) {
+        if s.byte(i) == '\t' { left = if left > 4 { left - 4 } else { 0 } } else { left -= 1 }
+        i += 1
+    }
+    i
+}
+
+priv fn read_line(mut p: Parser, s: str, start: u64, end: u64, hole: Option<u64>) {
+    let at = start
+    let matched: u64 = 0
+    while matched < p.stack.len() {
+        let level = p.stack[matched]
+        let (space, text) = indent_at(s, at, end, start)
+        if level.kind == .Quote {
+            if space > 3 || text >= end || s.byte(text) != '>' { break }
+            at = text + 1
+            if at < end && is_blank_byte(s.byte(at)) { at += 1 }
+        } else {
+            if text >= end { matched += 1; continue }
+            if space < level.indent { break }
+            at = skip_columns(s, at, end, level.indent)
+        }
+        matched += 1
+    }
+
+    if p.leaf is .Fence { sign, count, indent, depth } {
+        if matched >= depth {
+            let last = p.blocks.len() - 1
+            p.blocks[last].span.to = end
+            let (space, text) = indent_at(s, at, end, start)
+            let run = text
+            while run < end && s.byte(run) == sign { run += 1 }
+            if space < 4 && run - text >= count && skip_blanks(s, run, end) == end {
+                p.leaf = .None
+            } else {
+                p.blocks[last].lines.push(Span { from: skip_columns(s, at, end, indent), to: end })
+            }
+            p.blank_before = false
+            return
+        }
+        p.leaf = .None
+    }
+
+    let (space, text) = indent_at(s, at, end, start)
+    if text >= end {
+        read_blank(mut p, s, start, at, end, matched, hole)
+        return
+    }
+    if p.leaf is .Html { end: kind } && matched == p.stack.len() {
+        extend(mut p, at, end)
+        if kind != 0 && ends_html(s[at..end], kind) { p.leaf = .None }
+        p.blank_before = false
+        return
+    }
+
+    // New levels.
+    let opened = false
+    while true {
+        let in_para = p.leaf is .Para && matched == p.stack.len() && !opened
+        if space > 3 { break }
+        let b = s.byte(text)
+        if b == '>' {
+            open(mut p, matched)
+            let after = if text + 1 < end && is_blank_byte(s.byte(text + 1)) { text + 2 } else { text + 1 }
+            push_level(mut p, Level { kind: .Quote, marker: Span { from: text, to: after } })
+            at = after
+        } else if read_marker(s, text, end, in_para, start) is .Some(found) && !(is_rule(s, text, end)) {
+            open(mut p, matched)
+            let item = found
+            item.indent += text - at
+            if p.closed.len() > matched && p.closed[matched].kind == item.kind && p.closed[matched].sign == item.sign {
+                item.list = p.closed[matched].list
+                item.number = p.closed[matched].number + 1
+            }
+            at = item.marker.to
+            push_level(mut p, item)
+        } else if note_label(s, text, end) is .Some(label) {
+            open(mut p, matched)
+            at = label.to + 2
+            at = skip_blanks(s, at, end)
+            push_level(mut p, Level { kind: .Note, marker: Span { from: text, to: at }, indent: 4, label })
+        } else {
+            break
+        }
+        opened = true
+        matched = p.stack.len()
+        let (more, next) = indent_at(s, at, end, start)
+        space = more
+        text = next
+        if text >= end {
+            // An empty item.
+            p.blocks.push(Block { kind: .Para, span: Span { from: start, to: end }, lines: [Span { from: end, to: end }], path: p.stack.clone() })
+            p.leaf = .None
+            p.blank_before = false
+            return
+        }
+    }
+
+    // The rest of a paragraph may leave out the marks of its levels.
+    if !opened && matched < p.stack.len() && p.leaf is .Para && !starts_block(s, text, end, space) {
+        extend(mut p, text, end)
+        return
+    }
+    if matched < p.stack.len() { open(mut p, matched) }
+    let content = trim_blanks_end(s, text, end)
+    p.blank_before = false
+
+    if space > 3 {
+        if p.leaf is .Para { extend(mut p, text, end); return }
+        let line = Span { from: skip_columns(s, at, end, 4), to: end }
+        if p.leaf is .Indented { extend(mut p, line.from, end); return }
+        p.blocks.push(Block { kind: .Code, span: Span { from: start, to: end }, lines: [line], path: p.stack.clone() })
+        p.leaf = .Indented
+        return
+    }
+    if p.leaf is .Indented { close_code(mut p, s) }
+    let whole = Span { from: start, to: end }
+    let b = s.byte(text)
+
+    if b == '#' && heading_depth(s, text, end) is .Some(depth) {
+        let first = skip_blanks(s, text + depth, end)
+        let last = content
+        while last > first && s.byte(last - 1) == '#' { last -= 1 }
+        if last > first && !is_blank_byte(s.byte(last - 1)) { last = content }
+        last = trim_blanks_end(s, first, last)
+        p.blocks.push(Block { kind: .Heading, span: whole, lines: [Span { from: first, to: last }], path: p.stack.clone(), depth })
+        p.leaf = .None
+        return
+    }
+    if b == '`' || b == '~' {
+        let run = text
+        while run < end && s.byte(run) == b { run += 1 }
+        let info = Span { from: skip_blanks(s, run, end), to: content }
+        if run - text >= 3 && !(b == '`' && s[run..end].contains("`")) {
+            p.blocks.push(Block { kind: .Code, span: whole, path: p.stack.clone(), info: if info.from > info.to { Span { from: end, to: end } } else { info }, fenced: true })
+            p.leaf = .Fence { sign: b, count: run - text, indent: space, depth: p.stack.len() }
+            return
+        }
+    }
+    if p.leaf is .Para && matched == p.stack.len() && !opened && (b == '-' || b == '=') {
+        let run = text
+        while run < content && s.byte(run) == b { run += 1 }
+        if run == content {
+            let last = p.blocks.len() - 1
+            p.blocks[last].kind = .Heading
+            p.blocks[last].depth = if b == '=' { 1 } else { 2 }
+            p.blocks[last].span.to = end
+            p.leaf = .None
+            return
+        }
+    }
+    if is_rule(s, text, end) {
+        p.blocks.push(Block { kind: .Rule, span: whole, lines: [Span { from: text, to: content }], path: p.stack.clone() })
+        p.leaf = .None
+        return
+    }
+    if b == '<' && html_kind(s, text, content, p.leaf is .Para) is .Some(kind) {
+        p.blocks.push(Block { kind: .Html, span: whole, lines: [Span { from: text, to: end }], path: p.stack.clone() })
+        p.leaf = if kind != 0 && ends_html(s[text..end], kind) { .None } else { .Html { end: kind } }
+        return
+    }
+    if p.leaf is .Table {
+        extend(mut p, text, content)
+        let last = p.blocks.len() - 1
+        let columns = p.blocks[last].aligns.len()
+        p.blocks[last].rows.push(Row { span: Span { from: text, to: content }, cells: split_row(s, text, content, columns) })
+        return
+    }
+    if p.leaf is .Para {
+        if read_aligns(s, text, content) is .Some(aligns) {
+            let last = p.blocks.len() - 1
+            let count = p.blocks[last].lines.len()
+            let header = p.blocks[last].lines[count - 1]
+            let cells = split_row(s, header.from, trim_blanks_end(s, header.from, header.to), 0)
+            if cells.len() == aligns.len() {
+                let head = Row { span: header, cells: move cells }
+                let from = if count == 1 { p.blocks[last].span.from } else { line_start(s, header.from) }
+                if count == 1 { p.blocks.truncate(last) } else {
+                    p.blocks[last].lines.truncate(count - 1)
+                    p.blocks[last].span.to = from - 1
+                }
+                p.blocks.push(Block {
+                    kind: .Table, span: Span { from, to: end }, path: p.stack.clone(), aligns: move aligns
+                    lines: [header, Span { from: text, to: content }], rows: [move head]
+                })
+                p.leaf = .Table
+                return
+            }
+        }
+        extend(mut p, text, end)
+        return
+    }
+    if b == '[' && link_definition(s, text, content) is .Some(def) {
+        p.blocks.push(Block { kind: .LinkDef, span: whole, path: p.stack.clone(), label: def.0, url: def.1 })
+        p.leaf = .None
+        return
+    }
+    p.blocks.push(Block { kind: .Para, span: whole, lines: [Span { from: text, to: end }], path: p.stack.clone() })
+    p.leaf = .Para
+}
+
+priv fn read_blank(mut p: Parser, s: str, start: u64, at: u64, end: u64, matched: u64, hole: Option<u64>) {
+    if p.leaf is .Indented && matched == p.stack.len() {
+        let last = p.blocks.len() - 1
+        p.blocks[last].lines.push(Span { from: skip_columns(s, at, end, 4), to: end })
+        return
+    }
+    if p.leaf is .Html { end: kind } && kind != 0 && matched == p.stack.len() {
+        extend(mut p, at, end)
+        return
+    }
+    p.leaf = .None
+    if matched < p.stack.len() { open(mut p, matched) }
+    let was_blank = p.blank_before
+    p.blank_before = true
+    if hole is .Some(h) && h >= at && h <= end && was_blank {
+        let next = if end < s.len() { end + 1 } else { end }
+        if !is_blank_rest(s, next, p.stack) { return }
+        // Only the levels it is really in, from how far it is written.
+        let depth: u64 = 0
+        let column: u64 = 0
+        for level in p.stack {
+            if level.kind == .Quote { column = 0; depth += 1; continue }
+            column += level.indent
+            if at - start < column { break }
+            depth += 1
+        }
+        if depth < p.stack.len() { open(mut p, depth) }
+        p.blocks.push(Block { kind: .Para, span: Span { from: start, to: end }, lines: [Span { from: h, to: h }], path: p.stack.clone(), hole: true })
+    }
+}
+
+/// Whether the next line is empty too, apart from the marks of quotes.
+priv fn is_blank_rest(s: str, from: u64, stack: Vec<Level>) -> bool {
+    let end = line_end(s, from)
+    let i = from
+    for level in stack {
+        if level.kind != .Quote { continue }
+        i = skip_blanks(s, i, end)
+        if i < end && s.byte(i) == '>' { i += 1 }
+    }
+    skip_blanks(s, i, end) == end
+}
+
+/// Leave the levels after some, and the block that was being read.
+priv fn open(mut p: Parser, depth: u64) {
+    p.leaf = .None
+    if depth < p.stack.len() {
+        p.closed.clear()
+        for level in p.stack { p.closed.push(level) }
+        p.stack.truncate(depth)
+    } else if p.closed.len() > depth + 1 {
+        p.closed.truncate(depth + 1)
+    }
+}
+
+priv fn push_level(mut p: Parser, level: Level) {
+    let own = level
+    own.id = p.next_id
+    if own.list == 0 { own.list = p.next_id }
+    p.next_id += 1
+    if p.closed.len() > p.stack.len() { p.closed.truncate(p.stack.len()) }
+    p.stack.push(own)
+}
+
+priv fn extend(mut p: Parser, from: u64, to: u64) {
+    let last = p.blocks.len() - 1
+    p.blocks[last].lines.push(Span { from, to })
+    p.blocks[last].span.to = to
+    p.blank_before = false
+}
+
+/// Empty lines at the end of indented code are not part of it.
+priv fn close_code(mut p: Parser, s: str) {
+    if !(p.leaf is .Indented) { return }
+    p.leaf = .None
+    let last = p.blocks.len() - 1
+    while p.blocks[last].lines.len() > 1 {
+        let line = p.blocks[last].lines[p.blocks[last].lines.len() - 1]
+        if !is_blank(s[line.from..line.to]) { break }
+        p.blocks[last].lines.truncate(p.blocks[last].lines.len() - 1)
+    }
+}
+
+priv fn heading_depth(s: str, at: u64, end: u64) -> Option<u64> {
+    let i = at
+    while i < end && s.byte(i) == '#' { i += 1 }
+    if i - at > 6 || (i < end && !is_blank_byte(s.byte(i))) { .None } else { .Some(i - at) }
+}
+
+pub fn is_rule(s: str, at: u64, end: u64) -> bool {
+    let sign = byte_at(s, at)
+    if sign != '-' && sign != '*' && sign != '_' { return false }
+    let count: u64 = 0
+    for i in at..end {
+        let b = s.byte(i)
+        if b == sign { count += 1 } else if !is_blank_byte(b) { return false }
+    }
+    count >= 3
+}
+
+priv fn read_marker(s: str, at: u64, end: u64, in_para: bool, start: u64) -> Option<Level> {
+    let b = s.byte(at)
+    let i = at
+    let kind: LevelKind = .Bullet
+    let number: u64 = 0
+    if b == '-' || b == '+' || b == '*' {
+        i += 1
+    } else if is_digit(b) {
+        while i < end && is_digit(s.byte(i)) && i - at < 9 { i += 1 }
+        if i >= end || (s.byte(i) != '.' && s.byte(i) != ')') { return .None }
+        number = digits(s[at..i]) ?? 0
+        kind = .Ordered
+        i += 1
+    } else {
+        return .None
+    }
+    let sign = s.byte(i - 1)
+    if i < end && !is_blank_byte(s.byte(i)) { return .None }
+    let (space, text) = indent_at(s, i, end, start)
+    // Not to take the end of a sentence for a list.
+    if in_para && (text >= end || (kind == .Ordered && number != 1)) { return .None }
+    let width = i - at
+    let to = if text >= end { std.num.min(i + 1, end) } else if space > 4 { i + 1 } else { text }
+    let columns = if text >= end || space > 4 { width + 1 } else { width + space }
+    let level = Level { kind, marker: Span { from: at, to }, number, sign, indent: columns }
+    if byte_at(s, to) == '[' && byte_at(s, to + 2) == ']' && to + 3 <= end && (to + 3 == end || is_blank_byte(byte_at(s, to + 3))) {
+        let mark = byte_at(s, to + 1)
+        if mark == ' ' || mark == 'x' || mark == 'X' {
+            level.task = if mark == ' ' { .Open } else { .Done }
+            level.task_at = to + 1
+            level.marker.to = std.num.min(to + 4, end)
+        }
+    }
+    .Some(level)
+}
+
+/// The name in "[^name]:".
+priv fn note_label(s: str, at: u64, end: u64) -> Option<Span> {
+    if byte_at(s, at) != '[' || byte_at(s, at + 1) != '^' { return .None }
+    let i = at + 2
+    while i < end && s.byte(i) != ']' {
+        if s.byte(i) == '[' || is_blank_byte(s.byte(i)) { return .None }
+        i += 1
+    }
+    if i == at + 2 || i + 1 >= end || s.byte(i + 1) != ':' { return .None }
+    .Some(Span { from: at + 2, to: i })
+}
+
+priv fn link_definition(s: str, at: u64, end: u64) -> Option<(Span, Span)> {
+    let i = at + 1
+    while i < end && s.byte(i) != ']' {
+        if s.byte(i) == '\\' { i += 1 }
+        if s.byte(i) == '[' { return .None }
+        i += 1
+    }
+    if i == at + 1 || i + 1 >= end || s.byte(i + 1) != ':' { return .None }
+    let label = Span { from: at + 1, to: i }
+    let from = skip_blanks(s, i + 2, end)
+    let to = from
+    while to < end && !is_blank_byte(s.byte(to)) { to += 1 }
+    if to == from { return .None }
+    // Only a title may follow.
+    let rest = skip_blanks(s, to, end)
+    if rest < end {
+        let b = s.byte(rest)
+        if b != '"' && b != '\'' && b != '(' { return .None }
+    }
+    if s.byte(from) == '<' && s.byte(to - 1) == '>' && to - from >= 2 { from += 1; to -= 1 }
+    .Some((label, Span { from, to }))
+}
+
+/// Whether a line would end a paragraph whose levels it does not repeat.
+priv fn starts_block(s: str, at: u64, end: u64, space: u64) -> bool {
+    if space > 3 { return false }
+    let b = s.byte(at)
+    (b == '#' && heading_depth(s, at, end) is .Some(_)) || is_rule(s, at, end) || s[at..end].starts_with("```")
+        || s[at..end].starts_with("~~~") || (b == '<' && html_kind(s, at, end, true) is .Some(_))
+        || note_label(s, at, end) is .Some(_)
+}
+
+const HTML_BLOCKS: str = " address article aside base basefont blockquote body caption center col colgroup dd details dialog dir div dl dt fieldset figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hr html iframe legend li link main menu menuitem nav noframes ol optgroup option p param search section summary table tbody td tfoot th thead title tr track ul "
+
+/// How the HTML that starts here ends: 0 at a blank line.
+priv fn html_kind(s: str, at: u64, end: u64, in_para: bool) -> Option<u8> {
+    let text: view str = s[at..end]
+    if text.starts_with("<!--") { return .Some(2) }
+    if text.starts_with("<?") { return .Some(3) }
+    if text.starts_with("<![CDATA[") { return .Some(5) }
+    if text.len() > 2 && text.byte(1) == '!' && is_letter(text.byte(2)) { return .Some(4) }
+    let i: u64 = if text.len() > 1 && text.byte(1) == '/' { 2 } else { 1 }
+    let from = i
+    while i < text.len() && (is_letter(text.byte(i)) || is_digit(text.byte(i))) { i += 1 }
+    if i == from { return .None }
+    let name = lower(s[at + from..at + i])
+    let after = byte_at(text, i)
+    if from == 1 && (name == "script" || name == "pre" || name == "style" || name == "textarea") { return .Some(1) }
+    if HTML_BLOCKS.contains(" $name ") && (after == 0 || after == ' ' || after == '\t' || after == '>' || after == '/') { return .Some(0) }
+    // Pictures, underline and line breaks are text here.
+    if in_para || name == "img" || name == "ins" || name == "u" || name == "br" { return .None }
+    // Any other tag, if it is alone on the line.
+    if html_tag_end(text, 0) is .Some(to) && to == text.len() { .Some(0) } else { .None }
+}
+
+priv fn ends_html(line: str, kind: u8) -> bool {
+    match kind {
+        1 => {
+            let low = lower(line)
+            low.contains("</script>") || low.contains("</pre>") || low.contains("</style>") || low.contains("</textarea>")
+        }
+        2 => line.contains("-->")
+        3 => line.contains("?>")
+        4 => line.contains(">")
+        5 => line.contains("]]>")
+        _ => false
+    }
+}
+
+/// Where the tag that starts at a place ends, if it is one.
+pub fn html_tag_end(s: str, at: u64) -> Option<u64> {
+    let i = at + 1
+    let closing = byte_at(s, i) == '/'
+    if closing { i += 1 }
+    if !is_letter(byte_at(s, i)) { return .None }
+    while is_letter(byte_at(s, i)) || is_digit(byte_at(s, i)) || byte_at(s, i) == '-' { i += 1 }
+    while i < s.len() {
+        let before = i
+        while i < s.len() && (is_blank_byte(s.byte(i)) || s.byte(i) == '\n') { i += 1 }
+        let b = byte_at(s, i)
+        if b == '>' { return .Some(i + 1) }
+        if b == '/' && byte_at(s, i + 1) == '>' && !closing { return .Some(i + 2) }
+        if closing || i == before || !(is_letter(b) || b == '_' || b == ':') { return .None }
+        while is_letter(byte_at(s, i)) || is_digit(byte_at(s, i)) || "_.:-".contains(std.text.from_scalar(byte_at(s, i).to_u32())) && i < s.len() { i += 1 }
+        let equals = i
+        while equals < s.len() && (is_blank_byte(s.byte(equals)) || s.byte(equals) == '\n') { equals += 1 }
+        if byte_at(s, equals) != '=' { continue }
+        i = equals + 1
+        while i < s.len() && (is_blank_byte(s.byte(i)) || s.byte(i) == '\n') { i += 1 }
+        let quote = byte_at(s, i)
+        if quote == '"' || quote == '\'' {
+            i += 1
+            while i < s.len() && s.byte(i) != quote { i += 1 }
+            if i >= s.len() { return .None }
+            i += 1
+        } else {
+            let from = i
+            while i < s.len() && !is_blank_byte(s.byte(i)) && s.byte(i) != '\n' && s.byte(i) != '>' && s.byte(i) != '<' { i += 1 }
+            if i == from { return .None }
+        }
+    }
+    .None
+}
+
+/// The line under the header of a table.
+priv fn read_aligns(s: str, from: u64, to: u64) -> Option<Vec<Align>> {
+    let has_pipe = false
+    for i in from..to {
+        let b = s.byte(i)
+        if b == '|' { has_pipe = true }
+        if b != '|' && b != '-' && b != ':' && !is_blank_byte(b) { return .None }
+    }
+    if !has_pipe && byte_at(s, from) != ':' && byte_at(s, to - 1) != ':' { return .None }
+    let aligns: Vec<Align> = []
+    for cell in split_row(s, from, to, 0) {
+        if cell.is_empty() { return .None }
+        let left = s.byte(cell.from) == ':'
+        let right = s.byte(cell.to - 1) == ':' && cell.len() > 1
+        for i in cell.from..cell.to {
+            if s.byte(i) != '-' && !(i == cell.from && left) && !(i + 1 == cell.to && right) { return .None }
+        }
+        if cell.len() == 1 && left { return .None }
+        aligns.push(if left && right { .Center } else if left { .Left } else if right { .Right } else { .None })
+    }
+    .Some(aligns)
+}
+
+/// The text of each cell of a row. With a number of columns, missing cells are empty and at the end.
+pub fn split_row(s: str, from: u64, to: u64, columns: u64) -> Vec<Span> {
+    let cells: Vec<Span> = []
+    let i = from
+    if byte_at(s, i) == '|' && i < to { i += 1 }
+    let start = i
+    while i < to {
+        let b = s.byte(i)
+        if b == '\\' && i + 1 < to { i += 2; continue }
+        if b == '|' {
+            cells.push(trim_cell(s, start, i))
+            start = i + 1
+        }
+        i += 1
+    }
+    if start < to && !(start == to) { cells.push(trim_cell(s, start, to)) }
+    if columns > 0 {
+        cells.truncate(columns)
+        while cells.len() < columns { cells.push(Span { from: to, to }) }
+    }
+    cells
+}
+
+/// An empty cell is after its first space, where there is one.
+priv fn trim_cell(s: str, from: u64, to: u64) -> Span {
+    let first = skip_blanks(s, from, to)
+    if first == to {
+        let place = if to > from { from + 1 } else { from }
+        return Span { from: place, to: place }
+    }
+    Span { from: first, to: trim_blanks_end(s, first, to) }
+}
+
+/// Find MoMark's own lines, and tie the comments to what they are about.
+priv fn finish(move blocks: Vec<Block>, s: str) -> Vec<Block> {
+    let out: Vec<Block> = Vec.with_capacity(blocks.len())
+    for b in move blocks {
+        if b.kind == .Para && b.path.is_empty() && !b.hole && has_directive(b, s) {
+            split_directives(b, s, mut out)
+            continue
+        }
+        if b.kind == .Html && is_own_comment(b, s) { b.kind = .Comment }
+        if b.kind == .Heading || b.kind == .Table {
+            let i = out.len()
+            while i > 0 && out[i - 1].kind == .Comment {
+                i -= 1
+                let kind = comment_kind(s[out[i].lines[0].from..out[i].lines[0].to])
+                if b.kind == .Heading && kind == 1 { b.omitted = true }
+                if b.kind == .Heading && kind == 2 { b.unnumbered = true }
+                if b.kind == .Table && kind == 3 { b.fit = true }
+                b.comments = Span { from: out[i].span.from, to: b.span.from }
+            }
+        }
+        out.push(move b)
+    }
+    out
+}
+
+priv fn is_own_comment(b: Block, s: str) -> bool {
+    b.lines.len() == 1 && comment_kind(s[b.lines[0].from..b.lines[0].to]) != 0
+}
+
+/// 1 to leave a heading out of the contents, 2 for no number, 3 for a table that wraps.
+pub fn comment_kind(line: str) -> u8 {
+    let text = lower(line.trim())
+    if !text.starts_with("<!--") || !text.ends_with("-->") || text.len() < 7 { return 0 }
+    let inside = text[4..text.len() - 3].trim()
+    match inside {
+        "omit from toc" | "omit in toc" => 1
+        "momark: no number" | "momark:no number" => 2
+        "momark: fit table" | "momark:fit table" => 3
+        _ => 0
+    }
+}
+
+priv fn has_directive(b: Block, s: str) -> bool {
+    for line in b.lines { if read_directive(s, line) is .Some(_) { return true } }
+    false
+}
+
+/// A label and an address; both empty for the contents.
+priv fn read_directive(s: str, line: Span) -> Option<(Span, Span)> {
+    let to = trim_blanks_end(s, line.from, line.to)
+    let text: view str = s[line.from..to]
+    if std.text.eq_ignore_ascii_case(text, "[toc]") { return .Some((Span {}, Span {})) }
+    if !text.starts_with("!include") || byte_at(text, 8) != ' ' { return .None }
+    let open_at = skip_blanks(s, line.from + 8, to)
+    if byte_at(s, open_at) != '[' || s.byte(to - 1) != ')' { return .None }
+    let i = open_at + 1
+    let deep: u64 = 1
+    while i < to {
+        let b = s.byte(i)
+        if b == '\\' { i += 2; continue }
+        if b == '[' { deep += 1 }
+        if b == ']' { deep -= 1; if deep == 0 { break } }
+        i += 1
+    }
+    if byte_at(s, i) != ']' || byte_at(s, i + 1) != '(' { return .None }
+    let url = Span { from: i + 2, to: to - 1 }
+    if byte_at(s, url.from) == '<' && url.len() >= 2 && s.byte(url.to - 1) == '>' { url = Span { from: url.from + 1, to: url.to - 1 } }
+    .Some((Span { from: open_at + 1, to: i }, url))
+}
+
+priv fn split_directives(b: Block, s: str, mut out: Vec<Block>) {
+    let text: Vec<Span> = []
+    for line in b.lines {
+        if read_directive(s, line) is .Some(found) {
+            if !text.is_empty() { out.push(plain_part(text)) }
+            text.clear()
+            let kind: BlockKind = if found.1.to == 0 { .Toc } else { .Include }
+            out.push(Block { kind, span: line, lines: [line], label: found.0, url: found.1 })
+        } else {
+            text.push(line)
+        }
+    }
+    if !text.is_empty() { out.push(plain_part(text)) }
+}
+
+priv fn plain_part(lines: Vec<Span>) -> Block {
+    Block { kind: .Para, span: Span { from: lines[0].from, to: lines[lines.len() - 1].to }, lines: lines.clone() }
+}

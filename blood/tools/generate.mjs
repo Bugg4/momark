@@ -1,0 +1,62 @@
+// Writes src/generated/: Blood cannot embed files, so the hyphenation patterns and the icons
+// that the other version takes from npm become source. Run it with `node tools/generate.mjs`.
+import { createRequire } from 'node:module'
+import { readFileSync, writeFileSync } from 'node:fs'
+
+const root = new URL('../../', import.meta.url)
+const out = new URL('../src/generated/', import.meta.url)
+const require = createRequire(new URL('package.json', root))
+const NOTE = '// Written by tools/generate.mjs: do not edit.\n'
+
+// Patterns, one on each line: the letters, a space, and the weight of each place between them.
+const LANGUAGES = { it: 'it', en: 'en-us', fr: 'fr', de: 'de-1996', es: 'es' }
+let patterns = `${NOTE}// From the npm package "hyphen" (ISC licence, (c) Yevhen Tiurin), which has them from TeX.\nnamespace momark\n`
+for (const [language, file] of Object.entries(LANGUAGES)) {
+  const [levels, trie] = require(`hyphen/patterns/${file}.js`)
+  const lines = []
+  const walk = (node, letters) => {
+    for (const [letter, value] of Object.entries(node)) {
+      const [inner, index] = Array.isArray(value) ? value : typeof value === 'number' ? [{}, value] : [value, -1]
+      if (index >= 0) lines.push(`${letters + letter} ${levels[index].join('')}`)
+      walk(inner, letters + letter)
+    }
+  }
+  walk(trie, '')
+  patterns += `\npub const PATTERNS_${language.toUpperCase()}: str = r#"${lines.join('\n')}"#\n`
+}
+writeFileSync(new URL('patterns.blood', out), patterns)
+
+const ICONS = `file-plus folder-open save undo-2 redo-2 bold italic underline strikethrough code list list-ordered
+list-checks quote square-code link image table minus table-of-contents file-input search settings text-align-start
+text-align-center text-align-end move-horizontal wrap-text trash-2 x plus check chevron-down chevron-right chevron-up
+file-text file-x panel-left-close panel-left-open panel-right-close panel-right-open square-terminal`.split(/\s+/)
+const path = (d) => ['path', { d }]
+const cells = (rows) => ['rect', { x: '3', y: '3', width: rows ? '18' : '10', height: rows ? '10' : '18', rx: '1' }]
+// Not in Lucide, see src/renderer/components/table-icons.ts.
+const OWN = {
+  'add-row': [cells(true), path('M3 8h18'), path('M9 19h6'), path('M12 16v6')],
+  'delete-row': [cells(true), path('M3 8h18'), path('m9.75 16.75 4.5 4.5'), path('m14.25 16.75-4.5 4.5')],
+  'add-column': [cells(false), path('M8 3v18'), path('M16 12h6'), path('M19 9v6')],
+  'delete-column': [cells(false), path('M8 3v18'), path('m16.75 9.75 4.5 4.5'), path('m21.25 9.75-4.5 4.5')],
+}
+async function shapes(name) {
+  if (OWN[name]) return OWN[name]
+  const file = new URL(`node_modules/lucide-react/dist/esm/icons/${name}.mjs`, root)
+  // An old name only points to the module of the new one.
+  const alias = /export \{ default \} from '\.\/(.+?)\.mjs'/.exec(readFileSync(file, 'utf8'))
+  return alias ? shapes(alias[1]) : (await import(file)).__iconData.node
+}
+let icons = `${NOTE}// From Lucide (ISC licence, (c) Lucide Icons and Contributors).\nnamespace momark\n\n`
+const names = [...ICONS, ...Object.keys(OWN)]
+icons += `@derive(Copy, Eq, Hash)\npub enum Icon {\n${names.map((n) => `    ${pascal(n)}`).join('\n')}\n}\n\n`
+icons += 'pub fn Icon.shapes(icon: Icon) -> str {\n    match icon {\n'
+for (const name of names) {
+  const tags = (await shapes(name)).map(([tag, { key, ...attributes }]) =>
+    `<${tag} ${Object.entries(attributes).map(([k, v]) => `${k}="${v}"`).join(' ')}/>`)
+  icons += `        .${pascal(name)} => r#"${tags.join('')}"#\n`
+}
+icons += '    }\n}\n'
+writeFileSync(new URL('icons.blood', out), icons)
+function pascal(name) {
+  return name.split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join('')
+}

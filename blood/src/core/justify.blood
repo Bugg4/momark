@@ -1,0 +1,194 @@
+/// Line breaking for justified text, after Knuth and Plass ("Breaking paragraphs into lines", 1981),
+/// as in TeX: rather than filling one line after the other, it finds the breaks that give the most
+/// even spaces in the whole paragraph.
+namespace momark
+
+@derive(Copy, Eq)
+pub enum After { None, Space, Hyphen, Cut }
+
+/// A piece of text that cannot be broken.
+@derive(Copy)
+pub struct Chunk {
+    pub width: f32
+    /// What is after it, and the width of the space, or of the hyphen that a break would add.
+    pub after: After
+    pub extra: f32 = 0.0
+}
+
+/// How much a space may grow before it looks bad, as a part of its width.
+const STRETCH: f64 = 0.6
+const WORST: f64 = 30.0
+/// As bad as spaces that grow by about two thirds.
+const HYPHEN_PENALTY: f64 = 170.0
+const CONSECUTIVE_HYPHENS: f64 = 60000.0
+/// A last line shorter than this part of the width looks lost.
+const SHORT_LAST_LINE: f64 = 0.12
+const LOST_WORD: f64 = 2500.0
+/// For lines that cannot be right, when a word is longer than the line.
+const HOPELESS: f64 = 1000000000.0
+const NEVER: f64 = 1e300
+
+@derive(Copy) priv struct Best { cost: f64, from: u64 }
+
+/// The chunks after which to break; the last one is not included.
+pub fn break_lines(chunks: Vec<Chunk>, width_pt: f32) -> Vec<u64> {
+    let width = width_pt.to_f64()
+    let count = chunks.len()
+    let best: Vec<Best> = Vec.filled(count + 1, Best { cost: NEVER, from: 0 })
+    best[0].cost = 0.0
+    for start in 0..count {
+        let cost = best[start].cost
+        if cost >= NEVER { continue }
+        let after_hyphen = start > 0 && chunks[start - 1].after == .Hyphen
+        let natural: f64 = 0.0
+        let spaces: f64 = 0.0
+        for end in start..count {
+            let c = chunks[end]
+            natural += c.width.to_f64()
+            if natural > width && end > start { break }
+            let is_last = end + 1 == count
+            let is_hyphen = c.after == .Hyphen && !is_last
+            let full = natural + (if is_hyphen { c.extra.to_f64() } else { 0.0 })
+            if c.after != .None || is_last {
+                let line: f64 = if full > width { HOPELESS } else if is_last {
+                    if full < width * SHORT_LAST_LINE { LOST_WORD * (if after_hyphen { 5000.0 } else { 1.0 }) } else { 0.0 }
+                } else {
+                    // With no spaces to grow, all of the slack is a hole at the end.
+                    let ratio = if spaces > 0.0 { std.num.min((width - full) / (spaces * STRETCH), WORST) } else { WORST }
+                    let bad = 1.0 + 100.0 * ratio * ratio * ratio
+                    bad * bad
+                }
+                let hyphens = if is_hyphen { HYPHEN_PENALTY * HYPHEN_PENALTY + (if after_hyphen { CONSECUTIVE_HYPHENS } else { 0.0 }) } else { 0.0 }
+                let total = cost + line + hyphens
+                if total < best[end + 1].cost { best[end + 1] = Best { cost: total, from: start } }
+            }
+            if c.after == .Space { natural += c.extra.to_f64(); spaces += c.extra.to_f64() }
+        }
+    }
+    let breaks: Vec<u64> = []
+    let at = best[count].from
+    while at > 0 { breaks.push(at - 1); at = best[at].from }
+    let out: Vec<u64> = []
+    for i in 0..breaks.len() { out.push(breaks[breaks.len() - 1 - i]) }
+    out
+}
+
+/// As usual: each line takes what fits.
+pub fn fill_lines(chunks: Vec<Chunk>, width: f32) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let natural: f32 = 0.0
+    // The last place where the line can end, and the width since then.
+    let place: Option<u64> = .None
+    let since: f32 = 0.0
+    for i in 0..chunks.len() {
+        let c = chunks[i]
+        if natural + c.width > width + 0.01 && place is .Some(p) {
+            out.push(p)
+            natural = since
+            place = .None
+        }
+        natural += c.width
+        since += c.width
+        if c.after == .Space { natural += c.extra; since += c.extra }
+        if c.after == .Space || c.after == .Cut { place = .Some(i); since = 0.0 }
+    }
+    out
+}
+
+@derive(Copy, Eq) pub enum Language { It, En, Fr, De, Es }
+
+/// The language a text is most likely in, from its commonest words.
+pub fn guess_language(text: str) -> Option<Language> {
+    let counts: Map<str, u64> = Map.new()
+    let low = std.text.lower(text).clone()
+    let from: u64 = 0
+    let i: u64 = 0
+    while i <= low.len() {
+        let c = char_at(low, i)
+        if i < low.len() && is_word_char(c) { i = next_char(low, i); continue }
+        if i > from && i - from < 12 {
+            let word = low[from..i].clone()
+            let n = counts.lookup(word) ?? 0
+            counts.insert(move word, n + 1)
+        }
+        if i >= low.len() { break }
+        i = next_char(low, i)
+        from = i
+    }
+    let best: u64 = 0
+    let found: Option<Language> = .None
+    let all: [(Language, str); 5] = [
+        (.It, "il la di che e è per una un del della dei con non sono si le gli da nel alla più anche come")
+        (.En, "the of and to in is that for it was with as on are be this by an not from or which at have")
+        (.Fr, "le la les des et est une du dans que pour qui sur pas au plus par avec ce sont il nous vous")
+        (.De, "der die und das ist den von zu mit nicht ein eine im für auf dem des sich auch als es an werden")
+        (.Es, "el la los las de y que en un una por con para es se del no al más como su lo pero este")
+    ]
+    for entry in all {
+        let score: u64 = 0
+        for word in entry.1.split(" ") { score += counts.lookup(word) ?? 0 }
+        if score > best { best = score; found = .Some(entry.0) }
+    }
+    found
+}
+
+/// Hyphenation by the patterns of TeX, read when they are first needed.
+pub struct Hyphenator {
+    priv language: Option<Language> = .None
+    priv patterns: Map<str, str> = Map.new()
+    priv longest: u64 = 0
+}
+
+pub fn Hyphenator.choose(mut h: Hyphenator, language: Language) {
+    if h.language == .Some(language) { return }
+    h.language = .Some(language)
+    h.patterns = Map.new()
+    h.longest = 0
+    let all = match language { .It => PATTERNS_IT, .En => PATTERNS_EN, .Fr => PATTERNS_FR, .De => PATTERNS_DE, .Es => PATTERNS_ES }
+    let at: u64 = 0
+    while at < all.len() {
+        let end = line_end(all, at)
+        let gap = at
+        while all.byte(gap) != ' ' { gap += 1 }
+        h.longest = std.num.max(h.longest, gap - at)
+        h.patterns.insert(all[at..gap].clone(), all[gap + 1..end].clone())
+        at = end + 1
+    }
+}
+
+const MIN_WORD: u64 = 6
+/// Shorter pieces of a word are not worth a hyphen.
+const MIN_PART: u64 = 3
+
+/// The bytes at which a word may be broken.
+pub fn Hyphenator.breaks(h: Hyphenator, word: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if h.patterns.len() == 0 { return out }
+    // Where each letter starts, in the word between dots; the letters are as long as the originals.
+    let low = std.text.lower(word).clone()
+    if low.len() != word.len() { return out }
+    let whole = ".$low."
+    let starts: Vec<u64> = []
+    let i: u64 = 0
+    while i < whole.len() { starts.push(i); i = next_char(whole, i) }
+    starts.push(whole.len())
+    let letters = starts.len() - 3
+    if letters < MIN_WORD { return out }
+    let weights: Vec<u8> = Vec.filled(letters + 3, 0u8)
+    for a in 0..starts.len() - 1 {
+        for b in a + 1..starts.len() {
+            if starts[b] - starts[a] > h.longest { break }
+            let key = whole[starts[a]..starts[b]].clone()
+            let .Some(levels) = h.patterns.get_view(key) else { continue }
+            for k in 0..levels.len() {
+                let place = a + k
+                if place < weights.len() { weights[place] = std.num.max(weights[place], levels.byte(k) - '0') }
+            }
+        }
+    }
+    // Place k is before letter k - 1 of the word, as the first is the dot.
+    for k in MIN_PART + 1..letters + 1 - MIN_PART + 1 {
+        if k <= letters && weights[k] % 2 == 1 && letters + 1 - k >= MIN_PART { out.push(starts[k] - 1) }
+    }
+    out
+}

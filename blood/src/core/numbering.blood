@@ -1,0 +1,80 @@
+/// Automatic heading numbers. They are shown, listed in the contents and written by the export, but
+/// are never part of the document's own text.
+namespace momark
+
+@derive(Copy, Eq)
+pub enum Pattern { Decimal, Upper, UpperLower, UpperDecimal, RomanDecimal, DecimalLower, Outline }
+
+pub const PATTERNS: [Pattern; 7] = [.Decimal, .Upper, .UpperLower, .UpperDecimal, .RomanDecimal, .DecimalLower, .Outline]
+
+pub fn Pattern.name(p: Pattern) -> str {
+    match p {
+        .Decimal => "1.2.3", .Upper => "A.B.C", .UpperLower => "A.b.c", .UpperDecimal => "A.1.2"
+        .RomanDecimal => "I.1.2", .DecimalLower => "1.a.i", .Outline => "outline"
+    }
+}
+pub fn Pattern.from_name(name: str) -> Option<Pattern> {
+    for p in PATTERNS { if p.name() == name { return .Some(p) } }
+    .None
+}
+
+/// One letter for the format of each level; the last one is repeated.
+pub fn Pattern.formats(p: Pattern) -> str {
+    match p {
+        .Decimal => "1", .Upper => "A", .UpperLower => "Aa", .UpperDecimal => "A1"
+        .RomanDecimal => "I1", .DecimalLower => "1ai1ai", .Outline => "IA1ai1"
+    }
+}
+
+pub fn format_number(n: u64, format: u8) -> str {
+    if format == '1' { return "$n" }
+    let out = ""
+    if format == 'A' || format == 'a' {
+        let rest = n
+        while rest > 0 {
+            out = "${std.text.from_scalar((format.to_u64() + (rest - 1) % 26).to_u32())}$out"
+            rest = (rest - 1) / 26
+        }
+        return out
+    }
+    let letters: [str; 13] = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"]
+    let values: [u64; 13] = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+    let rest = n
+    for i in 0..13 { while rest >= values[i] { out.push(letters[i]); rest -= values[i] } }
+    if format == 'i' { lower(out) } else { out }
+}
+
+pub struct Counter { priv counts: Vec<u64> = [], priv numbering: Option<Numbering> = .None }
+
+pub fn Counter.new(numbering: Option<Numbering>) -> Counter { Counter { numbering } }
+
+/// The number of the next heading; empty for those above the first level with numbers.
+pub fn Counter.next(mut c: Counter, level: u64) -> str {
+    let .Some(n) = c.numbering else { return "" }
+    if level < n.from { return "" }
+    let depth = level - n.from
+    c.counts.truncate(std.num.min(c.counts.len(), depth + 1))
+    // A skipped level counts as if its first heading was there.
+    while c.counts.len() < depth { c.counts.push(1) }
+    if c.counts.len() == depth { c.counts.push(1) } else { c.counts[depth] += 1 }
+    let formats = n.pattern.formats()
+    if n.pattern == .Outline { return "${number_at(c.counts, formats, depth)}." }
+    if depth == 0 { return "${number_at(c.counts, formats, 0)}." }
+    let out = ""
+    for i in 0..depth + 1 { if i > 0 { out.push(".") }; out.push(number_at(c.counts, formats, i)) }
+    out
+}
+priv fn number_at(counts: Vec<u64>, formats: str, i: u64) -> str {
+    format_number(counts[i], formats.byte(std.num.min(i, formats.len() - 1)))
+}
+
+/// Where to start by default: a single heading 1 at the top is the document's title.
+pub fn suggest_start(levels: Vec<u64>) -> u64 {
+    if levels.is_empty() { return 1 }
+    let ones: u64 = 0
+    for level in levels { if level == 1 { ones += 1 } }
+    let from: u64 = if levels[0] == 1 && ones == 1 && levels.len() > 1 { 1 } else { 0 }
+    let least: u64 = 6
+    for i in from..levels.len() { least = std.num.min(least, levels[i]) }
+    least
+}

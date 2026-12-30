@@ -1,0 +1,110 @@
+/// Markdown cannot say how large a picture is, but it may contain HTML: a resized picture is written
+/// as <img src="…" alt="…" width="300">, which other programs understand. The rest stays ![…](…).
+namespace momark
+
+/// Tags with anything else are left alone, not to lose it.
+pub fn read_image_tag(tag: str) -> Option<Picture> {
+    let picture = Picture { url: "", alt: "", span: Span {} }
+    let i: u64 = 4
+    let seen: Vec<str> = []
+    while i < tag.len() {
+        while i < tag.len() && (is_blank_byte(tag.byte(i)) || tag.byte(i) == '\n') { i += 1 }
+        let b = byte_at(tag, i)
+        if b == '>' || (b == '/' && byte_at(tag, i + 1) == '>') { break }
+        let from = i
+        while is_letter(byte_at(tag, i)) { i += 1 }
+        let name = lower(tag[from..i])
+        i = skip_blanks(tag, i, tag.len())
+        if name.is_empty() || byte_at(tag, i) != '=' || seen.contains(name) { return .None }
+        i = skip_blanks(tag, i + 1, tag.len())
+        let quote = byte_at(tag, i)
+        let to = i
+        if quote == '"' || quote == '\'' {
+            i += 1
+            to = i
+            while to < tag.len() && tag.byte(to) != quote { to += 1 }
+        } else {
+            while to < tag.len() && !is_blank_byte(tag.byte(to)) && tag.byte(to) != '\n' && tag.byte(to) != '>' { to += 1 }
+        }
+        let value = unescape_attribute(tag[i..to])
+        i = if quote == '"' || quote == '\'' { to + 1 } else { to }
+        match name {
+            "src" => picture.url = move value
+            "alt" => picture.alt = move value
+            "title" => picture.title = move value
+            "width" => {
+                let number = if value.ends_with("px") { value[0..value.len() - 2].clone() } else { move value }
+                // Percentages and the like.
+                let .Some(width) = digits(number) else { return .None }
+                if width == 0 || width > 99999 { return .None }
+                picture.width = width
+            }
+            "height" => {}
+            _ => return .None
+        }
+        seen.push(move name)
+    }
+    if picture.url.is_empty() { .None } else { .Some(move picture) }
+}
+
+priv fn unescape_attribute(s: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    let from: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == '&' {
+            let end = i + 1
+            while end < s.len() && end - i < 12 && s.byte(end) != ';' && s.byte(end) < 128 { end += 1 }
+            if byte_at(s, end) == ';' && entity(s[i + 1..end]) is .Some(shown) {
+                out.push(s[from..i])
+                out.push(shown)
+                i = end + 1
+                from = i
+                continue
+            }
+        }
+        i += 1
+    }
+    out.push(s[from..s.len()])
+    out
+}
+
+/// Also escapes what would end a table cell or a line.
+pub fn encode_attribute(s: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b == '&' || b == '<' || b == '>' || b == '"' || b == '|' || b == '\n' || b == '\r' {
+            out.push(s[from..i])
+            out.push("&#${b.to_u64()};")
+            from = i + 1
+        }
+    }
+    out.push(s[from..s.len()])
+    out
+}
+
+/// `starts_paragraph` if there are more lines after it: a tag alone on the first line of a paragraph
+/// would turn them into raw HTML. It does not if the tag itself takes two lines.
+pub fn write_picture(p: Picture, starts_paragraph: bool = false) -> str {
+    if p.width == 0 {
+        let alt = ""
+        for i in 0..p.alt.len() {
+            let b = p.alt.byte(i)
+            if b == '[' || b == ']' || b == '\\' { alt.push("\\") }
+            if p.alt.is_char_boundary(i) { alt.push(p.alt[i..next_char(p.alt, i)]) }
+        }
+        let title = if p.title.is_empty() { "" } else { " \"${p.title.replace("\"", "&quot;")}\"" }
+        return "![$alt](${p.url}$title)"
+    }
+    let gap = if starts_paragraph { "\n" } else { " " }
+    let title = if p.title.is_empty() { "" } else { " title=\"${encode_attribute(p.title)}\"" }
+    "<img${gap}src=\"${encode_attribute(p.url)}\" alt=\"${encode_attribute(p.alt)}\"$title width=\"${p.width}\">"
+}
+
+pub fn next_char(s: str, at: u64) -> u64 {
+    let i = at + 1
+    while i < s.len() && !s.is_char_boundary(i) { i += 1 }
+    i
+}

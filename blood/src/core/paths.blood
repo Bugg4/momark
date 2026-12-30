@@ -1,0 +1,158 @@
+/// Paths of Windows and of the others, whatever the computer this runs on. Markdown always uses
+/// forward slashes, so relative results do too.
+namespace momark
+
+priv struct Parts { root: str, names: Vec<str>, windows: bool }
+
+priv fn is_slash(b: u8) -> bool { b == '/' || b == '\\' }
+priv fn has_drive(p: str) -> bool { is_letter(byte_at(p, 0)) && byte_at(p, 1) == ':' && is_slash(byte_at(p, 2)) }
+priv fn is_network(p: str) -> bool { is_slash(byte_at(p, 0)) && is_slash(byte_at(p, 1)) && p.len() > 2 && !is_slash(p.byte(2)) }
+
+priv fn names_of(p: str, from: u64, windows: bool) -> Vec<str> {
+    let out: Vec<str> = []
+    let start = from
+    for i in from..p.len() + 1 {
+        if i < p.len() && p.byte(i) != '/' && !(windows && p.byte(i) == '\\') { continue }
+        let name: view str = p[start..i]
+        if name == ".." { if out.len() > 0 { out.truncate(out.len() - 1) } } else if name != "" && name != "." { out.push(name.to_owned()) }
+        start = i + 1
+    }
+    out
+}
+
+priv fn parts_of(p: str) -> Parts {
+    if has_drive(p) { return Parts { root: "${p[0..2]}\\", names: names_of(p, 3, true), windows: true } }
+    if is_network(p) {
+        let all = names_of(p, 2, true)
+        let root = "\\\\"
+        let names: Vec<str> = []
+        for i in 0..all.len() {
+            if i < 2 { root.push(all[i]); root.push("\\") } else { names.push(all[i].clone()) }
+        }
+        return Parts { root: move root, names: move names, windows: true }
+    }
+    Parts { root: "/", names: names_of(p, 0, false), windows: false }
+}
+
+priv fn together(root: str, names: Vec<str>, windows: bool) -> str {
+    "$root${std.text.join(names, if windows { "\\" } else { "/" })}"
+}
+
+pub fn is_absolute(p: str) -> bool { has_drive(p) || is_network(p) || byte_at(p, 0) == '/' }
+
+/// Anything that is not a file: https:, mailto:, #place…
+pub fn is_external(url: str) -> bool { byte_at(url, 0) == '#' || has_scheme(url) }
+
+pub fn decode_url(url: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(url.len())
+    let i: u64 = 0
+    while i < url.len() {
+        if url.byte(i) == '%' && hex_digit(byte_at(url, i + 1)) is .Some(a) && hex_digit(byte_at(url, i + 2)) is .Some(b) {
+            out.push_byte(a * 16 + b)
+            i += 3
+        } else {
+            out.push_byte(url.byte(i))
+            i += 1
+        }
+    }
+    out.to_str() ?? url.clone()
+}
+
+priv fn hex_digit(b: u8) -> Option<u8> {
+    if is_digit(b) { return .Some(b - '0') }
+    let low = std.text.ascii_lower(b)
+    if low >= 'a' && low <= 'f' { .Some(low - 'a' + 10) } else { .None }
+}
+
+/// Only what would break a link; accents stay readable.
+pub fn encode_url(p: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    for i in 0..p.len() {
+        let code = match p.byte(i) {
+            '%' => "%25", ' ' => "%20", '(' => "%28", ')' => "%29", '<' => "%3C", '>' => "%3E", '#' => "%23", '?' => "%3F", '\n' => "%0A", '\t' => "%09"
+            _ => continue
+        }
+        out.push(p[from..i])
+        out.push(code)
+        from = i + 1
+    }
+    out.push(p[from..p.len()])
+    out
+}
+
+/// The file that an address in `file` is about. None if it cannot be known, or if opening it would
+/// silently contact another computer: that could give away the password of Windows.
+pub fn resolve_from(file: Option<str>, url: str) -> Option<str> {
+    let end: u64 = 0
+    while end < url.len() && url.byte(end) != '?' && url.byte(end) != '#' { end += 1 }
+    let target = decode_url(url[0..end].clone())
+    if target.is_empty() { return .None }
+    let base = parts_of(file ?? "/")
+    let known = file.is_some()
+    if is_network(target) {
+        let own = parts_of(target)
+        if !known || !std.text.eq_ignore_ascii_case(base.root, own.root) { return .None }
+        return .Some(together(own.root, own.names, true))
+    }
+    if has_drive(target) || (byte_at(target, 0) == '/' && !(known && base.windows)) {
+        let own = parts_of(target)
+        return .Some(together(own.root, own.names, own.windows))
+    }
+    if !known { return .None }
+    let whole = ""
+    if byte_at(target, 0) != '/' && base.names.len() > 1 {
+        base.names.truncate(base.names.len() - 1)
+        whole = std.text.join(base.names, "/")
+    }
+    whole.push("/")
+    whole.push(target)
+    .Some(together(base.root, names_of(whole, 0, base.windows), base.windows))
+}
+
+pub fn relative_from(from_file: str, to_file: str) -> str {
+    let from = parts_of(from_file)
+    let to = parts_of(to_file)
+    let folders: u64 = if from.names.is_empty() { 0 } else { from.names.len() - 1 }
+    let alike = is_same(from.root, to.root, from.windows)
+    if from.windows != to.windows || !alike { return to_file.clone().replace("\\", "/").clone() }
+    let shared: u64 = 0
+    while shared < folders && shared + 1 < to.names.len() && is_same(from.names[shared], to.names[shared], from.windows) { shared += 1 }
+    let out = ""
+    for _ in shared..folders { out.push("../") }
+    for i in shared..to.names.len() {
+        if i > shared { out.push("/") }
+        out.push(to.names[i])
+    }
+    out
+}
+
+priv fn is_same(a: str, b: str, windows: bool) -> bool { if windows { std.text.eq_ignore_ascii_case(a, b) } else { a == b } }
+
+pub fn base_name(p: str) -> str {
+    let from: u64 = 0
+    for i in 0..p.len() { if is_slash(p.byte(i)) { from = i + 1 } }
+    p[from..p.len()].clone()
+}
+
+pub fn folder_of(p: str) -> str {
+    let to: u64 = 0
+    for i in 0..p.len() { if is_slash(p.byte(i)) { to = i } }
+    if to == 0 { "/" } else { p[0..to].clone() }
+}
+
+/// The name without its extension.
+pub fn stem(p: str) -> str {
+    let name = base_name(p)
+    let dot = name.rfind(".") ?? 0
+    if dot == 0 { name } else { name[0..dot].clone() }
+}
+
+pub fn extension(p: str) -> str {
+    let name = base_name(p)
+    let dot = name.rfind(".") ?? 0
+    if dot == 0 { "" } else { lower(name[dot + 1..name.len()]) }
+}
+
+/// To ask whether two paths are the same file: Windows ignores capitals.
+pub fn path_key(p: str) -> str { if has_drive(p) || is_network(p) { std.text.lower(p).clone() } else { p.clone() } }

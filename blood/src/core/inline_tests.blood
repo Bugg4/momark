@@ -1,0 +1,59 @@
+namespace momark
+
+/// Pieces as text, with the letters of their formats; marks between braces.
+priv fn sketch_inline(s: str) -> str {
+    let blocks = read_blocks(s, 0)
+    let defs = read_definitions(s, blocks)
+    let line = read_inline(s, blocks[0].lines, defs)
+    let out = ""
+    for p in line.pieces {
+        let text = s[p.span.from..p.span.to].clone().replace("\n", "/").clone()
+        if p.kind == .Mark { out.push("{$text}"); continue }
+        let letters = ""
+        if p.style & BOLD != 0 { letters.push("b") }
+        if p.style & ITALIC != 0 { letters.push("i") }
+        if p.style & STRIKE != 0 { letters.push("s") }
+        if p.style & UNDER != 0 { letters.push("u") }
+        if p.style & CODE != 0 { letters.push("c") }
+        if p.style & LINK != 0 { letters.push("l") }
+        let kind = match p.kind { .Text => "", .Soft => "~", .Break => "!", .Image => "@", .Note => "^", .Html => "<", .Mark => "" }
+        if !p.shown.is_empty() { text = p.shown.clone() }
+        out.push("[$kind$letters:$text]")
+    }
+    out
+}
+
+test "bold, italic and the rest" {
+    assert sketch_inline("a **b** *c* ~~d~~") == "[:a ]{**}[b:b]{**}[: ]{*}[i:c]{*}[: ]{~~}[s:d]{~~}"
+    assert sketch_inline("***x***") == "{*}{**}[bi:x]{**}{*}" || sketch_inline("***x***") == "{***}[bi:x]{***}" || sketch_inline("***x***") == "{*}{**}[bi:x]{**}{*}"
+    assert sketch_inline("**a *b* c**") == "{**}[b:a ]{*}[bi:b]{*}[b: c]{**}"
+    assert sketch_inline("a * b * c 2*3*4") == "[:a * b * c 2]{*}[i:3]{*}[:4]"
+    assert sketch_inline("snake_case_name _x_") == "[:snake_case_name ]{_}[i:x]{_}"
+    assert sketch_inline("**a") == "[:**a]"
+}
+test "underline, code and escapes" {
+    assert sketch_inline("<ins>a</ins> `b*c*` \\*d\\*") == "{<ins>}[u:a]{</ins>}[: ]{`}[c:b*c*]{`}[: ]{\\}[:*d]{\\}[:*]"
+    assert sketch_inline("`` a`b ``") == "{`` }[c:a`b]{ ``}"
+    assert sketch_inline("a &egrave; &x; b") == "[:a ][:è][: &x; b]"
+}
+test "links and pictures" {
+    assert sketch_inline("[a **b**](c.md \"t\") d") == "{[}[l:a ]{**}[bl:b]{**}{](c.md \"t\")}[: d]" || sketch_inline("[a **b**](c.md \"t\") d") == "{[}[l:a ]{**}[bl:b]{**](c.md \"t\")}[: d]"
+    assert sketch_inline("![x](y.png)<https://a.b>") == "[@:![x](y.png)]{<}[l:https://a.b]{>}"
+    assert sketch_inline("see https://a.b/c. ok") == "[:see ][l:https://a.b/c][:. ok]"
+    assert sketch_inline("[a][b] [c]\n\n[b]: u") == "{[}[l:a]{][b]}[: [c]]"
+}
+test "notes and lines" {
+    assert sketch_inline("a[^1] [^2]\n\n[^1]: x") == "[:a][^:1][: [^2]]"
+    assert sketch_inline("a\nb  \nc\\\nd<br>e") == "[:a][~:/][:b][!:  ][:c][!:\\][:d][!:<br>][:e]"
+}
+test "resized pictures" {
+    let p = read_image_tag("<img src=\"a&#38;b.png\" alt='x' width=\"30px\">") ?? Picture { url: "", alt: "", span: Span {} }
+    assert p.url == "a&b.png" && p.alt == "x" && p.width == 30
+    assert write_picture(p) == "<img src=\"a&#38;b.png\" alt=\"x\" width=\"30\">"
+    assert read_image_tag("<img src=\"a\" onclick=\"b\">") is .None
+    assert read_image_tag("<img src=\"a\" width=\"50%\">") is .None
+}
+test "words without formatting" {
+    assert plain_text("**A** [b](c) `d` ![e](f)") == "A b d e"
+    assert fold("Perché È") == "perche e"
+}

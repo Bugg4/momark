@@ -1,0 +1,59 @@
+namespace momark
+
+test "paths" {
+    assert (resolve_from(.Some("/a/b/c.md"), "../d%20e.md#x") ?? "") == "/a/d e.md"
+    assert (resolve_from(.Some("C:\\a\\b.md"), "c/d.png") ?? "") == "C:\\a\\c\\d.png"
+    assert (resolve_from(.Some("C:\\a\\b.md"), "/x.md") ?? "") == "C:\\x.md"
+    assert resolve_from(.Some("C:\\a\\b.md"), "\\\\evil\\share\\x.md") is .None
+    assert resolve_from(.None, "a.md") is .None
+    assert relative_from("/a/b/c.md", "/a/d/e.md") == "../d/e.md"
+    assert relative_from("C:\\A\\b.md", "c:\\a\\img\\x.png") == "img/x.png"
+    assert relative_from("C:\\a.md", "D:\\b.md") == "D:/b.md"
+    assert encode_url("a b(1)è.md") == "a%20b%281%29è.md" && stem("/x/a.b.md") == "a.b" && extension("X.PNG") == "png"
+}
+test "front matter and settings" {
+    let s = "---\ntitle: x\nmomark:\n  font: \"A \\\" b\" # c\n  toc-depth: 3\n  later: 1\nz: 1\n---\n\n# T\n"
+    let at = body_start(s)
+    assert s[at..s.len()] == "# T\n"
+    let got = read_settings(s[0..at])
+    assert got.toc.depth == 3 && !got.justify
+    got.toc.depth = 6; got.font = "Georgia"; got.justify = true
+    got.numbering = .Some(Numbering { pattern: .RomanDecimal, from: 2 })
+    let text = write_settings(s[0..at], got)
+    assert text == "---\ntitle: x\nmomark:\n  font: Georgia\n  justify: true\n  heading-numbering: I.1.2\n  heading-numbering-from: 2\n  later: 1\nz: 1\n---\n\n"
+    assert read_settings(text) == got
+    assert write_settings("", DocSettings {}) == "" && body_start("---\n\nx\n---\n") == 0
+}
+test "numbering" {
+    let c = Counter.new(.Some(Numbering { pattern: .UpperLower, from: 2 }))
+    assert c.next(1) == "" && c.next(2) == "A." && c.next(3) == "A.a" && c.next(5) == "A.a.a.a" && c.next(3) == "A.b" && c.next(2) == "B."
+    assert format_number(1994, 'I') == "MCMXCIV" && format_number(28, 'a') == "ab"
+    let o = Counter.new(.Some(Numbering { pattern: .Outline, from: 1 }))
+    assert o.next(1) == "I." && o.next(2) == "A." && o.next(3) == "1."
+    assert suggest_start([1, 2, 3]) == 2 && suggest_start([1, 2, 1]) == 1
+}
+test "breaking lines" {
+    let chunks: Vec<Chunk> = [word(5.0), word(5.0), word(5.0), word(9.0), word(3.0), word(5.0)]
+    assert fill_lines(chunks, 17.0) == [2, 4]
+    // Spaces are more even with two words on the first line.
+    let even = break_lines([word(6.0), word(5.0), word(2.0), word(9.0), word(9.0)], 12.0)
+    assert even[0] == 1
+    assert break_lines([], 10.0).is_empty()
+}
+test "hyphens" {
+    let h = Hyphenator {}
+    h.choose(.It)
+    assert show(h, "collegamento") == "col-le-ga-mento" && show(h, "internazionalizzazione") == "in-ter-na-zio-na-liz-za-zio-ne".replace("in-ter", "inter").replace("zio-ne", "zione")
+    assert show(h, "casa") == "casa"
+    assert guess_language("il gatto è sul tavolo e non si muove") == .Some(.It)
+    assert guess_language("the cat is on the table") == .Some(.En)
+}
+
+priv fn word(w: f32) -> Chunk { Chunk { width: w, after: .Space, extra: 1.0 } }
+priv fn show(h: Hyphenator, w: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    for at in h.breaks(w) { out.push(w[from..at]); out.push("-"); from = at }
+    out.push(w[from..w.len()])
+    out
+}

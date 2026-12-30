@@ -1,0 +1,151 @@
+/// What a document says about how it is shown, in its front matter. All of it is under one key, not to
+/// clash with what other programs keep there, and only what differs from the defaults is written:
+///
+///   momark:
+///     font: Georgia
+///     justify: true
+///     toc-depth: 3
+///     toc-self: true
+///     toc-images: true
+///     heading-numbering: 1.2.3
+///     heading-numbering-from: 2
+namespace momark
+
+@derive(Copy, Eq)
+pub struct TocOptions { pub depth: u64 = 6, pub own: bool = false, pub pictures: bool = false }
+
+@derive(Copy, Eq)
+pub struct Numbering { pub pattern: Pattern, pub from: u64 = 1 }
+
+@derive(Eq)
+pub struct DocSettings {
+    pub font: str = ""
+    pub justify: bool = false
+    pub toc: TocOptions = TocOptions {}
+    pub numbering: Option<Numbering> = .None
+}
+
+const KEYS: [str; 7] = ["font", "justify", "toc-depth", "toc-self", "toc-images", "heading-numbering", "heading-numbering-from"]
+
+/// Where the text starts, after the front matter if there is one.
+pub fn body_start(s: str) -> u64 {
+    if !s.starts_with("---") || skip_blanks(s, 3, line_end(s, 0)) != line_end(s, 0) { return 0 }
+    let at = line_end(s, 0) + 1
+    let has_key = false
+    while at < s.len() {
+        let end = line_end(s, at)
+        let line = s[at..trim_blanks_end(s, at, end)]
+        if line == "---" || line == "..." {
+            // A document may start with a rule.
+            if !has_key { return 0 }
+            let after = std.num.min(end + 1, s.len())
+            while after < s.len() && s.byte(after) == '\n' { after += 1 }
+            return after
+        }
+        let i = at
+        while i < end && (is_letter(s.byte(i)) || is_digit(s.byte(i)) || s.byte(i) == '-' || s.byte(i) == '_') { i += 1 }
+        if i > at && byte_at(s, skip_blanks(s, i, end)) == ':' { has_key = true }
+        at = end + 1
+    }
+    0
+}
+
+priv struct Split { before: Vec<str> = [], own: Vec<str> = [], after: Vec<str> = [], close: str = "---\n\n" }
+
+priv fn split_front(front: str) -> Split {
+    let out = Split {}
+    let at = std.num.min(line_end(front, 0) + 1, front.len())
+    let state: u64 = 0
+    while at < front.len() {
+        let end = line_end(front, at)
+        let line = front[at..end]
+        let bare = line.trim()
+        if bare == "---" || bare == "..." { out.close = front[at..front.len()].clone(); break }
+        if state == 0 && line.starts_with("momark") && line[6..line.len()].trim().starts_with(":") { state = 1 } else {
+            if state == 1 && !is_blank_byte(byte_at(line, 0)) { state = 2 }
+            if state == 0 { out.before.push(line.clone()) } else if state == 1 { out.own.push(line.clone()) } else { out.after.push(line.clone()) }
+        }
+        at = end + 1
+    }
+    out
+}
+
+/// The name and the value of a line, without quotes and comments.
+priv fn read_entry(line: str) -> Option<(str, str)> {
+    let colon = line.find(":") catch { NotFound { .. } => return .None }
+    let name = line[0..colon].trim().clone()
+    let raw = line[colon + 1..line.len()].trim().clone()
+    let quote = byte_at(raw, 0)
+    if quote == '"' || quote == '\'' {
+        let end: u64 = 1
+        while end < raw.len() && raw.byte(end) != quote { end += 1 }
+        if end < raw.len() { return .Some((move name, raw[1..end].clone())) }
+    }
+    if quote == '#' { return .Some((move name, "")) }
+    let to = raw.find(" #") ?? raw.len()
+    .Some((move name, raw[0..to].trim().clone()))
+}
+
+pub fn read_settings(front: str) -> DocSettings {
+    let out = DocSettings {}
+    let from: u64 = 1
+    for line in split_front(front).own {
+        let .Some(entry) = read_entry(line) else { continue }
+        let (name, value) = move entry
+        let level = digits(value) ?? 0
+        let is_level = level >= 1 && level <= 6
+        match name {
+            "font" => out.font = move value
+            "justify" => out.justify = value == "true"
+            "toc-depth" => if is_level { out.toc.depth = level }
+            "toc-self" => out.toc.own = value == "true"
+            "toc-images" => out.toc.pictures = value == "true"
+            "heading-numbering" => if Pattern.from_name(value) is .Some(pattern) { out.numbering = .Some(Numbering { pattern }) }
+            "heading-numbering-from" => if is_level { from = level }
+            _ => {}
+        }
+    }
+    if out.numbering is .Some(n) { out.numbering = .Some(Numbering { pattern: n.pattern, from }) }
+    out
+}
+
+/// Change only MoMark's settings, leaving the rest of the front matter as it is.
+pub fn write_settings(front: str, settings: DocSettings) -> str {
+    let split = split_front(front)
+    let indent = "  "
+    if split.own.len() > 0 { indent = split.own[0][0..skip_blanks(split.own[0], 0, split.own[0].len())].clone() }
+    let own: Vec<str> = []
+    if !settings.font.is_empty() { own.push("${indent}font: ${write_value(settings.font)}") }
+    if settings.justify { own.push("${indent}justify: true") }
+    if settings.toc.depth != 6 { own.push("${indent}toc-depth: ${settings.toc.depth}") }
+    if settings.toc.own { own.push("${indent}toc-self: true") }
+    if settings.toc.pictures { own.push("${indent}toc-images: true") }
+    if settings.numbering is .Some(n) {
+        own.push("${indent}heading-numbering: ${n.pattern.name()}")
+        own.push("${indent}heading-numbering-from: ${n.from}")
+    }
+    // Comments, and settings of a later version of the program.
+    for line in split.own {
+        let known = false
+        if read_entry(line) is .Some(entry) { for key in KEYS { if key == entry.0 { known = true } } }
+        if !known { own.push(line.clone()) }
+    }
+    let lines: Vec<str> = []
+    for line in split.before { lines.push(line.clone()) }
+    if own.len() > 0 { lines.push("momark:"); for line in own { lines.push(line.clone()) } }
+    for line in split.after { lines.push(line.clone()) }
+    if !lines.any({ line => !is_blank(line) }) { return "" }
+    "---\n${std.text.join(lines, "\n")}\n${split.close}"
+}
+
+priv fn write_value(text: str) -> str {
+    let clean = ""
+    let plain = is_letter(byte_at(text, 0))
+    for c in text.chars() {
+        let n: u32 = c
+        if n < 32 || n == 34 || n == 92 { continue }
+        if n > 127 || !(is_letter(n.to_u8()) || is_digit(n.to_u8()) || " .+-_".contains(std.text.from_scalar(n))) { plain = false }
+        clean.push_char(c)
+    }
+    if plain { clean } else { "\"$clean\"" }
+}

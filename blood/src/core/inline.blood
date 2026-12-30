@@ -1,0 +1,615 @@
+/// What is inside a paragraph: text and its formatting, pictures, links, notes. Nothing is taken
+/// out: the characters that make the formatting are `Mark` pieces, which are normally not drawn.
+namespace momark
+
+pub const BOLD: u16 = 1
+pub const ITALIC: u16 = 2
+pub const STRIKE: u16 = 4
+pub const UNDER: u16 = 8
+pub const CODE: u16 = 16
+pub const LINK: u16 = 32
+
+@derive(Copy, Eq, Show)
+pub enum PieceKind {
+    Text
+    /// Characters of the formatting.
+    Mark
+    /// The end of a line of the source, which is a space.
+    Soft
+    /// A line that ends here also on the page.
+    Break
+    Image
+    Note
+    Html
+}
+
+@derive(Eq)
+pub struct Piece {
+    pub kind: PieceKind
+    pub span: Span
+    pub style: u16 = 0
+    /// Index of its link, or of its picture.
+    pub index: u32 = 0
+    /// What to draw, if it is not what is written.
+    pub shown: str = ""
+}
+
+@derive(Copy, Eq)
+pub struct Pair { pub open: Span, pub close: Span, pub style: u16 }
+
+@derive(Eq)
+pub struct Link { pub url: str, pub span: Span, pub text: Span, pub address: Span = Span {} }
+
+@derive(Eq)
+pub struct Picture { pub url: str, pub alt: str, pub title: str = "", pub width: u64 = 0, pub span: Span }
+
+pub struct Inline {
+    pub pieces: Vec<Piece> = []
+    /// Formatting, from the outside to the inside of each place.
+    pub pairs: Vec<Pair> = []
+    pub links: Vec<Link> = []
+    pub pictures: Vec<Picture> = []
+}
+
+/// What the rest of the document defines.
+pub struct Definitions {
+    /// Folded labels and their addresses.
+    pub links: Map<str, str> = Map.new()
+    pub notes: Set<str> = Set.new()
+}
+
+pub fn read_definitions(s: str, blocks: Vec<Block>) -> Definitions {
+    let defs = Definitions {}
+    for b in blocks {
+        if b.kind == .LinkDef {
+            let label = fold_label(s[b.label.from..b.label.to])
+            if !defs.links.contains(label) { defs.links.insert(move label, unescape(s[b.url.from..b.url.to])) }
+        }
+        for level in b.path { if level.kind == .Note { let _ = defs.notes.insert(s[level.label.from..level.label.to].clone()) } }
+    }
+    defs
+}
+
+pub fn fold_label(label: str) -> str {
+    let out = ""
+    for word in label.split_whitespace() {
+        if !out.is_empty() { out.push(" ") }
+        out.push(word)
+    }
+    lower(out)
+}
+
+// What each byte is, before the pieces are put together.
+priv const IS_TEXT: u32 = 0
+priv const IS_MARK: u32 = 1
+priv const IS_SOFT: u32 = 2
+priv const FIRST_ATOM: u32 = 16
+
+@derive(Copy)
+priv struct Run { at: u64, count: u64, sign: u8, opens: bool, closes: bool, whole: u64, used_left: u64 = 0, used_right: u64 = 0 }
+
+@derive(Copy)
+priv struct Bracket { at: u64, image: bool, runs: u64, active: bool = true }
+
+priv struct Reader {
+    /// The lines together, and where each starts in it and in the source.
+    text: str = ""
+    lines: Vec<(u64, u64)> = []
+    class: Vec<u32> = []
+    style: Vec<u16> = []
+    link: Vec<u32> = []
+    runs: Vec<Run> = []
+    brackets: Vec<Bracket> = []
+    /// Where an underline tag was opened.
+    underlines: Vec<Span> = []
+    atoms: Vec<Piece> = []
+    out: Inline = Inline {}
+}
+
+pub fn read_inline(s: str, lines: Vec<Span>, defs: Definitions) -> Inline {
+    let r = Reader {}
+    for i in 0..lines.len() {
+        let line = lines[i]
+        // Spaces at the start of the other lines do not count.
+        let from = if i > 0 { skip_blanks(s, line.from, line.to) } else { line.from }
+        if i > 0 { r.text.push("\n") }
+        r.lines.push((r.text.len(), from))
+        r.text.push(s[from..line.to])
+    }
+    let n = r.text.len()
+    r.class = Vec.filled(n, IS_TEXT)
+    r.style = Vec.filled(n, 0u16)
+    r.link = Vec.filled(n, 0u32)
+    let text = r.text.clone()
+    scan(mut r, text, defs)
+    pair_runs(mut r, 0)
+    build(mut r, text)
+    std.mem.replace(mut r.out, Inline {})
+}
+
+/// The place in the source of one in the joined lines.
+priv fn Reader.source(r: Reader, at: u64) -> u64 {
+    let i = r.lines.len() - 1
+    while i > 0 && r.lines[i].0 > at { i -= 1 }
+    r.lines[i].1 + (at - r.lines[i].0)
+}
+priv fn Reader.span(r: Reader, from: u64, to: u64) -> Span { Span { from: r.source(from), to: r.source(to) } }
+
+priv fn Reader.mark(mut r: Reader, from: u64, to: u64) {
+    for i in from..to { r.class[i] = IS_MARK }
+}
+
+priv fn Reader.atom(mut r: Reader, from: u64, to: u64, move piece: Piece) {
+    let id = FIRST_ATOM + r.atoms.len().to_u32()
+    r.atoms.push(move piece)
+    for i in from..to { r.class[i] = id }
+}
+
+priv fn Reader.cover(mut r: Reader, from: u64, to: u64, style: u16) {
+    for i in from..to { r.style[i] = r.style[i] | style }
+}
+
+priv fn scan(mut r: Reader, t: str, defs: Definitions) {
+    let i: u64 = 0
+    let n = t.len()
+    while i < n {
+        let b = t.byte(i)
+        if b == '\\' {
+            if byte_at(t, i + 1) == '\n' {
+                r.atom(i, i + 2, Piece { kind: .Break, span: r.span(i, i + 1) })
+                i += 2
+            } else if is_mark(byte_at(t, i + 1)) {
+                r.mark(i, i + 1)
+                i += 2
+            } else {
+                i += 1
+            }
+            continue
+        }
+        if b == '\n' {
+            let from = i
+            while from > 0 && t.byte(from - 1) == ' ' { from -= 1 }
+            if i - from >= 2 {
+                r.atom(from, i + 1, Piece { kind: .Break, span: r.span(from, i) })
+            } else {
+                r.mark(from, i)
+                r.class[i] = IS_SOFT
+            }
+            i += 1
+            continue
+        }
+        if b == '`' { i = read_code(mut r, t, i); continue }
+        if b == '<' { i = read_tag(mut r, t, i); continue }
+        if b == '&' { i = read_entity(mut r, t, i); continue }
+        if b == '!' && byte_at(t, i + 1) == '[' {
+            r.brackets.push(Bracket { at: i, image: true, runs: r.runs.len() })
+            i += 2
+            continue
+        }
+        if b == '[' {
+            if byte_at(t, i + 1) == '^' && read_note(mut r, t, i, defs) is .Some(after) { i = after; continue }
+            r.brackets.push(Bracket { at: i, image: false, runs: r.runs.len() })
+            i += 1
+            continue
+        }
+        if b == ']' { i = close_bracket(mut r, t, i, defs); continue }
+        if b == '*' || b == '_' || b == '~' { i = read_run(mut r, t, i, b); continue }
+        if (b == 'h' || b == 'w' || b == 'H' || b == 'W') && read_address(mut r, t, i) is .Some(after) { i = after; continue }
+        i += 1
+    }
+}
+
+priv fn read_code(mut r: Reader, t: str, at: u64) -> u64 {
+    let open_to = at
+    while byte_at(t, open_to) == '`' { open_to += 1 }
+    let count = open_to - at
+    let i = open_to
+    while i < t.len() {
+        if t.byte(i) != '`' { i += 1; continue }
+        let from = i
+        while byte_at(t, i) == '`' { i += 1 }
+        if i - from != count { continue }
+        let first = open_to
+        let last = from
+        // One space at both ends is only there to separate the marks.
+        if last - first > 2 && t.byte(first) == ' ' && t.byte(last - 1) == ' ' && !is_blank(t[first..last]) {
+            first += 1
+            last -= 1
+        }
+        r.mark(at, first)
+        r.mark(last, i)
+        r.cover(first, last, CODE)
+        for k in first..last { if t.byte(k) == '\n' { r.class[k] = IS_SOFT } }
+        r.out.pairs.push(Pair { open: r.span(at, open_to), close: r.span(from, i), style: CODE })
+        return i
+    }
+    open_to
+}
+
+priv fn read_tag(mut r: Reader, t: str, at: u64) -> u64 {
+    // An address between angle brackets.
+    let end = at + 1
+    while end < t.len() && !is_blank_byte(t.byte(end)) && t.byte(end) != '\n' && t.byte(end) != '<' && t.byte(end) != '>' { end += 1 }
+    if byte_at(t, end) == '>' && end > at + 1 {
+        let url = t[at + 1..end].clone()
+        let is_mail = is_mail_address(url)
+        if is_mail || has_scheme(url) {
+            r.mark(at, at + 1)
+            r.mark(end, end + 1)
+            if is_mail { url = "mailto:$url" }
+            add_link(mut r, move url, at, end + 1, at + 1, end, Span {})
+            return end + 1
+        }
+    }
+    if t[at..t.len()].starts_with("<!--") {
+        let to = (std.text.find_sub_in(t, at + 4, t.len(), "-->") ?? t.len() - 3) + 3
+        if to <= t.len() && to > at + 4 {
+            r.atom(at, to, Piece { kind: .Html, span: r.span(at, to) })
+            return to
+        }
+        return at + 1
+    }
+    let .Some(to) = html_tag_end(t, at) else { return at + 1 }
+    let tag = lower(t[at..to])
+    if tag == "<ins>" || tag == "<u>" {
+        r.mark(at, to)
+        r.underlines.push(Span { from: at, to })
+        return to
+    }
+    if tag == "</ins>" || tag == "</u>" {
+        let i = r.underlines.len()
+        while i > 0 {
+            i -= 1
+            let open_at = r.underlines[i]
+            if (open_at.len() == 5) != (to - at == 6) { continue }
+            r.underlines.truncate(i)
+            r.mark(at, to)
+            r.cover(open_at.to, at, UNDER)
+            r.out.pairs.push(Pair { open: r.span(open_at.from, open_at.to), close: r.span(at, to), style: UNDER })
+            return to
+        }
+    }
+    if tag.starts_with("<br") && !is_letter(byte_at(tag, 3)) {
+        r.atom(at, to, Piece { kind: .Break, span: r.span(at, to) })
+        return to
+    }
+    if tag.starts_with("<img") && read_image_tag(t[at..to]) is .Some(found) {
+        let picture = found
+        picture.span = r.span(at, to)
+        let index = r.out.pictures.len().to_u32()
+        r.out.pictures.push(move picture)
+        r.atom(at, to, Piece { kind: .Image, span: r.span(at, to), index })
+        return to
+    }
+    r.atom(at, to, Piece { kind: .Html, span: r.span(at, to) })
+    to
+}
+
+pub fn has_scheme(url: str) -> bool {
+    let i: u64 = 0
+    while i < url.len() && (is_letter(url.byte(i)) || (i > 0 && (is_digit(url.byte(i)) || url.byte(i) == '+' || url.byte(i) == '.' || url.byte(i) == '-'))) { i += 1 }
+    i >= 2 && byte_at(url, i) == ':'
+}
+
+priv fn is_mail_address(text: str) -> bool {
+    let at: Option<u64> = .None
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b == '@' {
+            if at is .Some(_) || i == 0 { return false }
+            at = .Some(i)
+        } else if !(is_letter(b) || is_digit(b) || b == '.' || b == '-' || b == '_' || b == '+') { return false }
+    }
+    at is .Some(i) && i + 1 < text.len() && text[i..text.len()].contains(".")
+}
+
+priv fn add_link(mut r: Reader, move url: str, from: u64, to: u64, text_from: u64, text_to: u64, address: Span) {
+    r.out.links.push(Link { url: move url, span: r.span(from, to), text: r.span(text_from, text_to), address })
+    let index = r.out.links.len().to_u32()
+    for i in text_from..text_to { r.link[i] = index }
+    r.cover(text_from, text_to, LINK)
+}
+
+/// An address on its own in the text.
+priv fn read_address(mut r: Reader, t: str, at: u64) -> Option<u64> {
+    if at > 0 && is_word_char(char_before(t, at)) { return .None }
+    let rest = lower(t[at..std.text.floor_char_boundary(t, std.num.min(t.len(), at + 8))])
+    let host = if rest.starts_with("https://") { at + 8 } else if rest.starts_with("http://") { at + 7 } else if rest.starts_with("www.") { at + 4 } else { return .None }
+    for b in r.brackets { if b.active && !b.image { return .None } }
+    let to = host
+    while to < t.len() && !is_blank_byte(t.byte(to)) && t.byte(to) != '\n' && t.byte(to) != '<' { to += 1 }
+    // The end of the sentence is not part of it.
+    while to > host {
+        let b = t.byte(to - 1)
+        if "?!.,:*_~'\"".contains(std.text.from_scalar(if b < 128 { b.to_u32() } else { 65 })) { to -= 1; continue }
+        if b == ')' && t[at..to].count(")") > t[at..to].count("(") { to -= 1; continue }
+        break
+    }
+    if to == host || !t[host..to].contains(".") && !rest.starts_with("www") && !t[host..to].starts_with("localhost") { return .None }
+    let url = if rest.starts_with("www.") { "http://${t[at..to]}" } else { t[at..to].clone() }
+    add_link(mut r, move url, at, to, at, to, Span {})
+    .Some(to)
+}
+
+priv fn read_note(mut r: Reader, t: str, at: u64, defs: Definitions) -> Option<u64> {
+    let i = at + 2
+    while i < t.len() && t.byte(i) != ']' {
+        if t.byte(i) == '\n' || t.byte(i) == '[' { return .None }
+        i += 1
+    }
+    if i >= t.len() || !defs.notes.contains(t[at + 2..i].clone()) { return .None }
+    r.atom(at, i + 1, Piece { kind: .Note, span: r.span(at, i + 1), shown: t[at + 2..i].clone() })
+    .Some(i + 1)
+}
+
+priv fn read_run(mut r: Reader, t: str, at: u64, sign: u8) -> u64 {
+    let to = at
+    while byte_at(t, to) == sign { to += 1 }
+    let before = char_before(t, at)
+    let after = char_at(t, to)
+    let left = !is_space_char(after) && (!is_mark_char(after) || is_space_char(before) || is_mark_char(before))
+    let right = !is_space_char(before) && (!is_mark_char(before) || is_space_char(after) || is_mark_char(after))
+    let count = to - at
+    if sign == '~' && count > 2 { return to }
+    let opens = if sign == '_' { left && (!right || is_mark_char(before)) } else { left }
+    let closes = if sign == '_' { right && (!left || is_mark_char(after)) } else { right }
+    if opens || closes { r.runs.push(Run { at, count, sign, opens, closes, whole: count }) }
+    to
+}
+
+/// Match the marks of bold, italic and strikethrough: the "process emphasis" of CommonMark.
+priv fn pair_runs(mut r: Reader, bottom: u64) {
+    let close = bottom
+    while close < r.runs.len() {
+        let c = r.runs[close]
+        if !c.closes || c.count == 0 { close += 1; continue }
+        let open = close
+        let found = false
+        while open > bottom {
+            open -= 1
+            let o = r.runs[open]
+            if o.sign != c.sign || !o.opens || o.count == 0 { continue }
+            if c.sign == '~' {
+                if o.count != c.count { continue }
+            } else if (o.closes || c.opens) && (o.whole + c.whole) % 3 == 0 && !(o.whole % 3 == 0 && c.whole % 3 == 0) {
+                continue
+            }
+            found = true
+            break
+        }
+        if !found { close += 1; continue }
+        let o = r.runs[open]
+        let size: u64 = if c.sign == '~' { c.count } else if o.count >= 2 && c.count >= 2 { 2 } else { 1 }
+        let open_to = o.at + o.whole - o.used_right
+        let close_from = c.at + c.used_left
+        let style = if c.sign == '~' { STRIKE } else if size == 2 { BOLD } else { ITALIC }
+        r.mark(open_to - size, open_to)
+        r.mark(close_from, close_from + size)
+        r.cover(open_to, close_from, style)
+        r.out.pairs.push(Pair { open: r.span(open_to - size, open_to), close: r.span(close_from, close_from + size), style })
+        r.runs[open].count -= size
+        r.runs[open].used_right += size
+        r.runs[close].count -= size
+        r.runs[close].used_left += size
+        // What is between them can no longer match.
+        for k in open + 1..close { r.runs[k].count = 0 }
+    }
+    r.runs.truncate(bottom)
+}
+
+priv fn close_bracket(mut r: Reader, t: str, at: u64, defs: Definitions) -> u64 {
+    let next = at + 1
+    if r.brackets.is_empty() { return next }
+    let b = r.brackets[r.brackets.len() - 1]
+    r.brackets.truncate(r.brackets.len() - 1)
+    if !b.active { return next }
+    let text_from = if b.image { b.at + 2 } else { b.at + 1 }
+    let url: Option<str> = .None
+    let title = ""
+    let to = next
+    let address = Span {}
+    if read_target(t, next) is .Some(target) {
+        url = .Some(unescape(t[target.url.from..target.url.to]))
+        title = unescape(t[target.title.from..target.title.to])
+        address = r.span(target.url.from, target.url.to)
+        to = target.end
+    } else {
+        // [text][label], [label][] or [label].
+        let label = Span { from: text_from, to: at }
+        if byte_at(t, next) == '[' {
+            let i = next + 1
+            while i < t.len() && t.byte(i) != ']' && t.byte(i) != '[' { i += 1 }
+            if byte_at(t, i) == ']' {
+                if i > next + 1 { label = Span { from: next + 1, to: i } }
+                to = i + 1
+            }
+        }
+        url = defs.links.lookup(fold_label(t[label.from..label.to]))
+        if url.is_none() { to = next }
+    }
+    let .Some(found) = url else { return next }
+    if b.image {
+        let index = r.out.pictures.len().to_u32()
+        let alt = plain_text(t[text_from..at])
+        r.out.pictures.push(Picture { url: move found, alt: move alt, title: move title, span: r.span(b.at, to) })
+        r.runs.truncate(b.runs)
+        r.atom(b.at, to, Piece { kind: .Image, span: r.span(b.at, to), index })
+        return to
+    }
+    pair_runs(mut r, b.runs)
+    r.mark(b.at, text_from)
+    r.mark(at, to)
+    add_link(mut r, move found, b.at, to, text_from, at, address)
+    r.out.pairs.push(Pair { open: r.span(b.at, text_from), close: r.span(at, to), style: LINK })
+    // Links cannot be in each other.
+    for other in mut r.brackets { if !other.image { other.active = false } }
+    to
+}
+
+@derive(Copy)
+priv struct Target { url: Span, title: Span, end: u64 }
+
+/// What is in the round brackets after the text of a link.
+priv fn read_target(t: str, at: u64) -> Option<Target> {
+    if byte_at(t, at) != '(' { return .None }
+    let i = skip_space(t, at + 1)
+    let url = Span { from: i, to: i }
+    if byte_at(t, i) == '<' {
+        url.from = i + 1
+        i += 1
+        while i < t.len() && t.byte(i) != '>' {
+            if t.byte(i) == '\n' || t.byte(i) == '<' { return .None }
+            if t.byte(i) == '\\' { i += 1 }
+            i += 1
+        }
+        if i >= t.len() { return .None }
+        url.to = i
+        i += 1
+    } else {
+        let deep: u64 = 0
+        while i < t.len() {
+            let b = t.byte(i)
+            if b == '\\' && is_mark(byte_at(t, i + 1)) { i += 2; continue }
+            if b <= ' ' { break }
+            if b == '(' { deep += 1 }
+            if b == ')' { if deep == 0 { break }; deep -= 1 }
+            i += 1
+        }
+        url.to = i
+    }
+    let after = skip_space(t, i)
+    let title = Span { from: after, to: after }
+    let quote = byte_at(t, after)
+    if after > i && (quote == '"' || quote == '\'' || quote == '(') {
+        let end: u8 = if quote == '(' { ')' } else { quote }
+        let k = after + 1
+        while k < t.len() && t.byte(k) != end { if t.byte(k) == '\\' { k += 1 }; k += 1 }
+        if k >= t.len() { return .None }
+        title = Span { from: after + 1, to: k }
+        after = skip_space(t, k + 1)
+    }
+    if byte_at(t, after) != ')' { return .None }
+    .Some(Target { url, title, end: after + 1 })
+}
+
+priv fn skip_space(t: str, at: u64) -> u64 {
+    let i = at
+    while i < t.len() && (is_blank_byte(t.byte(i)) || t.byte(i) == '\n') { i += 1 }
+    i
+}
+
+priv fn read_entity(mut r: Reader, t: str, at: u64) -> u64 {
+    let end = at + 1
+    while end < t.len() && end - at < 12 && (is_letter(t.byte(end)) || is_digit(t.byte(end)) || t.byte(end) == '#') { end += 1 }
+    if byte_at(t, end) != ';' { return at + 1 }
+    let .Some(shown) = entity(t[at + 1..end]) else { return at + 1 }
+    r.atom(at, end + 1, Piece { kind: .Text, span: r.span(at, end + 1), shown: move shown })
+    end + 1
+}
+
+pub fn entity(name: str) -> Option<str> {
+    if byte_at(name, 0) == '#' {
+        let hex = byte_at(name, 1) == 'x' || byte_at(name, 1) == 'X'
+        let code: u32 = 0
+        let from: u64 = if hex { 2 } else { 1 }
+        if from >= name.len() || name.len() > 9 { return .None }
+        for i in from..name.len() {
+            let b = std.text.ascii_lower(name.byte(i))
+            let digit: u8 = if is_digit(b) { b - '0' } else if hex && b >= 'a' && b <= 'f' { b - 'a' + 10 } else { return .None }
+            code = code * (if hex { 16 } else { 10 }) + digit.to_u32()
+            if code > 0x10ffff { return .None }
+        }
+        if code == 0 || (code >= 0xd800 && code < 0xe000) { code = 0xfffd }
+        return .Some(std.text.from_scalar(code))
+    }
+    let c: u32 = match name {
+        "amp" => 38, "lt" => 60, "gt" => 62, "quot" => 34, "apos" => 39, "nbsp" => 0xa0, "copy" => 0xa9, "reg" => 0xae
+        "euro" => 0x20ac, "hellip" => 0x2026, "ndash" => 0x2013, "mdash" => 0x2014, "laquo" => 0xab, "raquo" => 0xbb
+        "lsquo" => 0x2018, "rsquo" => 0x2019, "ldquo" => 0x201c, "rdquo" => 0x201d, "deg" => 0xb0, "middot" => 0xb7
+        "agrave" => 0xe0, "egrave" => 0xe8, "eacute" => 0xe9, "igrave" => 0xec, "ograve" => 0xf2, "ugrave" => 0xf9
+        "Agrave" => 0xc0, "Egrave" => 0xc8, "Eacute" => 0xc9, "Igrave" => 0xcc, "Ograve" => 0xd2, "Ugrave" => 0xd9
+        "times" => 0xd7, "rarr" => 0x2192, "larr" => 0x2190, "trade" => 0x2122, "bull" => 0x2022, "sect" => 0xa7
+        _ => return .None
+    }
+    .Some(std.text.from_scalar(c))
+}
+
+/// Without the backslashes and the entities.
+pub fn unescape(s: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    let from: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == '\\' && is_mark(byte_at(s, i + 1)) {
+            out.push(s[from..i])
+            from = i + 1
+            i += 2
+            continue
+        }
+        if b == '&' {
+            let end = i + 1
+            while end < s.len() && end - i < 12 && s.byte(end) != ';' && s.byte(end) < 128 { end += 1 }
+            if byte_at(s, end) == ';' && entity(s[i + 1..end]) is .Some(shown) {
+                out.push(s[from..i])
+                out.push(shown)
+                i = end + 1
+                from = i
+                continue
+            }
+        }
+        i += 1
+    }
+    out.push(s[from..s.len()])
+    out
+}
+
+/// Put together the bytes that are alike.
+priv fn build(mut r: Reader, t: str) {
+    let i: u64 = 0
+    let n = t.len()
+    while i < n {
+        let class = r.class[i]
+        let style = r.style[i]
+        let link = r.link[i]
+        let end = i + 1
+        // A mark is only itself, not to join those of two formats.
+        while end < n && r.class[end] == class && r.style[end] == style && r.link[end] == link
+            && class != IS_SOFT && t.byte(end - 1) != '\n' { end += 1 }
+        if class >= FIRST_ATOM {
+            let whole = i
+            while whole < n && r.class[whole] == class { whole += 1 }
+            let k = (class - FIRST_ATOM).to_u64()
+            let atom = r.atoms[k].clone()
+            atom.style = style
+            if atom.kind != .Image { atom.index = link }
+            r.out.pieces.push(move atom)
+            i = whole
+            continue
+        }
+        let kind: PieceKind = if class == IS_MARK { .Mark } else if class == IS_SOFT { .Soft } else { .Text }
+        let from = r.source(i)
+        let span = Span { from, to: if class == IS_SOFT { r.source(i + 1) } else { from + (end - i) } }
+        r.out.pieces.push(Piece { kind, span, style, index: link })
+        i = end
+    }
+}
+
+/// The words of a text, without any formatting.
+pub fn plain_text(s: str) -> str {
+    let defs = Definitions {}
+    plain_of(s, read_inline(s, [Span { from: 0, to: s.len() }], defs))
+}
+
+pub fn plain_of(s: str, line: Inline) -> str {
+    let out = ""
+    for piece in line.pieces {
+        match piece.kind {
+            .Text => if piece.shown.is_empty() { out.push(s[piece.span.from..piece.span.to]) } else { out.push(piece.shown) }
+            .Soft | .Break => out.push(" ")
+            .Image => out.push(line.pictures[piece.index.to_u64()].alt)
+            _ => {}
+        }
+    }
+    out
+}

@@ -1,0 +1,135 @@
+/// Small questions about text that the rest asks all the time. Places are always bytes.
+namespace momark
+
+@derive(Copy, Eq, Show)
+pub struct Span { pub from: u64 = 0, pub to: u64 = 0 }
+
+pub fn Span.len(s: Span) -> u64 { s.to - s.from }
+pub fn Span.is_empty(s: Span) -> bool { s.to <= s.from }
+pub fn Span.has(s: Span, at: u64) -> bool { at >= s.from && at <= s.to }
+pub fn Span.of(s: Span, text: str) -> view str from { text } { text[s.from..s.to] }
+
+/// The byte at a place, or 0 after the end.
+pub fn byte_at(s: str, at: u64) -> u8 { if at < s.len() { s.byte(at) } else { 0 } }
+
+pub fn is_blank_byte(b: u8) -> bool { b == ' ' || b == '\t' }
+pub fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+pub fn is_letter(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+pub fn is_mark(b: u8) -> bool {
+    (b >= '!' && b <= '/') || (b >= ':' && b <= '@') || (b >= '[' && b <= '`') || (b >= '{' && b <= '~')
+}
+
+/// End of the line that a place is on, without its newline.
+pub fn line_end(s: str, at: u64) -> u64 {
+    let i = at
+    while i < s.len() && s.byte(i) != '\n' { i += 1 }
+    i
+}
+
+pub fn line_start(s: str, at: u64) -> u64 {
+    let i = at
+    while i > 0 && s.byte(i - 1) != '\n' { i -= 1 }
+    i
+}
+
+pub fn is_blank(s: str) -> bool {
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if b != ' ' && b != '\t' && b != '\n' { return false }
+    }
+    true
+}
+
+pub fn skip_blanks(s: str, from: u64, to: u64) -> u64 {
+    let i = from
+    while i < to && is_blank_byte(s.byte(i)) { i += 1 }
+    i
+}
+
+pub fn trim_blanks_end(s: str, from: u64, to: u64) -> u64 {
+    let i = to
+    while i > from && is_blank_byte(s.byte(i - 1)) { i -= 1 }
+    i
+}
+
+/// The character at a place, as a number; 0 after the end.
+pub fn char_at(s: str, at: u64) -> u32 {
+    if at >= s.len() { return 0 }
+    let c: u32 = std.text.decode_char(s, at).c
+    c
+}
+
+/// The character that ends at a place; 0 at the start.
+pub fn char_before(s: str, at: u64) -> u32 {
+    if at == 0 { return 0 }
+    let i = at - 1
+    while i > 0 && !s.is_char_boundary(i) { i -= 1 }
+    char_at(s, i)
+}
+
+pub fn is_space_char(c: u32) -> bool {
+    c == 0 || c == 32 || (c >= 9 && c <= 13) || c == 0xa0 || c == 0x1680 || (c >= 0x2000 && c <= 0x200a)
+        || c == 0x2028 || c == 0x2029 || c == 0x202f || c == 0x205f || c == 0x3000
+}
+
+/// Punctuation and symbols, as CommonMark means them.
+pub fn is_mark_char(c: u32) -> bool {
+    if c < 128 { return is_mark(c.to_u8()) }
+    (c >= 0xa1 && c <= 0xbf && c != 0xaa && c != 0xb2 && c != 0xb3 && c != 0xb5 && c != 0xb9 && c != 0xba && !(c >= 0xbc && c <= 0xbe))
+        || c == 0xd7 || c == 0xf7 || (c >= 0x2010 && c <= 0x2027) || (c >= 0x2030 && c <= 0x205e)
+        || (c >= 0x20a0 && c <= 0x20cf) || (c >= 0x2190 && c <= 0x2bff) || (c >= 0x3001 && c <= 0x3003)
+        || (c >= 0x3008 && c <= 0x301f) || (c >= 0x1f300 && c <= 0x1faff)
+}
+
+pub fn is_word_char(c: u32) -> bool { !is_space_char(c) && !is_mark_char(c) }
+
+pub fn next_place(s: str, at: u64) -> u64 {
+    if at >= s.len() { s.len() } else { std.text.next_grapheme(s, at) }
+}
+
+pub fn previous_place(s: str, at: u64) -> u64 {
+    if at == 0 { 0 } else { std.text.prev_grapheme(s, at) }
+}
+
+/// A piece of text replaced by another.
+pub fn splice(s: str, from: u64, to: u64, with: str) -> str {
+    let out = std.text.with_capacity(s.len() + with.len())
+    out.push(s[0..from])
+    out.push(with)
+    out.push(s[to..s.len()])
+    out
+}
+
+/// Letters without accents and capitals, to search and compare: "Perché" is "perche".
+pub fn fold(s: str) -> str {
+    let out = ""
+    for c in s.chars() {
+        let base = c
+        while std.text.decompose(base) is .Some(parts) {
+            base = match parts { .Single(one) => one, .Pair(one, _) => one }
+        }
+        let n: u32 = base
+        // Accents on their own.
+        if n >= 0x300 && n <= 0x36f { continue }
+        out.push_char(base)
+    }
+    std.text.lower(out)
+}
+
+pub fn digits(s: str) -> Option<u64> {
+    if s.is_empty() || s.len() > 9 { return .None }
+    let n: u64 = 0
+    for i in 0..s.len() {
+        let b = s.byte(i)
+        if !is_digit(b) { return .None }
+        n = n * 10 + (b - '0').to_u64()
+    }
+    .Some(n)
+}
+
+/// In small letters, only for A to Z.
+pub fn lower(s: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    for i in 0..s.len() { out.push_byte(std.text.ascii_lower(s.byte(i))) }
+    std.text.from_utf8_lossy(out)
+}

@@ -1,0 +1,73 @@
+namespace momark
+
+/// A short picture of the blocks: kind, levels and text.
+priv fn sketch(s: str, hole: Option<u64> = .None) -> str {
+    let out = ""
+    for b in read_blocks(s, 0, hole) {
+        if !out.is_empty() { out.push(" / ") }
+        for level in b.path {
+            match level.kind {
+                .Quote => out.push(">")
+                .Bullet => out.push(match level.task { .None => "-", .Open => "o", .Done => "x" })
+                .Ordered => out.push("${level.number}.")
+                .Note => out.push("^")
+            }
+        }
+        out.push(match b.kind {
+            .Para => "p", .Heading => "h${b.depth}", .Code => "code", .Rule => "hr", .Table => "table", .Html => "html"
+            .Comment => "comment", .Toc => "toc", .Include => "include", .LinkDef => "def"
+        })
+        if b.kind == .Table {
+            for row in b.rows { out.push("|"); for cell in row.cells { out.push("(${s[cell.from..cell.to]})") } }
+            continue
+        }
+        for line in b.lines { out.push(":${s[line.from..line.to]}") }
+    }
+    out
+}
+
+test "paragraphs and headings" {
+    assert sketch("a\nb\n\n# T #\n\nc\n===\n") == "p:a:b / h1:T / h1:c"
+    assert sketch("#no\n####### no") == "p:#no:####### no"
+    assert sketch("a\n---\n\n---\n") == "h2:a / hr:---"
+}
+test "lists" {
+    assert sketch("- a\n- b\n  - c\n\n1. d\n2. e") == "-p:a / -p:b / --p:c / 1.p:d / 2.p:e"
+    assert sketch("1. a\n1. b\n1. c") == "1.p:a / 2.p:b / 3.p:c"
+    assert sketch("* [x] a\n* [ ] b") == "xp:a / op:b"
+    assert sketch("- a\nlazy\n\n  more") == "-p:a:lazy / -p:more"
+    assert sketch("-\n- b") == "-p: / -p:b"
+    assert sketch("text 1.\nand 2. no") == "p:text 1.:and 2. no"
+}
+test "quotes and code" {
+    assert sketch("> a\n> b\n>\n> > c") == ">p:a:b / >>p:c"
+    assert sketch("```js\na\n\n b\n```\nx") == "code:a:: b / p:x"
+    assert sketch("    a\n\n    b\n\nc") == "code:a::b / p:c"
+    assert sketch("> ```\n> a\nb") == ">code:a / p:b"
+}
+test "tables" {
+    assert sketch("| a | b |\n| :-- | --: |\n| 1 \\| 2 |\nx") == "table|(a)(b)|(1 \\| 2)()|(x)()"
+    assert sketch("a\n| h |\n| - |") == "p:a / table|(h)"
+    assert sketch("a | b\n| - | - | - |") == "p:a | b:| - | - | - |"
+}
+test "own lines" {
+    assert sketch("[toc]\n\n!include [A (b)](c%20d.md)\ntext") == "toc:[toc] / include:!include [A (b)](c%20d.md) / p:text"
+    assert sketch("- [toc]") == "-p:[toc]"
+    let s = "<!-- omit from toc -->\n<!-- momark: no number -->\n## T"
+    let b = read_blocks(s, 0)
+    assert b.len() == 3 && b[2].omitted && b[2].unnumbered && b[2].comments.from == 0
+}
+test "notes and definitions" {
+    assert sketch("a[^1]\n\n[^1]: note\n    more\n\n    par\n\n[x]: y") == "p:a[^1] / ^p:note:more / ^p:par / def"
+}
+test "html" {
+    assert sketch("<div>\na\n\nb") == "html:<div>:a / p:b"
+    assert sketch("<!-- a\n\nb --> c\nd") == "html:<!-- a::b --> c / p:d"
+    assert sketch("<img src=\"a\">\ntext") == "p:<img src=\"a\">:text"
+}
+test "an empty line under the cursor" {
+    assert sketch("a\n\n\n\nb", .Some(3)) == "p:a / p: / p:b"
+    assert sketch("a\n\nb", .Some(2)) == "p:a / p:b"
+    assert sketch("", .Some(0)) == "p:"
+    assert sketch("a\n\n", .Some(3)) == "p:a / p:"
+}
