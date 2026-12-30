@@ -50,6 +50,11 @@ pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) ->
         "go" => { app.scroll_to(numbers[0]); app.prepare(); w.invalidate() }
         "wait" => std.sys.Clock.sleep(std.time.millis(numbers[0].to_i64()))
         "text" => { let _ = try std.sys.Fs.write(rest, std.bytes.of_str(app.editor().text)) }
+        // Of a Word file, to one with the same name and another ending.
+        "convert" => {
+            let made = try momark.docx.convert(std.sys.Fs.read(rest) ?? [])
+            let _ = try std.sys.Fs.write("$rest.md", std.bytes.of_str(if made is .Ok(d) { d.text.clone() } else { "refused" }))
+        }
         "chosen" => { app.chosen([rest.clone()]); app.prepare(); w.invalidate() }
         "do" => { app.run(command_named(rest)); app.prepare(); w.invalidate() }
         "shot" => {

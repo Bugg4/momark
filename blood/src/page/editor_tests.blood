@@ -295,3 +295,17 @@ test "the source view" {
         assert d.shows() == "# T\n\n**a*|\n*\n"
     }
 }
+test "marks inside others never have a space next to them" {
+    provide { Metrics.Fixed } {
+        let d = desk("*uno due tre*|")
+        d.e.go(5, false)
+        d.e.go(8, true)
+        d.e.toggle(UNDER)
+        assert d.e.text == "*uno* <ins>*due*</ins> *tre*"
+        let e = desk("*uno due*|")
+        e.e.go(5, false)
+        e.e.go(8, true)
+        e.e.toggle(BOLD)
+        assert e.e.text == "*uno* ***due***"
+    }
+}

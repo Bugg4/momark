@@ -1,0 +1,489 @@
+/// Reads the paragraphs, lists, tables and pictures of the document into blocks.
+namespace momark.docx
+
+@derive(Copy, Eq)
+pub enum Kind { Para, Heading, Code, Toc, Quote, List, Item, Table, Note }
+
+/// `depth` 0 is the title: Word keeps it apart from the headings.
+pub struct Made {
+    pub kind: Kind, pub kids: Vec<u64> = [], pub pieces: Vec<Piece> = [], pub text: str = ""
+    pub depth: u64 = 0, pub unnumbered: bool = false
+    pub ordered: bool = false, pub start: u64 = 1, pub spread: bool = false
+    pub rows: Vec<Vec<Vec<Piece>>> = [], pub aligns: Vec<momark.Align> = []
+}
+
+/// A part of the file with paragraphs, and the addresses it uses.
+pub struct Part { pub tree: Tree = Tree {}, pub links: Map<str, str> = Map.new() }
+
+priv struct Open { list: u64, level: u64, key: str }
+
+pub struct Builder {
+    pub main: Part, pub foot: Part = Part {}, pub ends: Part = Part {}
+    pub styles: Styles, pub files: zip.Archive
+    pub infos: Map<u64, Info> = Map.new()
+    /// The text of the diagrams of a paragraph, with their level.
+    pub diagrams: Map<u64, Vec<(u64, str)>> = Map.new()
+    pub blocks: Vec<Made> = [], pub heads: Vec<Head> = [], pub notes: Vec<Note> = []
+    pub pictures: Vec<Drawing> = []
+    priv saved: Map<str, u64> = Map.new()
+    /// The listed notes, and their labels.
+    pub listed: Vec<u64> = [], priv labels: Map<str, u64> = Map.new()
+    /// The heading that each bookmark is in.
+    pub places: Map<str, u64> = Map.new()
+    priv has_contents: bool = false
+    // While a paragraph is read: the fields that are open, with the address of links, and what goes after it.
+    priv fields: Vec<str> = [], priv code: str = "", priv beside: Vec<u64> = [], priv marks: Vec<str> = []
+}
+
+priv fn Builder.tree(b: Builder, n: u64) -> view Tree from { b } { if n == 0 { b.main.tree } else if n == 1 { b.foot.tree } else { b.ends.tree } }
+/// 0 for the document, 1 for the notes at the foot, 2 for those at the end.
+priv fn Builder.part(b: Builder, n: u64) -> view Part from { b } { if n == 0 { b.main } else if n == 1 { b.foot } else { b.ends } }
+
+priv fn Builder.add(mut b: Builder, move made: Made) -> u64 { b.blocks.push(move made); b.blocks.len() - 1 }
+
+/// Paragraphs, tables and lone pictures, whatever they are wrapped in.
+priv fn flow(t: Tree, id: u64, mut out: Vec<u64>) {
+    for k in t.nodes[id].kids {
+        match t.nodes[k].name.clone() {
+            "w:p" | "w:tbl" | "v:imagedata" => out.push(k)
+            "mc:AlternateContent" => if t.child(k, "mc:Fallback") is .Some(f) { flow(t, f, mut out) }
+            "w:sdt" => if t.child(k, "w:sdtContent") is .Some(f) { flow(t, f, mut out) }
+            "w:del" | "w:moveFrom" | "w:pPr" | "w:tcPr" | "w:sectPr" => {}
+            _ => flow(t, k, mut out)
+        }
+    }
+}
+
+/// The pieces of the paragraph, or of something else with text.
+priv fn Builder.pieces_of(mut b: Builder, part: u64, id: u64) -> Vec<Piece> {
+    let out: Vec<Piece> = []
+    b.beside = []
+    b.marks = []
+    if b.tree(part).is(id, "v:imagedata") { b.old_picture(part, id, mut out) } else { b.walk(part, id, 0, "", id, false, "", mut out) }
+    out
+}
+
+priv fn Builder.walk(mut b: Builder, part: u64, id: u64, style: u16, link: str, p: u64, caps: bool, raised: str, mut out: Vec<Piece>) {
+    let kids = b.tree(part).nodes[id].kids.clone()
+    for k in kids {
+        let name = b.tree(part).nodes[k].name.clone()
+        let words = ""
+        match name {
+            "w:r" => {
+                let (own, big, place) = b.format_of(part, k, p)
+                let field = link.clone()
+                for f in b.fields { if f.starts_with(">") { field = f[1..f.len()].clone() } }
+                if !field.is_empty() { own = own & 7 }
+                b.walk(part, k, own, field, p, big, place, mut out)
+            }
+            "w:t" => words = b.tree(part).nodes[k].text.clone()
+            "w:tab" => words = "\t"
+            "w:noBreakHyphen" => words = "\u{2011}"
+            "w:sym" => words = symbol(b.tree(part).attr(k, "w:font"), b.tree(part).attr(k, "w:char"))
+            "w:cr" => out.push(Piece { kind: .Break })
+            "w:br" => { let kind = b.tree(part).attr(k, "w:type"); if kind.is_empty() || kind == "textWrapping" { out.push(Piece { kind: .Break }) } }
+            "w:fldChar" => b.field(b.tree(part).attr(k, "w:fldCharType"))
+            "w:instrText" => { let code = b.tree(part).nodes[k].text.clone(); b.code.push(code) }
+            "w:hyperlink" => {
+                let anchor = b.tree(part).attr(k, "w:anchor")
+                let target = b.part(part).links.lookup(b.tree(part).attr(k, "r:id")) ?? ""
+                let address = if target.is_empty() { if anchor.is_empty() { link.clone() } else { "#$anchor" } } else if anchor.is_empty() { target } else { "${target[0..target.find("#") ?? target.len()]}#$anchor" }
+                b.walk(part, k, style, address, p, caps, raised, mut out)
+            }
+            "w:bookmarkStart" => { let mark = b.tree(part).attr(k, "w:name"); b.marks.push(move mark) }
+            "w:footnoteReference" => b.reference(1, b.tree(part).attr(k, "w:id"), mut out)
+            "w:endnoteReference" => b.reference(2, b.tree(part).attr(k, "w:id"), mut out)
+            "wp:inline" | "wp:anchor" => b.picture(part, k, link, mut out)
+            "v:imagedata" => b.old_picture(part, k, mut out)
+            // Old drawings and text boxes go after the paragraph.
+            "w:pict" => b.beside.push(k)
+            "mc:AlternateContent" => if b.tree(part).child(k, "mc:Fallback") is .Some(f) { b.walk(part, f, style, link, p, caps, raised, mut out) }
+            "w:sdt" => if b.tree(part).child(k, "w:sdtContent") is .Some(f) { b.walk(part, f, style, link, p, caps, raised, mut out) }
+            "w:del" | "w:moveFrom" | "w:pPr" | "w:rPr" | "w:softHyphen" | "w:p" | "w:tbl" | "m:oMath" | "m:oMathPara" => {}
+            _ => b.walk(part, k, style, link, p, caps, raised, mut out)
+        }
+        if words.is_empty() { continue }
+        let text = ""
+        for c in words.chars() {
+            let n: u32 = c
+            if n == 0xad || n == 0x200b { continue }
+            if n == 0xa0 || n == 0x2002 || n == 0x2009 { text.push(" ") } else { text.push_char(c) }
+        }
+        if caps { text = std.text.upper(text).clone() }
+        if !text.is_empty() { out.push(Piece { text: shift(text, raised), style, link: link.clone() }) }
+    }
+}
+
+/// Bold and so on, capital letters, and whether it is raised.
+priv fn Builder.format_of(b: Builder, part: u64, run: u64, p: u64) -> (u16, bool, str) {
+    let t = b.tree(part)
+    // What the style of a heading adds is said by the heading.
+    let whole = part == 0 && b.styles.heading(t, p).is_none()
+    let has: Vec<bool> = []
+    for name in ["w:b", "w:i", "w:strike", "w:caps"] {
+        has.push(if t.child(run, "w:rPr/$name") is .Some(k) { is_on(t.attr(k, "w:val")) } else { whole && b.styles.has(name, t, run, p) })
+    }
+    let under = t.val(run, "w:rPr/w:u") ?? "none"
+    let style: u16 = (if has[0] { momark.BOLD } else { 0u16 }) | (if has[1] { momark.ITALIC } else { 0u16 }) | (if has[2] { momark.STRIKE } else { 0u16 })
+        | (if under != "none" && is_on(under) { momark.UNDER } else { 0u16 })
+    (style, has[3], t.val(run, "w:rPr/w:vertAlign") ?? "")
+}
+
+/// Links can be fields: `HYPERLINK "address"`, or `HYPERLINK \l "place"`.
+priv fn Builder.field(mut b: Builder, what: str) {
+    if what == "begin" { b.fields.push(""); b.code = "" } else if what == "end" { let _ = try b.fields.pop() } else if what == "separate" && b.fields.len() > 0 {
+        let code = b.code.trim().clone()
+        let address = ""
+        if code.starts_with("HYPERLINK") {
+            let rest = code[9..code.len()].trim().clone()
+            let place = rest.starts_with("\\l")
+            if place { rest = rest[2..rest.len()].trim().clone() }
+            if rest.starts_with("\"") { rest = rest[1..rest.len()].clone(); address = rest[0..rest.find("\"") ?? rest.len()].clone() } else { address = rest[0..rest.find(" ") ?? rest.len()].clone() }
+            if place && !address.is_empty() { address = "#$address" }
+        }
+        let last = b.fields.len() - 1
+        if !address.is_empty() { b.fields[last] = ">$address" }
+    }
+}
+
+/// A character of an old font made of drawings, as "F0B7".
+priv fn symbol(font: str, code: str) -> str {
+    let name = std.text.upper(font).clone()
+    let n = hex(code)
+    let found = momark.dingbat(name, n)
+    if found == 0 && n >= 0xf000 { found = momark.dingbat(name, n - 0xf000) }
+    if found == 0 { "" } else { std.text.from_scalar(found) }
+}
+priv fn hex(code: str) -> u64 {
+    let n: u64 = 0
+    for i in 0..std.num.min(code.len(), 6) {
+        let c = std.text.ascii_lower(code.byte(i))
+        n = n * 16 + (if momark.is_digit(c) { (c - '0').to_u64() } else if c >= 'a' && c <= 'f' { (c - 'a').to_u64() + 10 } else { 0 })
+    }
+    n
+}
+
+priv fn Builder.reference(mut b: Builder, part: u64, id: str, mut out: Vec<Piece>) {
+    let key = "$part $id"
+    let label = b.labels.lookup(key) ?? 0
+    if label == 0 {
+        let at: Option<u64> = .None
+        let t = b.tree(part)
+        for n in t.all(0, if part == 1 { "w:footnote" } else { "w:endnote" }) { if t.attr(n, "w:id") == id { at = .Some(n) } }
+        let .Some(body) = at else { return }
+        label = b.listed.len() + 1
+        b.labels.insert(move key, label)
+        let note = b.add(Made { kind: .Note, start: label })
+        b.listed.push(note)
+        // It is read while another paragraph is.
+        let (fields, beside, marks) = (move std.mem.take(mut b.fields), move std.mem.take(mut b.beside), move std.mem.take(mut b.marks))
+        let kids = b.read(part, body)
+        b.blocks[note].kids = move kids
+        b.fields = move fields
+        b.beside = move beside
+        b.marks = move marks
+    }
+    out.push(Piece { kind: .Note, text: "$label" })
+}
+
+/// Tiny pictures, in pixels, are bullets and decoration.
+priv const ORNAMENT: u64 = 32
+
+priv fn Builder.picture(mut b: Builder, part: u64, id: u64, link: str, mut out: Vec<Piece>) {
+    let t = b.tree(part)
+    let blips = t.all(id, "a:blip")
+    if blips.is_empty() { return }
+    let (w, h): (u64, u64) = if t.child(id, "wp:extent") is .Some(e) { (pixels(t.attr(e, "cx")), pixels(t.attr(e, "cy"))) } else { (0, 0) }
+    let alt = ""
+    if t.child(id, "wp:docPr") is .Some(d) { alt = t.attr(d, "descr"); if alt.is_empty() { alt = t.attr(d, "title") } }
+    let target = b.part(part).links.lookup(t.attr(blips[0], "r:embed")) ?? ""
+    let floating = t.is(id, "wp:anchor")
+    b.place(target, alt, w, h, floating, link, mut out)
+}
+priv fn pixels(value: str) -> u64 { let n = std.num.parse_f64(value) ?? 0.0; if n > 0.0 { (n / 9525.0 + 0.5).to_u64() } else { 0 } }
+
+priv fn Builder.old_picture(mut b: Builder, part: u64, id: u64, mut out: Vec<Piece>) {
+    let t = b.tree(part)
+    let shape = t.closest(id, "v:shape")
+    let (w, h) = if shape is .Some(s) { (drawn_size(t, s, "width"), drawn_size(t, s, "height")) } else { (0.0f64, 0.0f64) }
+    let floating = if shape is .Some(s) { t.attr(s, "style").replace(" ", "").contains("position:absolute") } else { false }
+    let target = b.part(part).links.lookup(t.attr(id, "r:id")) ?? ""
+    let alt = t.attr(id, "o:title")
+    b.place(target, alt, (w + 0.5).to_u64(), (h + 0.5).to_u64(), floating, "", mut out)
+}
+
+/// Size in pixels of an old drawing; 0 if it is not known. In a group it is relative to the group's own scale.
+priv fn drawn_size(t: Tree, shape: u64, name: str) -> f64 {
+    for part in t.attr(shape, "style").split(";") {
+        let at = part.find(":") ?? 0
+        if at == 0 || part[0..at].trim() != name { continue }
+        let value = part[at + 1..part.len()].trim().clone()
+        let end: u64 = 0
+        while momark.is_digit(momark.byte_at(value, end)) || momark.byte_at(value, end) == '.' { end += 1 }
+        let n = std.num.parse_f64(value[0..end]) ?? 0.0
+        match value[end..value.len()].clone() { "pt" => return n * 4.0 / 3.0, "in" => return n * 96.0, "px" => return n, _ => {} }
+        let .Some(group) = t.closest(shape, "v:group") else { return 0.0 }
+        let scale: Vec<str> = [x.clone() for x in t.attr(group, "coordsize").split(",")]
+        let k: u64 = if name == "width" { 0 } else { 1 }
+        let whole = if k < scale.len() { std.num.parse_f64(scale[k]) ?? 0.0 } else { 0.0 }
+        return if whole > 0.0 { n / whole * drawn_size(t, group, name) } else { 0.0 }
+    }
+    0.0
+}
+
+priv fn one_of(word: str, list: str) -> bool { for x in list.split(" ") { if x == word { return true } }; false }
+
+/// A picture used more than once is saved once.
+priv fn Builder.place(mut b: Builder, target: str, alt: str, w: u64, h: u64, floating: bool, link: str, mut out: Vec<Piece>) {
+    if w > 0 && h > 0 && w < ORNAMENT && h < ORNAMENT { return }
+    if target.is_empty() || momark.is_external(target) { return }
+    let path = if target.starts_with("/") { target[1..target.len()].clone() } else { "word/$target" }
+    let n = b.saved.lookup(path) ?? 0
+    if n == 0 {
+        let read = try b.files.bytes(path, zip.Options.default())
+        let .Ok(bytes) = read else { return }
+        for i in 0..b.pictures.len() { if b.pictures[i].bytes == bytes { n = i + 1 } }
+        if n == 0 {
+            let extension = momark.lower(momark.extension(path))
+            if extension == "jpeg" { extension = "jpg" }
+            // Drawings of old Windows programs: kept, but nothing here can show them.
+            if !one_of(extension, "png jpg gif webp bmp svg") { add_note(mut b.notes, .NotePictureFormat, 1) }
+            b.pictures.push(Drawing { extension, bytes: move bytes })
+            n = b.pictures.len()
+        }
+        b.saved.insert(move path, n)
+    }
+    let words: Vec<str> = [x.clone() for x in alt.replace("\n", " ").split(" ") if !x.is_empty()]
+    out.push(Piece { kind: .Picture, text: "momark-picture-$n.", alt: std.text.join(words, " "), width: w, floating, link: link.clone() })
+}
+
+priv fn is_contents_title(text: str) -> bool {
+    let low = momark.lower(text.trim().clone())
+    one_of(low, "sommario indice contents summary") || low == "indice generale" || low == "table of contents"
+}
+
+/// Lists typed by hand: a bullet, or a dash, and a space. How long the sign is, and its level.
+priv fn typed_bullet(text: str) -> Option<(u64, u64)> {
+    let (at, level): (u64, u64) = (0, 0)
+    while at < text.len() && momark.is_space_char(momark.char_at(text, at)) { if momark.char_at(text, at) == 0x2003 { level += 1 }; at = momark.next_char(text, at) }
+    if at >= text.len() { return .None }
+    let end = momark.next_char(text, at)
+    let sign = text[at..end].clone()
+    let dash = sign == "-" || sign == "–"
+    if !dash && !"•●▪■◦○·✓✔➢➤❖".contains(sign) { return .None }
+    if dash && !momark.is_space_char(momark.char_at(text, end)) { return .None }
+    while end < text.len() && momark.is_space_char(momark.char_at(text, end)) { end = momark.next_char(text, end) }
+    if end >= text.len() { .None } else { .Some((end, level)) }
+}
+
+/// Everything inside an element, as blocks.
+pub fn Builder.read(mut b: Builder, part: u64, from: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let open: Vec<Open> = []
+    let queue: Vec<u64> = []
+    flow(b.tree(part), from, mut queue)
+    let q: u64 = 0
+    // The text of a paragraph whose end was deleted goes in the next one.
+    let carried: Vec<Piece> = []
+    while q < queue.len() {
+        let node = queue[q]
+        q += 1
+        if b.tree(part).is(node, "w:tbl") { open.clear(); b.table(part, node, mut out); continue }
+        let pieces = b.pieces_of(part, node)
+        let after: Vec<u64> = []
+        for k in b.beside { flow(b.tree(part), k, mut after) }
+        for i in 0..after.len() { let _ = try queue.insert(q + i, after[i]) }
+        if b.tree(part).child(node, "w:pPr/w:rPr/w:del").is_some() { for x in pieces { carried.push(copy(x)) }; continue }
+        if carried.len() > 0 { for x in pieces { carried.push(copy(x)) }; pieces = move std.mem.take(mut carried) }
+        b.paragraph(part, node, move pieces, mut open, mut out)
+        if part == 0 && b.diagrams.lookup(node) is .Some(lines) {
+            for line in lines { b.item(line.0, false, "typed", 1, [Piece { text: line.1.clone() }], mut open, mut out) }
+        }
+    }
+    out
+}
+pub fn copy(p: Piece) -> Piece { Piece { kind: p.kind, text: p.text.clone(), style: p.style, link: p.link.clone(), alt: p.alt.clone(), width: p.width, floating: p.floating } }
+
+priv fn Builder.paragraph(mut b: Builder, part: u64, node: u64, move pieces: Vec<Piece>, mut open: Vec<Open>, mut out: Vec<u64>) {
+    let none = Info {}
+    let marks = move std.mem.take(mut b.marks)
+    let known = part == 0 && b.infos.contains(node)
+    let (is_contents, is_title_of, is_title, is_quote, is_code, continues, level) = if known && b.infos.get_view(node) is .Some(i) { (i.is_contents, i.is_contents_title, i.is_title, i.is_quote, i.is_code, i.continues, i.heading) } else { (false, false, false, false, false, false, none.heading) }
+    let place: Option<ItemPlace> = if known && b.infos.get_view(node) is .Some(i) { copy_place(i.list) } else { .None }
+    if is_contents {
+        if !b.has_contents { out.push(b.add(Made { kind: .Toc })) }
+        b.has_contents = true
+        return
+    }
+    let text = plain(pieces)
+    if is_title_of || is_contents_title(text) { return }
+    if momark.is_blank(text.replace("\n", " ")) {
+        if has_content(pieces) { open.clear(); out.push(b.add(Made { kind: .Para, pieces: move pieces })) }
+        return
+    }
+    if is_title || level.is_some() {
+        open.clear()
+        let words: Vec<Piece> = []
+        let pictures: Vec<Piece> = []
+        for p in pieces { if p.kind == .Picture { pictures.push(copy(p)) } else if p.kind == .Break { words.push(Piece { text: " " }) } else { words.push(copy(p)) } }
+        drop_uniform(mut words, momark.BOLD | momark.ITALIC | momark.UNDER)
+        let id = b.add(Made { kind: .Heading, pieces: move words, depth: if is_title { 0 } else { std.num.min(level ?? 1, 6) } })
+        b.heads.push(Head { block: id, number: move place })
+        for mark in marks { b.places.insert(mark.clone(), id) }
+        out.push(id)
+        if pictures.len() > 0 { out.push(b.add(Made { kind: .Para, pieces: move pictures })) }
+        return
+    }
+    if is_code {
+        open.clear()
+        let line = std.text.trim_end(text).clone()
+        if out.len() > 0 && b.blocks[out[out.len() - 1]].kind == .Code { let last = out[out.len() - 1]; b.blocks[last].text.push("\n$line") } else { out.push(b.add(Made { kind: .Code, text: move line })) }
+        return
+    }
+    if continues && open.len() > 0 {
+        let list = open[open.len() - 1].list
+        let item = b.blocks[list].kids[b.blocks[list].kids.len() - 1]
+        let id = b.add(Made { kind: .Para, pieces: move pieces })
+        b.blocks[item].kids.push(id)
+        b.blocks[item].spread = true
+        return
+    }
+    if place is .Some(l) { b.item(l.level, l.ordered, l.key, l.number, move pieces, mut open, mut out); return }
+    if typed_bullet(text) is .Some(t) { drop_start(mut pieces, t.0); b.item(t.1, false, "typed", 1, move pieces, mut open, mut out); return }
+    open.clear()
+    // Pictures beside the text go before it.
+    let beside: Vec<Piece> = []
+    let rest: Vec<Piece> = []
+    for p in pieces { if p.floating { beside.push(copy(p)) } else { rest.push(copy(p)) } }
+    if beside.len() > 0 { out.push(b.add(Made { kind: .Para, pieces: move beside })) }
+    let id = b.add(Made { kind: .Para, pieces: move rest })
+    if is_quote { id = b.add(Made { kind: .Quote, kids: [id] }) }
+    out.push(id)
+}
+priv fn copy_place(l: Option<ItemPlace>) -> Option<ItemPlace> {
+    if l is .Some(p) { .Some(ItemPlace { key: p.key.clone(), level: p.level, ordered: p.ordered, number: p.number, format: ListLevel { format: p.format.format.clone(), text: p.format.text.clone(), start: p.format.start } }) } else { .None }
+}
+
+priv fn Builder.item(mut b: Builder, level: u64, ordered: bool, key: str, start: u64, move pieces: Vec<Piece>, mut open: Vec<Open>, mut out: Vec<u64>) {
+    while open.len() > 0 && open[open.len() - 1].level > level { let _ = try open.pop() }
+    let same = false
+    if open.len() > 0 && open[open.len() - 1].level == level {
+        let last = open[open.len() - 1]
+        same = b.blocks[last.list].ordered == ordered && (!ordered || last.key == key)
+        if !same { let _ = try open.pop() }
+    }
+    if !same {
+        let list = b.add(Made { kind: .List, ordered, start })
+        if open.len() > 0 {
+            let above = open[open.len() - 1].list
+            let item = b.blocks[above].kids[b.blocks[above].kids.len() - 1]
+            b.blocks[item].kids.push(list)
+        } else { out.push(list) }
+        open.push(Open { list, level, key: key.clone() })
+    }
+    let text = b.add(Made { kind: .Para, pieces: move pieces })
+    let item = b.add(Made { kind: .Item, kids: [text] })
+    let list = open[open.len() - 1].list
+    b.blocks[list].kids.push(item)
+}
+
+priv struct Cell { pieces: Vec<Piece> = [], align: str = "", wide: u64 = 1, joined: bool = false }
+
+/// Markdown has no merged cells: the text goes in the first one, the others are empty.
+priv fn Builder.table(mut b: Builder, part: u64, node: u64, mut out: Vec<u64>) {
+    let rows: Vec<Vec<u64>> = []
+    let marked = false
+    let t = b.tree(part)
+    for r in rows_of(t, node) {
+        if rows.is_empty() && t.child(r, "w:trPr/w:tblHeader").is_some() { marked = true }
+        rows.push(cells_of(t, r))
+    }
+    if rows.is_empty() { return }
+    // A table with one column is a frame around some text.
+    let frame = true
+    for r in rows { let n: u64 = 0; for c in r { if !is_joined(t, c) { n += 1 } }; if n > 1 { frame = false } }
+    if frame {
+        let kids: Vec<u64> = []
+        for r in rows { for c in r { if !is_joined(b.tree(part), c) { for k in b.read(part, c) { kids.push(k) } } } }
+        if kids.len() > 0 { out.push(b.add(Made { kind: .Quote, kids: move kids })) }
+        return
+    }
+    let grid: Vec<Vec<Cell>> = []
+    let columns: u64 = 0
+    let merged: u64 = 0
+    for y in 0..rows.len() {
+        let line: Vec<Cell> = []
+        for c in rows[y] {
+            let wide = std.num.max(1, momark.digits(b.tree(part).val(c, "w:tcPr/w:gridSpan") ?? "1") ?? 1)
+            let joined = is_joined(b.tree(part), c)
+            let x = line.len()
+            if joined && y > 0 && x < grid[y - 1].len() && !grid[y - 1][x].joined && grid[y - 1][x].wide == 1 { merged += 1 }
+            if !joined && wide > 1 { merged += 1 }
+            let cell = if joined { Cell {} } else { b.cell(part, c) }
+            cell.wide = wide
+            cell.joined = joined
+            if y == 0 { drop_uniform(mut cell.pieces, momark.BOLD) }
+            line.push(move cell)
+            for _ in 1..std.num.min(wide, 200) { line.push(Cell { joined }) }
+        }
+        columns = std.num.max(columns, line.len())
+        grid.push(move line)
+    }
+    add_note(mut b.notes, .NoteMergedCells, merged)
+    // Without the columns that only merged cells reached into.
+    let used: Vec<u64> = []
+    for x in 0..columns { for r in grid { if x < r.len() && has_content(r[x].pieces) { used.push(x); break } } }
+    if used.is_empty() { return }
+    let aligns: Vec<momark.Align> = []
+    for x in used {
+        let (filled, center, right): (u64, u64, u64) = (0, 0, 0)
+        for r in grid { if x < r.len() && has_content(r[x].pieces) { filled += 1; if r[x].align == "center" { center += 1 }; if r[x].align == "right" { right += 1 } } }
+        aligns.push(if center * 2 > filled { .Center } else if right * 2 > filled { .Right } else { .None })
+    }
+    let made: Vec<Vec<Vec<Piece>>> = []
+    // Markdown always has a header: an empty one is better than a wrong one.
+    let header = true
+    for c in grid[0] { let text = plain(c.pieces); if text.contains("\n") || text.char_count() > 100 { header = false } }
+    if !header && !marked { made.push([]) }
+    for r in grid {
+        let line: Vec<Vec<Piece>> = []
+        for x in used { line.push(if x < r.len() { [copy(p) for p in r[x].pieces] } else { [] }) }
+        made.push(move line)
+    }
+    out.push(b.add(Made { kind: .Table, rows: move made, aligns: move aligns }))
+}
+priv fn is_joined(t: Tree, cell: u64) -> bool { if t.child(cell, "w:tcPr/w:vMerge") is .Some(m) { t.attr(m, "w:val") != "restart" } else { false } }
+priv fn rows_of(t: Tree, table: u64) -> Vec<u64> { [r for r in t.all(table, "w:tr") if t.closest(r, "w:tbl") == .Some(table) && t.child(r, "w:trPr/w:del").is_none()] }
+priv fn cells_of(t: Tree, row: u64) -> Vec<u64> { [c for c in t.all(row, "w:tc") if t.closest(c, "w:tr") == .Some(row)] }
+
+/// All that is in a cell, on one line: paragraphs and items become lines in it.
+priv fn Builder.cell(mut b: Builder, part: u64, node: u64) -> Cell {
+    let out = Cell {}
+    let first = true
+    let queue: Vec<u64> = []
+    flow(b.tree(part), node, mut queue)
+    let q: u64 = 0
+    while q < queue.len() {
+        let at = queue[q]
+        q += 1
+        let inner: Vec<u64> = []
+        if b.tree(part).is(at, "w:tbl") {
+            for r in rows_of(b.tree(part), at) { for c in cells_of(b.tree(part), r) { flow(b.tree(part), c, mut inner) } }
+            for i in 0..inner.len() { let _ = try queue.insert(q + i, inner[i]) }
+            continue
+        }
+        let own = b.pieces_of(part, at)
+        for k in b.beside { flow(b.tree(part), k, mut inner) }
+        for i in 0..inner.len() { let _ = try queue.insert(q + i, inner[i]) }
+        if !has_content(own) { continue }
+        if out.pieces.len() > 0 { out.pieces.push(Piece { kind: .Break }) }
+        if b.tree(part).is(at, "w:p") {
+            let align = b.tree(part).val(at, "w:pPr/w:jc") ?? ""
+            if first { out.align = move align } else if align != out.align { out.align = "mixed" }
+            first = false
+            if part == 0 && b.infos.get_view(at) is .Some(i) { if i.list is .Some(l) { out.pieces.push(Piece { text: if l.ordered { "${l.number}. " } else { "• " } }) } }
+        }
+        for p in own { out.pieces.push(copy(p)) }
+    }
+    out
+}

@@ -1,0 +1,17 @@
+/// Word files made for the tests of the other version, with what it makes of them: see
+/// ../../tools/docx-samples.mjs.
+namespace momark.docx
+
+test "Word files become the same Markdown as in the other version" {
+    provide { std.sys.SystemFs } {
+        for name in ["headings", "title", "guessed", "numbers", "formats", "lists", "tables", "pictures", "contents", "justified"] {
+            let bytes = std.sys.Fs.read("testdata/docx/$name.docx")?
+            let made = convert(bytes)?
+            assert made.text == std.sys.Fs.read_text("testdata/docx/$name.md")?
+        }
+    }
+}
+test "what is not a Word file is refused" {
+    let made = try convert(std.bytes.of_str("not a zip"))
+    assert made is .Err(_)
+}

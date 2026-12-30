@@ -1,0 +1,103 @@
+/// The XML parts of a Word document, as a list of elements in the order they are written. Elements go by
+/// their usual prefixed name, as "w:p": every program writes the same prefixes.
+namespace momark.docx
+
+pub struct Node {
+    pub name: str, pub text: str = "", pub attrs: Vec<(str, str)> = [], pub parent: u64 = 0, pub kids: Vec<u64> = []
+    /// Where what is inside ends in the list.
+    pub end: u64 = 0
+}
+
+/// Element 0 is around the whole part.
+pub struct Tree { pub nodes: Vec<Node> = [Node { name: "" }] }
+
+pub fn parse(bytes: [u8]) -> Tree fails { Bad } {
+    let out = Tree {}
+    let open: Vec<u64> = [0]
+    let scanner = xml.Scanner.new()
+    scanner.push(bytes)
+    scanner.finish()
+    while true {
+        let next = try scanner.next()
+        let .Ok(step) = next else { fail Bad {} }
+        match step {
+            .NeedMore => fail Bad {}
+            .Eof => break
+            .Token { token } => {
+                let at = open[open.len() - 1]
+                match token.kind {
+                    .StartTag | .EmptyTag => {
+                        let id = out.nodes.len()
+                        let node = Node { name: std.text.from_utf8_lossy(token.qualified(scanner.buffer())), parent: at, end: id + 1 }
+                        let attrs = token.attrs(scanner.buffer())
+                        while attrs.next(scanner.buffer()) is .Some(a) { node.attrs.push((std.text.from_utf8_lossy(a.qualified(scanner.buffer())), a.value(scanner.buffer()))) }
+                        out.nodes.push(move node)
+                        out.nodes[at].kids.push(id)
+                        if token.kind == .StartTag { open.push(id) }
+                    }
+                    .EndTag => { if open.len() < 2 { fail Bad {} }; out.nodes[at].end = out.nodes.len(); let _ = try open.pop() }
+                    .Text => out.nodes[at].text.push(xml.decode(token.content(scanner.buffer())))
+                    .Cdata => out.nodes[at].text.push(std.text.from_utf8_lossy(token.content(scanner.buffer())))
+                    _ => {}
+                }
+            }
+        }
+    }
+    if open.len() != 1 || out.nodes.len() < 2 { fail Bad {} }
+    out.nodes[0].end = out.nodes.len()
+    out
+}
+
+pub fn Tree.is(t: Tree, id: u64, name: str) -> bool { t.nodes[id].name == name }
+
+/// Empty if it is not there.
+pub fn Tree.attr(t: Tree, id: u64, name: str) -> str { t.attr_of(id, name) ?? "" }
+pub fn Tree.attr_of(t: Tree, id: u64, name: str) -> Option<str> {
+    for a in t.nodes[id].attrs { if a.0 == name { return .Some(a.1.clone()) } }
+    .None
+}
+
+/// Everything with a name inside an element.
+pub fn Tree.all(t: Tree, id: u64, name: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in id + 1..std.num.max(id + 1, t.nodes[id].end) { if t.nodes[i].name == name { out.push(i) } }
+    out
+}
+
+/// Follow child elements by name, as "w:pPr/w:jc".
+pub fn Tree.child(t: Tree, id: u64, path: str) -> Option<u64> {
+    let at = id
+    for name in path.split("/") {
+        let found: Option<u64> = .None
+        for k in t.nodes[at].kids { if t.nodes[k].name == name { found = .Some(k); break } }
+        let .Some(next) = found else { return .None }
+        at = next
+    }
+    .Some(at)
+}
+
+/// The `w:val` of a descendant, which holds most of Word's properties.
+pub fn Tree.val(t: Tree, id: u64, path: str) -> Option<str> {
+    let .Some(at) = t.child(id, path) else { return .None }
+    t.attr_of(at, "w:val")
+}
+
+pub fn Tree.closest(t: Tree, id: u64, name: str) -> Option<u64> {
+    let at = id
+    while at != 0 { at = t.nodes[at].parent; if t.nodes[at].name == name { return .Some(at) } }
+    .None
+}
+
+pub fn Tree.text_of(t: Tree, id: u64) -> str {
+    let out = ""
+    for i in t.all(id, "w:t") { out.push(t.nodes[i].text) }
+    out
+}
+
+/// The runs of a paragraph itself, not of text boxes in it. Those are there twice, for old and new
+/// programs: the old one is read.
+pub fn Tree.runs_of(t: Tree, paragraph: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in t.all(paragraph, "w:r") { if t.closest(i, "w:p") == .Some(paragraph) && t.closest(i, "mc:Choice").is_none() { out.push(i) } }
+    out
+}

@@ -65,6 +65,7 @@ pub fn rebase(text: str, from_file: str, to_file: str) -> str {
 
 /// The address of a heading, as GitHub makes it.
 pub struct Slugger { priv used: Map<str, u64> = Map.new() }
+pub fn Slugger.new() -> Slugger { Slugger {} }
 
 pub fn Slugger.next(mut g: Slugger, text: str) -> str {
     let base = ""

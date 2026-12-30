@@ -1,0 +1,177 @@
+/// Answers questions about styles, which inherit from each other, and numbering.
+namespace momark.docx
+
+/// `format` is as "decimal", "lowerLetter", "bullet"; `text` as "%1.%2".
+pub struct ListLevel { pub format: str = "decimal", pub text: str = "", pub start: u64 = 1 }
+struct ListDef { levels: Map<u64, ListLevel> = Map.new(), key: str = "" }
+pub struct ListPlace { pub list: str, pub level: u64 }
+
+pub struct Styles {
+    priv tree: Tree = Tree {}
+    priv by_id: Map<str, u64> = Map.new()
+    priv defaults: Option<u64> = .None
+    priv paragraph: str = ""
+    priv major: str = "", priv minor: str = ""
+    priv lists: Map<str, ListDef> = Map.new()
+}
+
+/// Parts that are not there are empty.
+pub fn Styles.read(move styles: Tree, numbering: Tree, theme: Tree) -> Styles {
+    let out = Styles { tree: move styles }
+    for s in out.tree.all(0, "w:style") {
+        let id = out.tree.attr(s, "w:styleId")
+        if out.tree.attr(s, "w:type") == "paragraph" && out.tree.attr(s, "w:default") == "1" { out.paragraph = id.clone() }
+        out.by_id.insert(move id, s)
+    }
+    for d in out.tree.all(0, "w:docDefaults") { out.defaults = out.tree.child(d, "w:rPrDefault/w:rPr") }
+    for f in theme.all(0, "a:majorFont") { if theme.child(f, "a:latin") is .Some(l) { out.major = theme.attr(l, "typeface") } }
+    for f in theme.all(0, "a:minorFont") { if theme.child(f, "a:latin") is .Some(l) { out.minor = theme.attr(l, "typeface") } }
+    let definitions: Map<str, u64> = Map.new()
+    for d in numbering.all(0, "w:abstractNum") { definitions.insert(numbering.attr(d, "w:abstractNumId"), d) }
+    for num in numbering.all(0, "w:num") {
+        let def = ListDef { key: numbering.val(num, "w:abstractNumId") ?? "" }
+        if definitions.lookup(def.key) is .Some(d) { for l in numbering.all(d, "w:lvl") { read_level(numbering, l, mut def) } }
+        let restarts = false
+        for over in numbering.all(num, "w:lvlOverride") {
+            for l in numbering.all(over, "w:lvl") { read_level(numbering, l, mut def) }
+            if numbering.val(over, "w:startOverride") is .Some(start) {
+                restarts = true
+                let level = momark.digits(numbering.attr(over, "w:ilvl")) ?? 0
+                if def.levels.lookup(level) is .Some(old) { def.levels.insert(level, ListLevel { format: old.format.clone(), text: old.text.clone(), start: momark.digits(start) ?? 1 }) }
+            }
+        }
+        let id = numbering.attr(num, "w:numId")
+        // Lists with the same definition count together, unless told otherwise.
+        if restarts { def.key = "num $id" }
+        out.lists.insert(move id, move def)
+    }
+    out
+}
+
+priv fn read_level(t: Tree, at: u64, mut def: ListDef) {
+    def.levels.insert(momark.digits(t.attr(at, "w:ilvl")) ?? 0, ListLevel {
+        format: t.val(at, "w:numFmt") ?? "decimal", text: t.val(at, "w:lvlText") ?? "", start: momark.digits(t.val(at, "w:start") ?? "1") ?? 1
+    })
+}
+
+/// A style and the ones it is based on.
+priv fn Styles.chain(s: Styles, id: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let next = id.clone()
+    while out.len() < 20 {
+        let .Some(at) = s.by_id.lookup(next) else { break }
+        out.push(at)
+        let .Some(base) = s.tree.val(at, "w:basedOn") else { break }
+        next = move base
+    }
+    out
+}
+
+priv fn Styles.of_paragraph(s: Styles, t: Tree, p: u64) -> Vec<u64> { s.chain(t.val(p, "w:pPr/w:pStyle") ?? s.paragraph.clone()) }
+
+/// English name of the style, whatever the language of the program.
+pub fn Styles.name(s: Styles, t: Tree, p: u64) -> str {
+    let chain = s.of_paragraph(t, p)
+    if chain.is_empty() { "" } else { momark.lower(s.tree.val(chain[0], "w:name") ?? "") }
+}
+
+/// "heading 2" is 2.
+priv fn level_named(name: str) -> Option<u64> {
+    let low = momark.lower(name)
+    if low.len() == 9 && low.starts_with("heading ") && low.byte(8) >= '1' && low.byte(8) <= '9' { .Some((low.byte(8) - '0').to_u64()) } else { .None }
+}
+priv fn outline(value: str) -> Option<u64> { let n = momark.digits(value) ?? 9; if n < 9 { .Some(n + 1) } else { .None } }
+
+/// Level of a heading, from 1.
+pub fn Styles.heading(s: Styles, t: Tree, p: u64) -> Option<u64> {
+    if t.val(p, "w:pPr/w:outlineLvl") is .Some(own) { return outline(own) }
+    for at in s.of_paragraph(t, p) {
+        if level_named(s.tree.val(at, "w:name") ?? "") is .Some(n) { return .Some(n) }
+        if s.tree.val(at, "w:pPr/w:outlineLvl") is .Some(level) { return outline(level) }
+    }
+    .None
+}
+
+/// Level of the heading whose look a run has: "Heading 2 Char" is the text side of "Heading 2".
+pub fn Styles.run_heading(s: Styles, t: Tree, run: u64) -> Option<u64> {
+    for at in s.chain(t.val(run, "w:rPr/w:rStyle") ?? "") {
+        if s.by_id.lookup(s.tree.val(at, "w:link") ?? "") is .Some(linked) { if level_named(s.tree.val(linked, "w:name") ?? "") is .Some(n) { return .Some(n) } }
+    }
+    .None
+}
+
+pub fn Styles.alignment(s: Styles, t: Tree, p: u64) -> str {
+    if t.val(p, "w:pPr/w:jc") is .Some(own) { return own }
+    for at in s.of_paragraph(t, p) { if s.tree.val(at, "w:pPr/w:jc") is .Some(v) { return v } }
+    ""
+}
+
+pub fn Styles.list_place(s: Styles, t: Tree, p: u64) -> Option<ListPlace> {
+    let list = t.val(p, "w:pPr/w:numPr/w:numId")
+    let level = t.val(p, "w:pPr/w:numPr/w:ilvl")
+    for at in s.of_paragraph(t, p) {
+        if list.is_none() { list = s.tree.val(at, "w:pPr/w:numPr/w:numId") }
+        if level.is_none() { level = s.tree.val(at, "w:pPr/w:numPr/w:ilvl") }
+    }
+    let .Some(id) = list else { return .None }
+    if id == "0" || !s.lists.contains(id) { return .None }
+    .Some(ListPlace { list: move id, level: momark.digits(level ?? "0") ?? 0 })
+}
+pub fn Styles.list_level(s: Styles, place: ListPlace) -> Option<ListLevel> {
+    let .Some(def) = s.lists.get_view(place.list) else { return .None }
+    let .Some(l) = def.levels.get_view(place.level) else { return .None }
+    .Some(ListLevel { format: l.format.clone(), text: l.text.clone(), start: l.start })
+}
+/// Lists with the same key share their counters.
+pub fn Styles.list_key(s: Styles, place: ListPlace) -> str { if s.lists.get_view(place.list) is .Some(def) { def.key.clone() } else { place.list.clone() } }
+
+/// Not a plain `if`, which would copy the whole tree.
+priv fn Styles.pick(s: Styles, t: Tree, own: bool) -> view Tree from { s, t } { if own { t } else { s.tree } }
+
+/// Where a property of a run can be, from what it says itself to the defaults: true for the document,
+/// false for the styles.
+priv fn Styles.sources(s: Styles, t: Tree, run: u64, p: u64) -> Vec<(bool, u64)> {
+    let out: Vec<(bool, u64)> = []
+    if t.child(run, "w:rPr") is .Some(own) { out.push((true, own)) }
+    for at in s.chain(t.val(run, "w:rPr/w:rStyle") ?? "") { if s.tree.child(at, "w:rPr") is .Some(k) { out.push((false, k)) } }
+    for at in s.of_paragraph(t, p) { if s.tree.child(at, "w:rPr") is .Some(k) { out.push((false, k)) } }
+    if s.defaults is .Some(d) { out.push((false, d)) }
+    out
+}
+
+pub fn Styles.font(s: Styles, t: Tree, run: u64, p: u64) -> str {
+    for from in s.sources(t, run, p) {
+        let tree = s.pick(t, from.0)
+        let .Some(fonts) = tree.child(from.1, "w:rFonts") else { continue }
+        let theme = tree.attr_of(fonts, "w:asciiTheme") ?? tree.attr(fonts, "w:hAnsiTheme")
+        if !theme.is_empty() {
+            let name = if theme.starts_with("major") { s.major.clone() } else { s.minor.clone() }
+            if !name.is_empty() { return name }
+            continue
+        }
+        let own = tree.attr(fonts, "w:ascii")
+        if own.is_empty() { own = tree.attr(fonts, "w:hAnsi") }
+        if !own.is_empty() { return own }
+    }
+    ""
+}
+
+/// In half points.
+pub fn Styles.size(s: Styles, t: Tree, run: u64, p: u64) -> u64 {
+    for from in s.sources(t, run, p) {
+        let tree = s.pick(t, from.0)
+        let size = momark.digits(tree.val(from.1, "w:sz") ?? "") ?? 0
+        if size > 0 { return size }
+    }
+    20
+}
+
+/// Whether a run has a property such as "w:b", on its own or from a style.
+pub fn Styles.has(s: Styles, name: str, t: Tree, run: u64, p: u64) -> bool {
+    for from in s.sources(t, run, p) {
+        let tree = s.pick(t, from.0)
+        if tree.child(from.1, name) is .Some(k) { return is_on(tree.attr(k, "w:val")) }
+    }
+    false
+}
+pub fn is_on(value: str) -> bool { value != "0" && value != "false" && value != "off" }

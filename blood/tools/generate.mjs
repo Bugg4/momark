@@ -1,7 +1,7 @@
 // Writes src/generated/: Blood cannot embed files, so the hyphenation patterns and the icons
 // that the other version takes from npm become source. Run it with `node tools/generate.mjs`.
 import { createRequire } from 'node:module'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
 
 const root = new URL('../../', import.meta.url)
 const out = new URL('../src/generated/', import.meta.url)
@@ -77,3 +77,14 @@ for (const locale of ['en', 'it']) {
   messages += `\npub fn say_${locale}(what: Say) -> str {\n    match what {\n${keys.map((k) => `        .${enumName(k)} => ${quote(text(k))}`).join('\n')}\n    }\n}\n`
 }
 writeFileSync(new URL('messages.blood', out), messages)
+
+// What the letters of the old fonts made of drawings are; mammoth, the Word library of the other version, brings them.
+const words = createRequire(realpathSync(require.resolve('mammoth')))
+const tables = words('dingbat-to-unicode/dist/dingbats.js').default
+const licence = readFileSync(words.resolve('dingbat-to-unicode/dist/dingbats.js').replace(/dist.dingbats\.js$/, 'LICENSE'), 'utf8')
+let dingbats = `${NOTE}///\n/// The tables are from dingbat-to-unicode:\n${licence.trim().split('\n').map((line) => `/// ${line}`.trimEnd()).join('\n')}\nnamespace momark\n\n/// 0 if it is not known.\npub fn dingbat(font: str, code: u64) -> u32 {\n    if code < 32 || code > 255 { return 0 }\n    match font {\n`
+const fonts = Object.keys(tables)
+for (const [i, name] of fonts.entries()) dingbats += `        ${quote(name)} => FONT_${i}[code - 32]\n`
+dingbats += '        _ => 0\n    }\n}\n'
+for (const [i, name] of fonts.entries()) dingbats += `priv const FONT_${i}: [u32; 224] = [${Array.from({ length: 224 }, (_, code) => tables[name][code + 32] ?? 0).join(', ')}]\n`
+writeFileSync(new URL('dingbats.blood', out), dingbats)

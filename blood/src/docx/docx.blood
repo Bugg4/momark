@@ -1,9 +1,171 @@
-/// Word documents become Markdown.
+/// Word documents become Markdown. The same rules as ../../../src/importers/docx, but the file is read
+/// here from the start, where the other version has a library for it.
 namespace momark.docx
 
+@derive(Copy, Eq)
 pub struct Bad {}
+/// Its place in the text is `momark-picture-N.`, from 1.
 pub struct Drawing { pub extension: str, pub bytes: Vec<u8> }
+/// Something that has no exact equivalent.
 pub struct Note { pub what: momark.Say, pub count: u64 }
-pub struct Document { pub text: str, pub pictures: Vec<Drawing> = [], pub notes: Vec<Note> = [] }
+pub struct Document { pub text: str, pub settings: momark.DocSettings = momark.DocSettings {}, pub pictures: Vec<Drawing> = [], pub notes: Vec<Note> = [] }
 
-pub fn convert(bytes: [u8]) -> Document fails { Bad } { let _ = bytes; fail Bad {} }
+priv fn part(files: zip.Archive, path: str) -> Option<Tree> {
+    let read = try files.bytes(path, zip.Options.default())
+    let .Ok(bytes) = read else { return .None }
+    let tree = try parse(bytes)
+    match move tree { .Ok(t) => .Some(move t), .Err(_) => .None }
+}
+
+/// The addresses of a part, by their name.
+priv fn relations(files: zip.Archive, name: str) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    if part(files, "word/_rels/$name.xml.rels") is .Some(t) { for r in t.all(0, "Relationship") { out.insert(t.attr(r, "Id"), t.attr(r, "Target")) } }
+    out
+}
+
+pub fn convert(bytes: [u8]) -> Document fails { Bad } {
+    let opened = try zip.Archive.from_bytes(bytes)
+    let .Ok(files) = move opened else { fail Bad {} }
+    let .Some(tree) = part(files, "word/document.xml") else { fail Bad {} }
+    let numbering = part(files, "word/numbering.xml") ?? Tree {}
+    let theme = part(files, "word/theme/theme1.xml") ?? Tree {}
+    let styles = Styles.read(part(files, "word/styles.xml") ?? Tree {}, numbering, theme)
+    let notes: Vec<Note> = []
+    let links = relations(files, "document")
+
+    let diagrams: Map<u64, Vec<(u64, str)>> = Map.new()
+    for d in tree.all(0, "dgm:relIds") {
+        add_note(mut notes, .NoteDiagrams, 1)
+        let .Some(p) = tree.closest(d, "w:p") else { continue }
+        let .Some(target) = links.lookup(tree.attr(d, "r:dm")) else { continue }
+        if part(files, "word/$target") is .Some(t) { diagrams.insert(p, diagram_lines(t)) }
+    }
+    add_note(mut notes, .NoteCharts, tree.all(0, "c:chart").len())
+    add_note(mut notes, .NoteEquations, tree.all(0, "m:oMath").len())
+    let infos = read_infos(tree, styles, mut notes)
+    let settings = momark.DocSettings { font: main_font(tree, styles), justify: is_justified(tree, styles) }
+    let depth = contents_depth(tree)
+
+    let foot = Part { tree: part(files, "word/footnotes.xml") ?? Tree {}, links: relations(files, "footnotes") }
+    let ends = Part { tree: part(files, "word/endnotes.xml") ?? Tree {}, links: relations(files, "endnotes") }
+    let b = Builder { main: Part { tree: move tree, links: move links }, foot: move foot, ends: move ends, styles: move styles, files: move files, infos: move infos, diagrams: move diagrams, notes: move notes }
+    let blocks = b.read(0, 0)
+    for n in b.listed { blocks.push(n) }
+
+    // Word keeps the title apart from the headings; here it is the only heading 1.
+    let titled = false
+    for h in b.heads { if b.blocks[h.block].depth == 0 { titled = true } }
+    if titled { for h in b.heads { b.blocks[h.block].depth = std.num.min(b.blocks[h.block].depth + 1, 6) } }
+    let depths: Vec<u64> = [b.blocks[h.block].depth for h in b.heads]
+    if choose_numbering(b.heads, depths) is .Some(chosen) {
+        settings.numbering = .Some(chosen.0)
+        if !chosen.1 { add_note(mut b.notes, .NoteNumbering, 1) }
+        for h in b.heads { if !is_numbered(h) && b.blocks[h.block].depth >= chosen.0.from { b.blocks[h.block].unnumbered = true } }
+    }
+    let deepest: u64 = 0
+    for d in depths { deepest = std.num.max(deepest, d) }
+    if depth is .Some(d) { if d > 0 && d < deepest { settings.toc.depth = d } }
+
+    // Links to places in the document work if the place is a heading.
+    let slugger = momark.Slugger.new()
+    let slugs: Map<u64, str> = Map.new()
+    for h in b.heads { slugs.insert(h.block, slugger.next(plain(b.blocks[h.block].pieces).trim().clone())) }
+    let places: Map<str, str> = Map.new()
+    for name in b.places.keys_view() { if slugs.lookup(b.places.lookup(name) ?? 0) is .Some(slug) { places.insert(name.clone(), "#$slug") } }
+    let body = write_blocks(b.blocks, blocks, places, false)
+    Document { text: "${momark.write_settings("", settings)}$body\n", settings: move settings, pictures: move std.mem.take(mut b.pictures), notes: move std.mem.take(mut b.notes) }
+}
+
+/// The text of a SmartArt diagram, as the lines of a list with their level.
+priv fn diagram_lines(t: Tree) -> Vec<(u64, str)> {
+    let texts: Map<str, str> = Map.new()
+    let ids: Vec<str> = []
+    for p in t.all(0, "dgm:pt") {
+        let kind = t.attr(p, "type")
+        if !kind.is_empty() && kind != "node" { continue }
+        let lines: Vec<str> = []
+        for line in t.all(p, "a:p") {
+            let text = ""
+            for x in t.all(line, "a:t") { text.push(t.nodes[x].text) }
+            if !momark.is_blank(text) { lines.push(text.trim().clone()) }
+        }
+        ids.push(t.attr(p, "modelId"))
+        texts.insert(t.attr(p, "modelId"), std.text.join(lines, " "))
+    }
+    let links: Vec<(str, str, u64)> = []
+    for c in t.all(0, "dgm:cxn") { let kind = t.attr(c, "type"); if kind.is_empty() || kind == "parOf" { links.push((t.attr(c, "srcId"), t.attr(c, "destId"), momark.digits(t.attr(c, "srcOrd")) ?? 0)) } }
+    links.sort_by { a, b => a.2.cmp(b.2) }
+    let out: Vec<(u64, str)> = []
+    let seen: Set<str> = Set.new()
+    for l in links {
+        let inside = false
+        for other in links { if other.1 == l.0 { inside = true } }
+        if !inside { add_diagram(texts, links, l.0, 0, mut seen, mut out) }
+    }
+    for id in ids { add_diagram(texts, links, id, 0, mut seen, mut out) }
+    out
+}
+priv fn add_diagram(texts: Map<str, str>, links: Vec<(str, str, u64)>, id: str, level: u64, mut seen: Set<str>, mut out: Vec<(u64, str)>) {
+    if !seen.insert(id.clone()) { return }
+    let text = texts.lookup(id) ?? ""
+    if !text.is_empty() { out.push((level, text.clone())) }
+    for l in links { if l.0 == id { add_diagram(texts, links, l.1, if text.is_empty() { level } else { level + 1 }, mut seen, mut out) } }
+}
+
+/// The Markdown of some blocks, with an empty line between them unless they are in an item.
+priv fn write_blocks(all: Vec<Made>, ids: Vec<u64>, places: Map<str, str>, tight: bool) -> str {
+    let out = ""
+    let twin = false
+    for i in 0..ids.len() {
+        let b = all[ids[i]]
+        // Two lists one after the other need different signs not to become one.
+        twin = i > 0 && b.kind == .List && all[ids[i - 1]].kind == .List && all[ids[i - 1]].ordered == b.ordered && !twin
+        let text = match b.kind {
+            .Para => write_pieces(b.pieces, false, places)
+            .Heading => {
+                let mark = if b.unnumbered { "<!-- momark: no number -->\n" } else { "" }
+                let words = write_pieces(b.pieces, false, places)
+                if words.ends_with("#") { words = "${words[0..words.len() - 1]}\\#" }
+                "$mark${std.text.repeat("#", b.depth)} $words"
+            }
+            .Code => {
+                let fence = "```"
+                while b.text.contains(fence) { fence.push("`") }
+                "$fence\n${b.text}\n$fence"
+            }
+            .Toc => "[toc]"
+            .Quote => indented(write_blocks(all, b.kids, places, false), "> ", ">")
+            .List => {
+                let lines: Vec<str> = []
+                for k in 0..b.kids.len() {
+                    let item = all[b.kids[k]]
+                    let sign = if b.ordered { "${b.start + k}${if twin { ")" } else { "." }} " } else if twin { "* " } else { "- " }
+                    let gap = std.text.repeat(" ", sign.len())
+                    let inner = indented(write_blocks(all, item.kids, places, !item.spread), gap, "")
+                    lines.push("$sign${inner[std.num.min(gap.len(), inner.len())..inner.len()]}")
+                }
+                std.text.join(lines, "\n")
+            }
+            .Table => {
+                let rows: Vec<Vec<str>> = [[write_pieces(c, true, places) for c in r] for r in b.rows]
+                momark.write_table(rows, b.aligns, "")
+            }
+            .Note => {
+                let inner = indented(write_blocks(all, b.kids, places, false), "    ", "")
+                "[^${b.start}]: ${inner[std.num.min(4, inner.len())..inner.len()]}"
+            }
+            .Item => ""
+        }
+        if text.is_empty() { continue }
+        if !out.is_empty() { out.push(if tight && !(b.kind == .Para) { "\n" } else { "\n\n" }) }
+        out.push(text)
+    }
+    out
+}
+
+priv fn indented(text: str, start: str, empty: str) -> str {
+    let lines: Vec<str> = []
+    for line in text.split("\n") { lines.push(if line.is_empty() { empty.clone() } else { "$start$line" }) }
+    std.text.join(lines, "\n")
+}

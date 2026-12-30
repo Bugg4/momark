@@ -1,0 +1,164 @@
+/// The text of a paragraph, flat, before it becomes Markdown.
+namespace momark.docx
+
+@derive(Copy, Eq)
+pub enum PieceKind { Text, Break, Picture, Note }
+
+/// `link` is an address, or "#" and the name of a place in the document. The text of a picture is its
+/// address, that of a note its label.
+pub struct Piece {
+    pub kind: PieceKind = .Text, pub text: str = "", pub style: u16 = 0, pub link: str = ""
+    pub alt: str = "", pub width: u64 = 0
+    /// Beside the text, not in it.
+    pub floating: bool = false
+}
+
+const WANTED: u16 = 15
+
+/// Remove a format that all of the text has, where it would say nothing.
+pub fn drop_uniform(mut pieces: Vec<Piece>, formats: u16) {
+    let same = formats
+    for p in pieces { if p.kind == .Text && !momark.is_blank(p.text) { same = same & p.style } }
+    for i in 0..pieces.len() { pieces[i].style = pieces[i].style & (WANTED ^ same) }
+}
+
+pub fn plain(pieces: Vec<Piece>) -> str {
+    let out = ""
+    for p in pieces { if p.kind == .Text { out.push(p.text) } else if p.kind == .Break { out.push("\n") } }
+    out
+}
+
+pub fn drop_start(mut pieces: Vec<Piece>, count: u64) {
+    let left = count
+    for i in 0..pieces.len() {
+        if pieces[i].kind != .Text || left == 0 { continue }
+        let n = std.num.min(left, pieces[i].text.len())
+        pieces[i].text = pieces[i].text[n..pieces[i].text.len()].clone()
+        left -= n
+    }
+}
+
+pub fn has_content(pieces: Vec<Piece>) -> bool {
+    for p in pieces { if p.kind == .Picture || p.kind == .Note || (p.kind == .Text && !momark.is_blank(p.text)) { return true } }
+    false
+}
+
+priv struct Bit { bit: momark.Bit, blank: bool = false, stop: bool = false }
+
+/// The Markdown of some pieces. In a table a new line is a tag. `places` are the headings that links go to.
+pub fn write_pieces(pieces: Vec<Piece>, in_table: bool, places: Map<str, str>) -> str {
+    let list: Vec<Bit> = []
+    let lines = false
+    for p in pieces { if p.kind == .Break { lines = true } }
+    for p in pieces {
+        let address = if p.link.starts_with("#") { places.lookup(p.link[1..p.link.len()]) ?? "" } else { p.link.clone() }
+        let link = if address.is_empty() { "" } else { "](${momark.encode_link(address)})" }
+        match p.kind {
+            .Break => {
+                while list.len() > 0 && list[list.len() - 1].blank { let _ = try list.pop() }
+                if list.len() > 0 { list.push(bit(if in_table { "<br>" } else { "\\\n" }, 0, "", false, true)) }
+            }
+            .Picture => {
+                let raw = momark.write_picture(momark.Picture { span: momark.Span {}, url: p.text.clone(), alt: p.alt.clone(), width: p.width }, lines && !in_table && list.is_empty())
+                list.push(bit(if in_table { raw.replace("|", "\\|").clone() } else { raw }, 0, link, false, false))
+            }
+            .Note => list.push(bit("[^${p.text}]", 0, "", false, false))
+            .Text => {
+                // An address that shows itself.
+                let shown = p.text.trim().clone()
+                if p.style == 0 && !in_table && !link.is_empty() && (shown == address || "mailto:$shown" == address) && !shown.contains(" ") && address.contains(":") {
+                    list.push(bit("<$shown>", 0, "", false, false))
+                    if p.text.ends_with(" ") { list.push(bit(" ", 0, "", true, false)) }
+                    continue
+                }
+                let i: u64 = 0
+                while i < p.text.len() {
+                    let end = i
+                    let blank = momark.is_space_char(momark.char_at(p.text, i))
+                    while end < p.text.len() && momark.is_space_char(momark.char_at(p.text, end)) == blank { end = momark.next_char(p.text, end) }
+                    if !blank { list.push(bit(escape_word(p.text[i..end], in_table, !link.is_empty()), p.style, link, false, false)) } else if list.len() > 0 && !list[list.len() - 1].blank && !list[list.len() - 1].stop {
+                        list.push(bit(" ", p.style, link, true, false))
+                    }
+                    i = end
+                }
+            }
+        }
+    }
+    while list.len() > 0 && (list[list.len() - 1].blank || list[list.len() - 1].stop) { let _ = try list.pop() }
+    // The format of a space cannot be seen: it is that of the words around it.
+    for i in 1..std.num.max(1, list.len()) {
+        if !list[i].blank { continue }
+        list[i].bit.style = list[i - 1].bit.style & list[i + 1].bit.style
+        list[i].bit.link = if list[i - 1].bit.link == list[i + 1].bit.link { list[i - 1].bit.link.clone() } else { "" }
+    }
+    let bits: Vec<momark.Bit> = []
+    let at: u64 = 0
+    for b in list {
+        let to = at + b.bit.raw.len()
+        bits.push(momark.Bit { raw: b.bit.raw.clone(), style: b.bit.style, link: b.bit.link.clone(), from: at, to })
+        at = to
+    }
+    let moved: Vec<momark.Moved> = []
+    let out = momark.write_bits(bits, mut moved)
+    if in_table { return out }
+    let safe = ""
+    let first = true
+    for line in out.split("\n") { if !first { safe.push("\n") }; first = false; safe.push(escape_start(line)) }
+    safe
+}
+
+priv fn bit(raw: str, style: u16, link: str, blank: bool, stop: bool) -> Bit { Bit { bit: momark.Bit { raw: raw.clone(), style, link: link.clone() }, blank, stop } }
+
+priv fn escape_word(word: str, in_table: bool, in_link: bool) -> str {
+    let text = momark.escape_text(word)
+    if !in_link { text = text.clone().replace("\\]", "]").clone() }
+    let out = ""
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        // "&amp;" and "~~" would become something else.
+        let entity = b == '&' && (momark.is_letter(momark.byte_at(text, i + 1)) || momark.byte_at(text, i + 1) == '#') && text[i..text.len()].contains(";")
+        if entity || (b == '~' && (momark.byte_at(text, i + 1) == '~')) || (b == '|' && in_table) { out.push("\\") }
+        if text.is_char_boundary(i) { out.push(text[i..momark.next_char(text, i)]) }
+    }
+    out
+}
+
+/// What would start a list, a heading or a quote is only text.
+priv fn escape_start(line: str) -> str {
+    let b = momark.byte_at(line, 0)
+    let blank_after = fn_blank(line, 1)
+    if b == '>' || ((b == '-' || b == '+') && blank_after) || line.starts_with("!include ") { return "\\$line" }
+    if b == '=' || b == '-' {
+        let same = true
+        for i in 0..line.len() { if line.byte(i) != b { same = false } }
+        if same { return "\\$line" }
+    }
+    if b == '#' {
+        let n: u64 = 0
+        while momark.byte_at(line, n) == '#' { n += 1 }
+        if n <= 6 && fn_blank(line, n) { return "\\$line" }
+    }
+    let n: u64 = 0
+    while momark.is_digit(momark.byte_at(line, n)) { n += 1 }
+    if n > 0 && n < 10 && (momark.byte_at(line, n) == '.' || momark.byte_at(line, n) == ')') && fn_blank(line, n + 1) { return "${line[0..n]}\\${line[n..line.len()]}" }
+    line.clone()
+}
+priv fn fn_blank(line: str, at: u64) -> bool { at >= line.len() || line.byte(at) == ' ' }
+
+priv const PLAIN_SIGNS: str = "0123456789+-=()ni"
+priv const RAISED: str = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿⁱ"
+priv const LOWERED: str = "₀₁₂₃₄₅₆₇₈₉₊₋₌₍₎"
+
+/// Markdown has no small raised text: use the characters that look like it, if there are for all of it.
+pub fn shift(text: str, place: str) -> str {
+    if place != "superscript" && place != "subscript" { return text.clone() }
+    let table: Vec<str> = []
+    for c in (if place == "superscript" { RAISED } else { LOWERED }).chars() { let one = ""; one.push_char(c); table.push(move one) }
+    let out = ""
+    for i in 0..text.len() {
+        let at = PLAIN_SIGNS.find(if text.is_char_boundary(i) && text.byte(i) < 128 { text[i..i + 1].clone() } else { "x" }) ?? 100
+        if at >= table.len() { return text.clone() }
+        out.push(table[at])
+    }
+    out
+}
