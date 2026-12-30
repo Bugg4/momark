@@ -41,7 +41,7 @@ pub struct Pair { pub open: Span, pub close: Span, pub style: u16 }
 pub struct Link { pub url: str, pub span: Span, pub text: Span, pub address: Span = Span {} }
 
 @derive(Eq)
-pub struct Picture { pub url: str, pub alt: str, pub title: str = "", pub width: u64 = 0, pub span: Span }
+pub struct Picture { pub url: str, pub alt: str, pub title: str = "", pub width: u64 = 0, pub span: Span, pub address: Span = Span {} }
 
 pub struct Inline {
     pub pieces: Vec<Piece> = []
@@ -431,7 +431,7 @@ priv fn close_bracket(mut r: Reader, t: str, at: u64, defs: Definitions) -> u64 
     if b.image {
         let index = r.out.pictures.len().to_u32()
         let alt = plain_text(t[text_from..at])
-        r.out.pictures.push(Picture { url: move found, alt: move alt, title: move title, span: r.span(b.at, to) })
+        r.out.pictures.push(Picture { url: move found, alt: move alt, title: move title, span: r.span(b.at, to), address })
         r.runs.truncate(b.runs)
         r.atom(b.at, to, Piece { kind: .Image, span: r.span(b.at, to), index })
         return to

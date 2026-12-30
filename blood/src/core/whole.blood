@@ -1,0 +1,257 @@
+/// A document together with the chapters it imports, and what is known only by reading all of it: the
+/// numbers of headings and notes, the contents, the tree of the imports.
+namespace momark
+
+@derive(Copy, Eq)
+pub enum Problem { None, Missing, Loop }
+
+/// A file: the document itself is the first.
+pub struct Part {
+    pub path: str = ""
+    pub text: str = ""
+    /// Where the text starts, after the front matter.
+    pub from: u64 = 0
+    pub blocks: Vec<Block> = []
+    /// Of each block; of a table, one for each cell.
+    pub inlines: Vec<Vec<Inline>> = []
+    pub defs: Definitions = Definitions {}
+    /// As written where it is imported.
+    pub label: str = ""
+    pub url: str = ""
+    pub problem: Problem = .None
+    pub parent: u64 = 0
+    pub children: Vec<u64> = []
+}
+
+@derive(Copy, Eq)
+pub enum StepKind { Block, Open, Close, Note }
+
+/// The document from the top to the bottom, chapters included.
+pub struct Step {
+    pub kind: StepKind
+    pub part: u64
+    pub block: u64 = 0
+    /// Automatic number of a heading, or of a note.
+    pub number: str = ""
+}
+
+@derive(Copy, Eq)
+pub enum EntryKind { Heading, Figure, Contents }
+
+/// Something that the contents may list.
+pub struct Entry {
+    pub kind: EntryKind
+    pub text: str
+    pub depth: u64 = 0
+    pub number: str = ""
+    pub part: u64 = 0
+    pub block: u64 = 0
+    pub omitted: bool = false
+}
+
+pub struct Whole {
+    pub parts: Vec<Part> = []
+    pub steps: Vec<Step> = []
+    pub entries: Vec<Entry> = []
+    /// Keys are "part label".
+    pub notes: Map<str, u64> = Map.new()
+    pub settings: DocSettings = DocSettings {}
+}
+
+pub fn note_key(part: u64, label: str) -> str { "$part $label" }
+
+pub fn read_whole(text: str, path: str, hole: Option<u64>, chapters: Map<str, str>) -> Whole {
+    let w = Whole {}
+    let from = body_start(text)
+    w.settings = read_settings(text[0..from].clone())
+    w.parts.push(read_part(text, path, from, hole))
+    let chain: Vec<str> = [path_key(path)]
+    let counter = Counter.new(w.settings.numbering)
+    follow(mut w, 0, mut chain, chapters, mut counter)
+    number_notes(mut w)
+    w
+}
+
+pub fn read_part(text: str, path: str, from: u64, hole: Option<u64>) -> Part {
+    let blocks = read_blocks(text, from, hole)
+    let defs = read_definitions(text, blocks)
+    let inlines: Vec<Vec<Inline>> = Vec.with_capacity(blocks.len())
+    for b in blocks {
+        let own: Vec<Inline> = []
+        if b.kind == .Para || b.kind == .Heading { own.push(read_inline(text, b.lines, defs)) }
+        if b.kind == .Table { for row in b.rows { for cell in row.cells { own.push(read_inline(text, [cell], defs)) } } }
+        inlines.push(move own)
+    }
+    Part { path: path.clone(), text: text.clone(), from, blocks: move blocks, inlines: move inlines, defs: move defs }
+}
+
+priv fn follow(mut w: Whole, part: u64, mut chain: Vec<str>, chapters: Map<str, str>, mut counter: Counter) {
+    for i in 0..w.parts[part].blocks.len() {
+        let kind = w.parts[part].blocks[i].kind
+        let is_note = false
+        for level in w.parts[part].blocks[i].path { if level.kind == .Note { is_note = true } }
+        // Notes of chapters are listed at the end, with the others.
+        if is_note && part > 0 { continue }
+        if kind == .Comment || kind == .LinkDef { continue }
+        if kind == .Toc {
+            if part > 0 { continue }
+            w.entries.push(Entry { kind: .Contents, text: "", part, block: i })
+        }
+        let number = ""
+        if kind == .Heading {
+            let b = w.parts[part].blocks[i]
+            let text = heading_text(w.parts[part], i)
+            let depth = b.depth
+            let omitted = b.omitted
+            if !b.unnumbered { number = counter.next(depth) }
+            w.entries.push(Entry { kind: .Heading, text: move text, depth, number: number.clone(), part, block: i, omitted })
+        }
+        let figures: Vec<str> = []
+        for line in w.parts[part].inlines[i] {
+            for p in line.pictures { figures.push(if p.alt.is_empty() { p.title.clone() } else { p.alt.clone() }) }
+        }
+        for text in move figures { w.entries.push(Entry { kind: .Figure, text: move text, part, block: i }) }
+        if kind != .Include {
+            w.steps.push(Step { kind: .Block, part, block: i, number: move number })
+            continue
+        }
+        let b = w.parts[part].blocks[i]
+        let label = unescape(w.parts[part].text[b.label.from..b.label.to])
+        let url = unescape(w.parts[part].text[b.url.from..b.url.to])
+        let own_path = w.parts[part].path.clone()
+        let file = if own_path.is_empty() { resolve_from(.None, url) } else { resolve_from(.Some(own_path), url) }
+        let child = w.parts.len()
+        let next = Part { label: move label, url: move url, parent: part, problem: .Missing }
+        if file is .Some(target) {
+            next.path = target.clone()
+            if chain.contains(path_key(target)) { next.problem = .Loop } else if chapters.lookup(target) is .Some(text) {
+                let read = read_part(text, target, body_start(text), .None)
+                read.label = std.mem.take(mut next.label)
+                read.url = std.mem.take(mut next.url)
+                read.parent = part
+                next = move read
+            }
+        }
+        let open = next.problem == .None
+        w.parts.push(move next)
+        w.parts[part].children.push(child)
+        w.steps.push(Step { kind: .Open, part: child, block: i })
+        if open {
+            chain.push(path_key(w.parts[child].path))
+            follow(mut w, child, mut chain, chapters, mut counter)
+            chain.truncate(chain.len() - 1)
+        }
+        w.steps.push(Step { kind: .Close, part: child, block: i })
+    }
+}
+
+/// The files that a text imports.
+pub fn chapter_files(text: str, path: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for b in read_blocks(text, body_start(text)) {
+        if b.kind != .Include { continue }
+        let url = unescape(text[b.url.from..b.url.to])
+        if resolve_from(.Some(path.clone()), url) is .Some(file) { out.push(move file) }
+    }
+    out
+}
+
+pub fn heading_text(p: Part, block: u64) -> str {
+    let out = ""
+    let line = p.inlines[block][0]
+    for piece in line.pieces {
+        match piece.kind {
+            .Text => if piece.shown.is_empty() { out.push(p.text[piece.span.from..piece.span.to]) } else { out.push(piece.shown) }
+            .Soft | .Break => out.push(" ")
+            _ => {}
+        }
+    }
+    let clean = out.trim().clone()
+    clean
+}
+
+/// In the order of the text; then those that are only in other notes, then the unused.
+priv fn number_notes(mut w: Whole) {
+    let keys: Vec<str> = []
+    let late: Vec<str> = []
+    let unused: Vec<str> = []
+    // The parts in the order in which they are read, then what the notes refer to.
+    for step in w.steps {
+        if step.kind != .Block { continue }
+        let b = w.parts[step.part].blocks[step.block]
+        if !in_note(b) { refer(w.parts[step.part], step.part, step.block, mut keys) }
+    }
+    for part in 0..w.parts.len() {
+        for i in 0..w.parts[part].blocks.len() {
+            let b = w.parts[part].blocks[i]
+            if !in_note(b) { continue }
+            refer(w.parts[part], part, i, mut late)
+            for level in b.path {
+                if level.kind == .Note { unused.push(note_key(part, w.parts[part].text[level.label.from..level.label.to])) }
+            }
+        }
+    }
+    for list in [move keys, move late, move unused] {
+        for key in list {
+            if !w.notes.contains(key) { let n = w.notes.len() + 1; w.notes.insert(key.clone(), n) }
+        }
+    }
+    // Those of the chapters go after the document, by number.
+    let extra: Vec<(u64, u64, u64)> = []
+    for part in 1..std.num.max(1, w.parts.len()) {
+        for i in 0..w.parts[part].blocks.len() {
+            for level in w.parts[part].blocks[i].path {
+                if level.kind != .Note { continue }
+                let n = w.notes.lookup(note_key(part, w.parts[part].text[level.label.from..level.label.to])) ?? 0
+                extra.push((n, part, i))
+            }
+        }
+    }
+    extra.sort_by { a, b => a.0.cmp(b.0) }
+    for e in extra { w.steps.push(Step { kind: .Note, part: e.1, block: e.2, number: "${e.0}" }) }
+}
+
+pub fn in_note(b: Block) -> bool {
+    for level in b.path { if level.kind == .Note { return true } }
+    false
+}
+
+priv fn refer(p: Part, part: u64, block: u64, mut keys: Vec<str>) {
+    for line in p.inlines[block] {
+        for piece in line.pieces { if piece.kind == .Note { keys.push(note_key(part, piece.shown)) } }
+    }
+}
+
+/// An entry of the contents, and the level it is listed at.
+@derive(Copy, Eq)
+pub struct Listed { pub entry: u64, pub depth: u64 }
+
+/// Choose what to list. Figures go one level below the listed heading they are under; the contents go
+/// next to the headings that follow them.
+pub fn list_entries(entries: Vec<Entry>, options: TocOptions) -> Vec<Listed> {
+    let listed: Vec<u64> = []
+    for i in 0..entries.len() {
+        let e = entries[i]
+        let wanted = match e.kind {
+            .Heading => !e.omitted && e.depth <= options.depth && !is_blank(e.text)
+            .Figure => options.pictures && !is_blank(e.text)
+            .Contents => options.own
+        }
+        if wanted { listed.push(i) }
+    }
+    let out: Vec<Listed> = []
+    let current: u64 = 0
+    for k in 0..listed.len() {
+        let e = entries[listed[k]]
+        let depth = e.depth
+        if e.kind == .Heading { current = depth } else if e.kind == .Figure && current > 0 { depth = current + 1 } else {
+            depth = 0
+            for next in k + 1..listed.len() {
+                if entries[listed[next]].kind == .Heading { depth = entries[listed[next]].depth; break }
+            }
+            if depth == 0 { depth = if current > 0 { current } else { 1 } }
+        }
+        out.push(Listed { entry: listed[k], depth })
+    }
+    out
+}

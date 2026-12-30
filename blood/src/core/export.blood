@@ -1,0 +1,311 @@
+/// Merge a document and everything it imports into one standard Markdown file. The text is not written
+/// again: only what must be different in the new file changes.
+namespace momark
+
+pub struct Edit { pub from: u64, pub to: u64, pub text: str }
+
+pub fn apply_edits(s: str, from: u64, to: u64, move edits: Vec<Edit>) -> str {
+    let own = move edits
+    own.sort_by { a, b => a.from.cmp(b.from) }
+    let out = ""
+    let at = from
+    for e in own {
+        if e.from < at || e.to > to { continue }
+        out.push(s[at..e.from])
+        out.push(e.text)
+        at = e.to
+    }
+    out.push(s[at..to])
+    out
+}
+
+/// Addresses that must change for a text to work from another place.
+pub fn move_urls(p: Part, from_file: str, to_file: str, mut edits: Vec<Edit>) {
+    for i in 0..p.blocks.len() {
+        let b = p.blocks[i]
+        if b.kind == .LinkDef || b.kind == .Include {
+            move_url(p.text, b.url, from_file, to_file, mut edits)
+        }
+        for line in p.inlines[i] {
+            for link in line.links { if !link.address.is_empty() { move_url(p.text, link.address, from_file, to_file, mut edits) } }
+            for picture in line.pictures {
+                if !picture.address.is_empty() { move_url(p.text, picture.address, from_file, to_file, mut edits) } else if byte_at(p.text, picture.span.from) == '<' {
+                    if moved(picture.url, from_file, to_file) is .Some(url) {
+                        let next = picture.clone()
+                        next.url = move url
+                        let broken = byte_at(p.text, picture.span.from + 4) == '\n'
+                        if next.width > 0 { edits.push(Edit { from: picture.span.from, to: picture.span.to, text: write_picture(next, broken) }) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn moved(url: str, from_file: str, to_file: str) -> Option<str> {
+    if is_external(url) || is_absolute(url) { return .None }
+    let file = resolve_from(.Some(from_file.clone()), url)?
+    let end: u64 = 0
+    while end < url.len() && url.byte(end) != '?' && url.byte(end) != '#' { end += 1 }
+    .Some("${encode_url(relative_from(to_file, file))}${url[end..url.len()]}")
+}
+
+priv fn move_url(s: str, at: Span, from_file: str, to_file: str, mut edits: Vec<Edit>) {
+    let old = s[at.from..at.to].clone()
+    if moved(unescape(old), from_file, to_file) is .Some(url) && url != old { edits.push(Edit { from: at.from, to: at.to, text: move url }) }
+}
+
+/// "Save as" into another folder: the same files, with nothing else touched.
+pub fn rebase(text: str, from_file: str, to_file: str) -> str {
+    let p = read_part(text, from_file, body_start(text), .None)
+    let edits: Vec<Edit> = []
+    move_urls(p, from_file, to_file, mut edits)
+    apply_edits(text, 0, text.len(), move edits)
+}
+
+/// The address of a heading, as GitHub makes it.
+pub struct Slugger { priv used: Map<str, u64> = Map.new() }
+
+pub fn Slugger.next(mut g: Slugger, text: str) -> str {
+    let base = ""
+    let low = std.text.lower(text).clone()
+    for c in low.chars() {
+        let n: u32 = c
+        if n == 32 || n == 45 || n == 95 { base.push(if n == 32 { "-" } else { std.text.from_scalar(n) }) } else if is_word_char(n) { base.push_char(c) }
+    }
+    let slug = base.clone()
+    while g.used.contains(slug) {
+        let n = (g.used.lookup(base) ?? 0) + 1
+        g.used.insert(base.clone(), n)
+        slug = "$base-$n"
+    }
+    g.used.insert(slug.clone(), 0)
+    slug
+}
+
+pub struct ExportProblem { pub url: str, pub problem: Problem }
+pub struct Export { pub text: str, pub problems: Vec<ExportProblem> }
+
+priv struct Exporter {
+    whole: Whole
+    target: str
+    toc: str = ""
+    /// Of each part.
+    edits: Vec<Vec<Edit>> = []
+}
+
+pub fn export_file(whole: Whole, target: str, title: str) -> Export {
+    let x = Exporter { whole: whole.clone(), target: target.clone() }
+    let problems: Vec<ExportProblem> = []
+    for p in whole.parts {
+        if p.problem != .None { problems.push(ExportProblem { url: p.url.clone(), problem: p.problem }) }
+    }
+    // Numbers become text, and the addresses of headings with them.
+    let before = Slugger {}
+    let after = Slugger {}
+    let moved_links: Map<str, str> = Map.new()
+    for e in whole.entries {
+        if e.kind != .Heading { continue }
+        let old = before.next(e.text)
+        let new = after.next(numbered(e))
+        if old != new { moved_links.insert("#$old", "#$new") }
+    }
+    let labels: Set<str> = Set.new()
+    for i in 0..whole.parts.len() { x.edits.push(part_edits(whole, i, target, moved_links, mut labels)) }
+    for step in whole.steps {
+        if step.kind != .Block || step.number.is_empty() { continue }
+        let at = whole.parts[step.part].blocks[step.block].lines[0].from
+        x.edits[step.part].push(Edit { from: at, to: at, text: "${step.number} " })
+    }
+    x.toc = write_toc(mut x, title)
+
+    let main = whole.parts[0]
+    let text = write_part(x, 0)
+    let front = write_settings(main.text[0..main.from].clone(), DocSettings {})
+    let out = "$front${text.trim_end()}"
+    let notes = write_notes(x)
+    if !notes.is_empty() { out = "${out}\n\n${std.text.join(notes, "\n\n")}" }
+    out.push("\n")
+    Export { text: move out, problems: move problems }
+}
+
+priv fn numbered(e: Entry) -> str { if e.number.is_empty() { e.text.clone() } else { "${e.number} ${e.text}" } }
+
+priv fn part_edits(whole: Whole, index: u64, target: str, moved_links: Map<str, str>, mut labels: Set<str>) -> Vec<Edit> {
+    let edits: Vec<Edit> = []
+    let p = whole.parts[index]
+    if p.problem != .None { return edits }
+    move_urls(p, p.path, target, mut edits)
+    // Two files may define the same address: the links of the second get it directly.
+    let clashing: Set<str> = Set.new()
+    for i in 0..p.blocks.len() {
+        let b = p.blocks[i]
+        if b.kind != .LinkDef { continue }
+        let label = fold_label(p.text[b.label.from..b.label.to])
+        if labels.insert(label.clone()) { continue }
+        let _ = clashing.insert(move label)
+        remove_block(p, i, mut edits)
+    }
+    for i in 0..p.blocks.len() {
+        for line in p.inlines[i] {
+            for piece in line.pieces {
+                if piece.kind != .Note { continue }
+                let n = whole.notes.lookup(note_key(index, piece.shown)) ?? 0
+                edits.push(Edit { from: piece.span.from, to: piece.span.to, text: "[^$n]" })
+            }
+            for link in line.links {
+                if moved_links.get_view(link.url) is .Some(url) && !link.address.is_empty() {
+                    edits.push(Edit { from: link.address.from, to: link.address.to, text: url.to_owned() })
+                }
+                if link.address.is_empty() && clashing.len() > 0 && byte_at(p.text, link.text.to) == ']' && byte_at(p.text, link.span.from) == '[' {
+                    edits.push(Edit { from: link.text.to, to: link.span.to, text: "](${link.url})" })
+                }
+            }
+        }
+        let b = p.blocks[i]
+        if in_note(b) && !(i > 0 && same_note(p.blocks[i - 1], b)) { remove_note(p, i, mut edits) }
+        if b.kind == .Toc && index > 0 { remove_block(p, i, mut edits) }
+    }
+    edits
+}
+
+priv fn note_of(b: Block) -> u64 {
+    for level in b.path { if level.kind == .Note { return level.id } }
+    0
+}
+priv fn same_note(a: Block, b: Block) -> bool { note_of(a) == note_of(b) }
+
+/// The end of the blocks of a note, and the start of what follows them.
+priv fn note_end(p: Part, block: u64) -> (u64, u64) {
+    let last = block
+    while last + 1 < p.blocks.len() && same_note(p.blocks[last + 1], p.blocks[block]) { last += 1 }
+    (p.blocks[last].span.to, if last + 1 < p.blocks.len() { start_of(p.blocks[last + 1]) } else { p.text.len() })
+}
+priv fn start_of(b: Block) -> u64 { if b.comments.is_empty() { b.span.from } else { b.comments.from } }
+
+priv fn remove_note(p: Part, block: u64, mut edits: Vec<Edit>) {
+    edits.push(Edit { from: p.blocks[block].span.from, to: note_end(p, block).1, text: "" })
+}
+priv fn remove_block(p: Part, block: u64, mut edits: Vec<Edit>) {
+    let to = if block + 1 < p.blocks.len() { start_of(p.blocks[block + 1]) } else { p.text.len() }
+    edits.push(Edit { from: p.blocks[block].span.from, to, text: "" })
+}
+
+/// Edits inside what is removed must not apply: the removals are first at their place, and skip them.
+priv fn write_part(x: Exporter, index: u64) -> str {
+    let p = x.whole.parts[index]
+    let edits = x.edits[index].clone()
+    let child: u64 = 0
+    for i in 0..p.blocks.len() {
+        let b = p.blocks[i]
+        if b.kind != .Include && !(b.kind == .Toc && index == 0) { continue }
+        let text = ""
+        if b.kind == .Toc { text = x.toc.clone() } else {
+            let own = p.children[child]
+            child += 1
+            let c = x.whole.parts[own]
+            if c.problem == .None { text = write_part(x, own).trim().clone() } else {
+                let url = if c.path.is_empty() { c.url.clone() } else { encode_url(relative_from(x.target, c.path)) }
+                text = "[${c.label}]($url)"
+            }
+        }
+        if text.is_empty() { remove_block(p, i, mut edits); continue }
+        // Lines that were next to each other are now blocks.
+        if b.span.from > p.from + 1 && !(byte_at(p.text, b.span.from - 1) == '\n' && byte_at(p.text, b.span.from - 2) == '\n') { text = "\n$text" }
+        if b.span.to + 1 < p.text.len() && byte_at(p.text, b.span.to + 1) != '\n' { text.push("\n") }
+        let kept: Vec<Edit> = []
+        for e in move edits { if e.from >= b.span.to || e.to <= b.span.from { kept.push(move e) } }
+        kept.push(Edit { from: b.span.from, to: b.span.to, text: move text })
+        edits = move kept
+    }
+    // The longest first where two start together.
+    let final_edits: Vec<Edit> = []
+    for e in move edits {
+        let covered = false
+        for other in x.edits[index] { if other.text.is_empty() && other.from <= e.from && other.to >= e.to && other.to > other.from && (other.to - other.from > e.to - e.from) { covered = true } }
+        if !covered { final_edits.push(move e) }
+    }
+    apply_edits(p.text, p.from, p.text.len(), move final_edits)
+}
+
+priv fn write_notes(x: Exporter) -> Vec<str> {
+    let found: Vec<(u64, str)> = []
+    for index in 0..x.whole.parts.len() {
+        let p = x.whole.parts[index]
+        for i in 0..p.blocks.len() {
+            if !in_note(p.blocks[i]) || (i > 0 && same_note(p.blocks[i - 1], p.blocks[i])) { continue }
+            let label = Span {}
+            for level in p.blocks[i].path { if level.kind == .Note { label = level.label } }
+            let n = x.whole.notes.lookup(note_key(index, p.text[label.from..label.to])) ?? 0
+            let to = note_end(p, i).0
+            let edits: Vec<Edit> = []
+            for e in x.edits[index] { if e.from >= label.to && e.to <= to && !e.text.is_empty() { edits.push(e.clone()) } }
+            found.push((n, "[^$n${apply_edits(p.text, label.to, to, move edits)}"))
+        }
+    }
+    found.sort_by { a, b => a.0.cmp(b.0) }
+    [entry.1.clone() for entry in found]
+}
+
+/// The list of links that takes the place of [toc]. Figures get something to link to.
+priv fn write_toc(mut x: Exporter, title: str) -> str {
+    let options = x.whole.settings.toc
+    let slugger = Slugger {}
+    let slugs: Vec<str> = []
+    for e in x.whole.entries {
+        slugs.push(match e.kind {
+            .Heading => slugger.next(numbered(e))
+            .Contents => if options.own { slugger.next(title) } else { "" }
+            .Figure => ""
+        })
+    }
+    let has_toc = false
+    for e in x.whole.entries { if e.kind == .Contents { has_toc = true } }
+    if !has_toc { return "" }
+    let out = ""
+    let head = ""
+    let levels: Vec<u64> = []
+    let seen: Map<str, u64> = Map.new()
+    for i in 0..x.whole.entries.len() {
+        // Which picture of its block an entry is.
+        let e = x.whole.entries[i]
+        if e.kind != .Figure { continue }
+        let key = "${e.part} ${e.block}"
+        let n = seen.lookup(key) ?? 0
+        seen.insert(move key, n + 1)
+        if !options.pictures || is_blank(e.text) { continue }
+        slugs[i] = slugger.next("figure ${e.text}")
+        let k = n
+        for line in x.whole.parts[e.part].inlines[e.block] {
+            if k >= line.pictures.len() { k -= line.pictures.len(); continue }
+            let at = line.pictures[k].span.from
+            x.edits[e.part].push(Edit { from: at, to: at, text: "<span id=\"${slugs[i]}\"></span>" })
+            break
+        }
+    }
+    for item in list_entries(x.whole.entries, options) {
+        let e = x.whole.entries[item.entry]
+        if e.kind == .Contents { head = "${std.text.repeat("#", std.num.min(item.depth, 6))} $title\n\n" }
+        while levels.len() > 1 && levels[levels.len() - 1] > item.depth { levels.truncate(levels.len() - 1) }
+        if levels.is_empty() || item.depth > levels[levels.len() - 1] { levels.push(item.depth) }
+        if !out.is_empty() { out.push("\n") }
+        let text = if e.kind == .Contents { title.clone() } else { numbered(e) }
+        out.push("${std.text.repeat("  ", levels.len() - 1)}- [${escape_text(text)}](#${slugs[item.entry]})")
+    }
+    "$head$out"
+}
+
+pub fn escape_text(text: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b == '[' || b == ']' || b == '*' || b == '`' || b == '\\' || b == '<' || (b == '_' && !(i > 0 && is_letter(text.byte(i - 1)))) {
+            out.push(text[from..i])
+            out.push("\\")
+            from = i
+        }
+    }
+    out.push(text[from..text.len()])
+    out
+}

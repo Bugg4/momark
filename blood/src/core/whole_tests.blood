@@ -1,0 +1,51 @@
+/// The same cases as ../../tests/unit/markdown.test.ts and toc.test.ts.
+namespace momark
+
+priv fn run_export(files: [(str, str)], target: str) -> Export {
+    let chapters: Map<str, str> = Map.new()
+    for f in files { chapters.insert(f.0.clone(), f.1.clone()) }
+    export_file(read_whole(files[0].1, files[0].0, .None, chapters), target, "Contents")
+}
+
+test "export merges nested chapters, contents, pictures and links" {
+    let x = run_export([
+        ("/book/main.md", "---\ntitle: T\n---\n\n# Libro\n\n[toc]\n\n!include [Uno](ch/1.md)\n\nfine\n")
+        ("/book/ch/1.md", "---\nx: y\n---\n[toc]\n\n## Uno\n\n![p](img/a%20b.png) [due](2.md) [web](https://x.it)\n\n!include [Due](2.md)\n")
+        ("/book/ch/2.md", "## Uno\n\n### Più **giù**\n")
+    ], "/book/out.md")
+    assert x.problems.len() == 0
+    assert x.text == "---\ntitle: T\n---\n\n# Libro\n\n- [Libro](#libro)\n  - [Uno](#uno)\n  - [Uno](#uno-1)\n    - [Più giù](#più-giù)\n\n## Uno\n\n![p](ch/img/a%20b.png) [due](ch/2.md) [web](https://x.it)\n\n## Uno\n\n### Più **giù**\n\nfine\n"
+}
+test "export reports loops and missing files but leaves a link" {
+    let x = run_export([("/book/main.md", "!include [A](a.md)\n\n!include [No](no.md)\n"), ("/book/a.md", "testo\n\n!include [Main](main.md)\n")], "/book/out.md")
+    assert x.problems.len() == 2 && x.problems[0].problem == .Loop && x.problems[1].problem == .Missing
+    assert x.text == "testo\n\n[Main](main.md)\n\n[No](no.md)\n"
+}
+test "the same chapter twice, and notes that do not clash" {
+    let x = run_export([
+        ("/book/main.md", "!include [A](a.md)\n\n!include [A](a.md)\n\n!include [B](b.md)\n")
+        ("/book/a.md", "a[^1]\n\n[^1]: nota a\n"), ("/book/b.md", "b[^1] [x]\n\n[^1]: nota b\n\n[x]: https://x.it\n")
+    ], "/book/out.md")
+    assert x.text == "a[^1]\n\na[^2]\n\nb[^3] [x]\n\n[x]: https://x.it\n\n[^1]: nota a\n\n[^2]: nota a\n\n[^3]: nota b\n"
+}
+test "export numbers the notes in the order of the text" {
+    let x = run_export([
+        ("/m.md", "one[^b] two[^9]\n\n[^9]: Nine.\n\n[^b]: Named[^in].\n\n[^in]: Inner.\n\n[^z]: Unused.\n\n!include [C](c.md)\n\nend[^b]\n")
+        ("/c.md", "chapter[^1]\n\n[^1]: Of the chapter.\n")
+    ], "/o.md")
+    assert x.text == "one[^1] two[^2]\n\nchapter[^3]\n\nend[^1]\n\n[^1]: Named[^4].\n\n[^2]: Nine.\n\n[^3]: Of the chapter.\n\n[^4]: Inner.\n\n[^5]: Unused.\n"
+}
+test "export writes the numbers and drops the settings" {
+    let x = run_export([("/m.md", "---\nmomark:\n  heading-numbering: 1.2.3\n  toc-images: true\n---\n\n[toc]\n\n# A\n\n![Pic](a.png) [go](#b)\n\n## B\n")], "/o.md")
+    assert x.text == "- [1. A](#1-a)\n  - [Pic](#figure-pic)\n  - [1.1 B](#11-b)\n\n# 1. A\n\n<span id=\"figure-pic\"></span>![Pic](a.png) [go](#11-b)\n\n## 1.1 B\n"
+}
+test "save as elsewhere keeps files reachable and other text untouched" {
+    let source = "* a   *b*\n\n!include [Uno](ch/1.md)\n\n[![i](i.png)](i.png) <https://x.it>\n\n[r]: ch/2.md#x\n"
+    assert rebase(source, "/a/main.md", "/a/new/main.md") == "* a   *b*\n\n!include [Uno](../ch/1.md)\n\n[![i](../i.png)](../i.png) <https://x.it>\n\n[r]: ../ch/2.md#x\n"
+}
+test "contents" {
+    let w = read_whole("---\nmomark:\n  toc-self: true\n  toc-images: true\n  toc-depth: 2\n---\n\n[toc]\n\n## A\n\n![p](x)\n\n### deep\n\n<!-- omit from toc -->\n## no\n\n# B\n", "/m.md", .None, Map.new())
+    let out = ""
+    for item in list_entries(w.entries, w.settings.toc) { out.push("${item.depth}${w.entries[item.entry].text} ") }
+    assert out == "2 2A 3p 1B "
+}
