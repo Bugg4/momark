@@ -1,4 +1,4 @@
-; The installer for Windows, made by Inno Setup:  iscc /DVersion=0.3.0 installer\momark.iss
+﻿; The installer for Windows, made by Inno Setup:  iscc /DVersion=0.3.0 installer\momark.iss
 ; For who uses the computer only: it never asks for an administrator. Quiet with /VERYSILENT.
 [Setup]
 AppId={{6E0C1B0E-5B7A-4C55-9C2B-3B8D4D0F7A11}
@@ -22,9 +22,8 @@ WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
 ChangesAssociations=yes
-; What is open is remembered while it is written: it can be closed.
-CloseApplications=force
-RestartApplications=no
+; By the code below, which lets it ask for what is not saved.
+CloseApplications=no
 
 [Languages]
 Name: it; MessagesFile: "compiler:Languages\Italian.isl"
@@ -49,8 +48,34 @@ Root: HKCU; Subkey: "Software\Classes\.markdown\OpenWithProgids"; ValueType: str
 [Run]
 Filename: "{app}\MoMark-editor.exe"; Description: "MoMark"; Flags: nowait postinstall skipifsilent
 
+[CustomMessages]
+it.StillOpen=MoMark è ancora aperto. Salva quello che serve e chiudilo, poi premi OK.
+en.StillOpen=MoMark is still open. Save what you need and close it, then press OK.
+
 [Code]
 const Installed = 'Software\Microsoft\Windows\CurrentVersion\Uninstall';
+
+function Running: Boolean;
+var Code: Integer;
+begin
+  Result := Exec(ExpandConstant('{cmd}'), '/C tasklist /FI "IMAGENAME eq MoMark-editor.exe" | find /I "MoMark-editor.exe"',
+    '', SW_HIDE, ewWaitUntilTerminated, Code) and (Code = 0);
+end;
+
+{ As with the X of its windows, so it asks for what is not saved. It is never ended by force: what was written in
+  the last minute may be only there. }
+function Closed: Boolean;
+var Code, Waited: Integer;
+begin
+  while Running do
+  begin
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM MoMark-editor.exe', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Waited := 0;
+    while Running and (Waited < 10) do begin Sleep(500); Waited := Waited + 1; end;
+    if Running and (SuppressibleMsgBox(CustomMessage('StillOpen'), mbInformation, MB_OKCANCEL, IDCANCEL) = IDCANCEL) then Break;
+  end;
+  Result := not Running;
+end;
 
 { Up to 0.2 MoMark was made with Electron, and had another installer: it goes away, but not its data, which
   the new one reads the first time. }
@@ -58,23 +83,21 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Keys: TArrayOfString;
   I, Code, Waited: Integer;
-  Name, Command, Program_: String;
+  Name, Command, Before: String;
 begin
   Result := '';
+  if not Closed then begin Result := CustomMessage('StillOpen'); Exit; end;
   if not RegGetSubkeyNames(HKCU, Installed, Keys) then Exit;
   for I := 0 to GetArrayLength(Keys) - 1 do
   begin
     if not RegQueryStringValue(HKCU, Installed + '\' + Keys[I], 'DisplayName', Name) then Continue;
     if not RegQueryStringValue(HKCU, Installed + '\' + Keys[I], 'UninstallString', Command) then Continue;
     if (Pos('MoMark', Name) <> 1) or (Pos('Uninstall MoMark.exe', Command) = 0) then Continue;
-    Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM MoMark-editor.exe /T', '', SW_HIDE, ewWaitUntilTerminated, Code);
-    Sleep(1500);
-    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /IM MoMark-editor.exe /T', '', SW_HIDE, ewWaitUntilTerminated, Code);
-    Program_ := Copy(Command, 2, Pos('Uninstall MoMark.exe', Command) + Length('Uninstall MoMark.exe') - 2);
-    Exec(Program_, '/S /currentuser', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    Before := Copy(Command, 2, Pos('Uninstall MoMark.exe', Command) + Length('Uninstall MoMark.exe') - 2);
+    Exec(Before, '/S /currentuser', '', SW_HIDE, ewWaitUntilTerminated, Code);
     { It goes on by itself from another folder. }
     Waited := 0;
-    while FileExists(Program_) and (Waited < 60) do begin Sleep(500); Waited := Waited + 1; end;
-    Log(Format('The version before: %s, still there: %d', [Program_, Ord(FileExists(Program_))]));
+    while FileExists(Before) and (Waited < 60) do begin Sleep(500); Waited := Waited + 1; end;
+    Log(Format('The version before: %s, still there: %d', [Before, Ord(FileExists(Before))]));
   end;
 end;
