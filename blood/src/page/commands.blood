@@ -424,7 +424,10 @@ priv fn Editor.has_near(e: Editor, marker: u64) -> bool {
 
 /// Enter.
 pub fn Editor.enter(mut e: Editor, line_only: bool) {
+    let long = e.text.len()
     e.open_callout()
+    // After the title of a callout, Enter goes to its first line: only the next one leaves it.
+    if e.text.len() > long { return }
     let since = e.undo.len()
     if e.picked is .Some(block) { e.after_picked(block); return }
     if e.has_selection() { e.delete_range(e.selection()) }

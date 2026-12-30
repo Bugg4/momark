@@ -83,6 +83,9 @@ pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) ->
         "chosen" => { app.chosen([rest.clone()]); app.prepare(); w.invalidate() }
         "do" => { app.run(if rest == "split" { .Split(app.editor().block_at(app.editor().head) ?? 0) } else { command_named(rest, app.editor().whole.settings) }); app.prepare(); w.invalidate() }
         "shot" => {
+            // The cursor does not blink in pictures.
+            app.blink_from = std.perf.now_ns()
+            app.now = app.blink_from
             // Twice: the first may only have measured.
             for _ in 0..2 { w.invalidate(); let kind = w.step_host_with(app, mut sh, draw); let _ = sh.present_offscreen(mut w, kind, false) }
             let _ = sh.screenshot(rest)

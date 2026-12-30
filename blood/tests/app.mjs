@@ -185,6 +185,7 @@ const cases = {
     steps: 'click 600 208\nwait 20\nkey End Enter\ntype > [!WARNING]\ntype attento\nkey Ctrl+s\ndo export\nchosen {}/tutto.md',
     files: { 'c.md': 'uno\n\n> [!WARNING]\n> attento\n', 'tutto.md': 'uno\n\n> [!WARNING]\n> attento\n\nfine\n' },
   },
+  'Enter after the title of a callout goes in it, and the next one out': { steps: 'type > [!TIP]\nkey Enter\ntype uno\nkey Enter Enter\ntype due\nkey Enter\ntype > [!TIP]\nkey Enter Enter\ntype tre', text: '> [!TIP]\n> uno\n\ndue\n\n> [!TIP]\n\ntre' },
   'the document and its chapters save themselves': {
     start: BOOK, steps: `type x\n${TITLE}type X\nlater\nwait 20\nwait 20\nwait 20`,
     files: { 'a.md': 'xuno\n\n!include [Cap](c.md)\n\nfine\n', 'c.md': '## CapX\n\ntesto\n' },

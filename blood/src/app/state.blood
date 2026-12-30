@@ -240,6 +240,14 @@ pub fn App.show_cursor(mut app: App) needs { Metrics } {
     let (_, width) = app.column()
     let i = app.active
     let ed = app.tabs[i].editor
+    // A chapter that is selected has no cursor: its name is shown.
+    if ed.picked is .Some(b) { for l in ed.page.laids {
+        if l.kind != .Open || ed.whole.steps[l.step].block != b || ed.whole.parts[l.part].parent != ed.at { continue }
+        let y = PAGE_TOP + l.y
+        let to = if y - 24.0 < ed.scroll { y - 24.0 } else if y + l.h + 60.0 > ed.scroll + height { y + l.h + 60.0 - height } else { ed.scroll }
+        app.tabs[i].editor.scroll = std.num.clamp(to, 0.0, app.scroll_most())
+        return
+    } }
     let .Some(found) = ed.line_of(ed.head) else { return }
     let laid = ed.page.laids[found.0]
     let line = laid.lines[found.1]
