@@ -37,7 +37,8 @@ pub fn App.split(mut app: App, at: u64) -> bool needs { std.sys.Fs } {
     if !(done is .Ok(_)) { return false }
     app.tabs[app.active].editor.change(made.1.clone())
     app.reload_chapters()
-    // As after importing: what is there now is selected.
+    // As after importing: what is there now is selected. What was lit up is somewhere else.
+    app.flash.clear()
     let i = app.active
     let new: Option<u64> = .None
     for k in 0..app.editor().main().blocks.len() { let b = app.editor().main().blocks[k]; if b.kind == .Include && app.editor().text[b.span.from..b.span.to] == line { new = .Some(k) } }

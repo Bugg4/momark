@@ -34,6 +34,7 @@ also saves the chapters that were changed.
 | `src/app` | Window, tabs, menus, dialogs, files, terminal; `script.blood` plays the tests |
 | `src/docx` | Word documents, read from their XML |
 | `src/generated` | Icons, words of the interface, hyphenation and old symbol fonts, by `tools/generate.mjs` |
+| `demo` | The film that shows the editor, and what makes it |
 | `tests/app.mjs` | Keys and clicks on the running program |
 
 `testdata/docx` has Word files with what the other version makes of them (`tools/docx-samples.mjs`).
