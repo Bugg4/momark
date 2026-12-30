@@ -61,6 +61,8 @@ pub fn draw_page(app: App, mut v: ui.View<Msg>) {
         match event.kind {
             .Key { key, .. } => if is_page_key(key, event.mods) { .Send(.Page(move event)) } else { .Pass }
             .KeyUp { .. } | .Composing { .. } => .Pass
+            // Linux writes a letter with Alt: it is for the shortcuts.
+            .Text { .. } if event.mods.opt && !event.mods.cmd => .Pass
             _ => .Send(.Page(move event))
         }
     }

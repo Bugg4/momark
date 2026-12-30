@@ -272,6 +272,7 @@ const cases = {
   'titles only, after @, and also in zen': {
     start: { 'a.md': '# duca\n\nx\n', 'duca.md': 'altro\n' }, steps: 'key Alt+z\nwait 30\nkey Ctrl+p\nwait 20\ntype @duca\nkey Enter\nwait 30\nkey Alt+z\nwait 30\ntype !', text: '# duca!\n\nx\n',
   },
+  'Alt+Z as Linux tells it, on and off': { start: { 'a.md': 'uno\n' }, steps: 'alt z\nwait 30\ntype X\nalt z\nwait 30\ntype Y\nalt Z\nwait 30\ntype X\nalt Z\nwait 30\ntype W', text: 'YWuno\n' },
   'zen can only be read': {
     start: { ...BOOK, 'a.md': '- [ ] uno\n\n!include [Cap](c.md)\n\nfine\n' }, steps: 'key Alt+z\nwait 30\ntype X\nkey Enter Back Del Tab Ctrl+x Ctrl+b Ctrl+v Ctrl+z Space\nwait 20\nkey Home\nclick 300 50\nclick 700 700\nwait 20\ntype Y\ntext {}/zen\nkey Escape\nwait 30\nkey Ctrl+Home\ntype Z',
     files: { zen: '- [ ] uno\n\n!include [Cap](c.md)\n\nfine\n' }, text: (text) => text.includes('Zuno'),

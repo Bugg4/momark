@@ -67,6 +67,14 @@ pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) ->
         "answer" => { app.run(.Answer(numbers[0].to_u64())); app.prepare(); w.invalidate() }
         // The only mouse there is has one button: the list of the imported files is asked directly.
         "partmenu" => { on(mut app, .PartMenu { x: numbers[1], y: numbers[2], part: numbers[0].to_u64() }); w.invalidate() }
+        // A letter with Alt, as Linux tells it to the window: as if it was written.
+        "alt" => {
+            let _ = sh.post_event(ui.engine.EV_TEXT, 4u32, 0, char_at(rest, 0).to_i32())
+            let events: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0u64, 32u64)
+            let _ = sh.poll_inputs_with(20, mut into, mut w, mut app, ui.OutlineText {}, draw, receive)
+            handle(mut app, mut w)
+        }
         // As if the minutes before saving had gone by.
         "later" => for f in mut app.files { if !f.path.is_empty() { f.due = 1 } }
         // As another program would.
