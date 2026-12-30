@@ -1,4 +1,4 @@
-/// Word documents become Markdown. The same rules as ../../../src/importers/docx, but the file is read
+/// Word documents become Markdown. The same rules as legacy/src/importers/docx, but the file is read
 /// here from the start, where the other version has a library for it.
 namespace momark.docx
 

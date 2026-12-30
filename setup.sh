@@ -19,7 +19,7 @@ cat > .tools/bin/wgpu-clang <<'W'
 #!/bin/sh
 # Clang that also finds the renderer in this folder. Made by setup.sh.
 prefix="$(dirname "$(dirname "$(readlink -f "$0")")")"
-exec clang -DUI_LINUX_HAS_WGPU=1 -I"$prefix/include" -L"$prefix/lib" -Wl,-rpath,"$prefix/lib" "$@"
+exec clang -DUI_LINUX_HAS_WGPU=1 -I"$prefix/include" -L"$prefix/lib" -Wl,-rpath,'$ORIGIN' -Wl,-rpath,"$prefix/lib" "$@"
 W
 chmod +x .tools/bin/wgpu-clang
 echo "Ready: ./build.sh"

@@ -1,10 +1,12 @@
-# MoMark
+# MoMark, the version before
+
+This is MoMark as it was up to 0.2, made with Electron. It is kept to look at and still works, but it is not
+developed nor released any more: the editor is the one in [the main folder](../README.md).
+All commands here are run from `legacy/`.
 
 A simple WYSIWYG Markdown editor for Windows (GFM + CommonMark), with documents
 made of chapters and a table of contents that updates itself. Italian by default, or English
 (Visualizza → Lingua / Language).
-
-[`blood/`](blood) has the same editor written again in Blood, as an experiment.
 
 ## Chapters and contents
 
@@ -121,10 +123,6 @@ Needs Node 26+ and pnpm.
 | `pnpm test:e2e` | Build, then test the real app (no windows shown) |
 | `pnpm dist:win` | Windows installer, in `release/` (needs Wine on Linux) |
 
-To release a version, push a tag: `git tag v0.2.0 && git push origin v0.2.0`. GitHub then runs
-the tests, builds the installer, tries it on Windows and publishes it with that version
-(`.github/workflows/release.yml`).
-
 If Electron's binary is missing, run `node node_modules/electron/install.js`.
 
 ## Layout
@@ -141,13 +139,3 @@ If Electron's binary is missing, run `node node_modules/electron/install.js`.
 
 To move to Tauri, reimplement `MomarkApi` (`src/shared/api.ts`); the renderer and
 core stay as they are.
-
-## Check on a real Windows PC before releasing
-
-1. The installer runs ("Unknown publisher" → More info → Run anyway) and the app starts.
-2. Double-clicking a `.md` file opens it, also while MoMark is already open.
-3. Open, save, import a chapter, insert an image, paste a screenshot.
-4. Accented letters, right-click spelling suggestions, 125–150% display scaling.
-5. Closing with unsaved changes asks first.
-6. Dragging a photo from the desktop shows where it lands, and copies it to `images`.
-7. Ctrl+ò opens a terminal in the document's folder, where commands work.

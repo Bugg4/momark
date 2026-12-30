@@ -1,6 +1,6 @@
 // The Word files of the tests of the other version, and what it makes of them, for src/docx/docx_tests.blood.
-// Run from the main folder:
-//   node --input-type=module -e "import { runnerImport } from 'vite'; await runnerImport('/blood/tools/docx-samples.mjs')"
+// Run from legacy/, which has the libraries:
+//   node --input-type=module -e "import { runnerImport } from 'vite'; await runnerImport('../tools/docx-samples.mjs')"
 // With SOURCES (files, separated by :) and TARGET it converts other documents instead, to compare.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename } from 'node:path'
@@ -56,7 +56,7 @@ const samples = {
 }
 
 const { SOURCES, TARGET } = process.env
-const folder = TARGET ? pathToFileURL(`${TARGET}/`) : new URL('blood/testdata/docx/', pathToFileURL(`${process.cwd()}/`))
+const folder = TARGET ? pathToFileURL(`${TARGET}/`) : new URL('../testdata/docx/', pathToFileURL(`${process.cwd()}/`))
 mkdirSync(folder, { recursive: true })
 
 async function write(name, file) {

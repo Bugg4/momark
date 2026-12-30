@@ -1,8 +1,68 @@
-# MoMark in Blood
+# MoMark
 
-The same editor as the one in [`../src`](../src) (Electron, TypeScript, React), written again from
-scratch in [Blood](https://blood-lang.org) 0.0.28, to compare the two. An experiment: the other one is
-the one to use.
+A simple WYSIWYG Markdown editor (GFM + CommonMark) for Windows and Linux, with documents made of chapters
+and a table of contents that updates itself. Italian by default, or English (Visualizza → Lingua / Language).
+
+It is written in [Blood](https://blood-lang.org). Up to version 0.2 it was made with Electron: that one is in
+[`legacy/`](legacy), and is not developed any more.
+
+## Chapters and contents
+
+Two additions to standard Markdown, each on its own line:
+
+```markdown
+[toc]
+
+!include [Chapter 1](chapters/one.md)
+```
+
+The page shows the chapters in place, where they can also be written in; the file keeps only the reference.
+Chapters can include other files. **File → Export as single file** writes one standard Markdown file with
+everything filled in. The menu of a title, on the page or in the contents, does the opposite: it moves the title
+with all that is under it to a new file, imported in its place.
+
+The panel beside the document lists the same headings as `[toc]` (Ctrl+Shift+L). A second one, on the right
+(Ctrl+Shift+D), has the tree of the imported documents. From the menu of a heading it can be left out of the
+contents, or without a number. This writes a comment above it; other tools understand the first too:
+
+```markdown
+<!-- omit from toc -->
+<!-- momark: no number -->
+## Private notes
+```
+
+The settings of the document (Ctrl+,) are in its front matter, only if they differ from the defaults:
+
+```yaml
+momark:
+  font: Georgia
+  justify: true
+  toc-depth: 3
+  toc-self: true
+  toc-images: true
+  heading-numbering: 1.2.3
+  heading-numbering-from: 2
+```
+
+`examples/prova.md` shows most features, and [`demo`](demo) makes a film of them.
+
+## Everyday use
+
+- Ctrl+Space opens the command bar: all commands, found by some letters of their name, in Italian or English.
+- Ctrl+P goes to a document, a chapter or a title in the same way.
+- Alt+Z is zen: only the document, to read. Ctrl+E shows the Markdown source.
+- Documents with a file save themselves a minute after a change, unless another program wrote in it. Text without
+  a file is kept, and comes back at the next start with the open tabs. All of it is in `session.json`, in
+  `%APPDATA%\MoMark Blood` or `~/.config/momark-blood`. The first time, it is read from the Electron version.
+- A double click on a picture opens it, for arrows, circles, highlights, words and to crop it. The picture is never
+  changed: what is drawn is in an SVG next to it, with all of the picture inside, and can be changed later.
+- A picture is resized from its corner, which writes `<img … width="300">`: Markdown has no sizes.
+- Notes, underline (`<ins>`), callouts as on GitHub (`> [!NOTE]`), and tables that scroll sideways or wrap
+  (`<!-- momark: fit table -->`).
+- A Word document (`.docx`) that is opened becomes a Markdown copy, with its pictures in `images/`.
+- Ctrl+ò (Ctrl+` on other keyboards) opens a terminal in the folder of the document.
+
+## Development
 
 ```sh
 ./build.sh          # the program: out/momark
@@ -10,22 +70,30 @@ the one to use.
 ./build.sh check    # all tests; none opens a window
 ```
 
-It needs Linux x86_64 with `blood`, `clang`, `curl` and `unzip`; the tests of the program also Node, and
-the file dialogs `zenity`. The first time, `setup.sh` downloads the renderer into `.tools`.
+It needs Blood 0.0.28, a later version may not build this without changes, and Node 26 for the tests.
 
-It keeps its own settings and open tabs, in `~/.config/momark-blood`.
+- **Linux** x86_64: `clang` 19 or later, `curl`, `unzip`, and `zenity` for the file dialogs. The first time,
+  `setup.sh` downloads the renderer into `.tools`.
+- **Windows**: LLVM, and the C++ tools of Visual Studio with the Windows SDK; the commands run in Git Bash. The
+  installer is made with Inno Setup: `iscc /DVersion=0.3.0 installer\momark.iss`.
 
-## How it works
+### Release a version
+
+Write it in `package.blood`, commit, and push a tag with the same number: `git tag v0.3.0 && git push origin main v0.3.0`.
+GitHub then runs the tests on Linux and Windows, makes the installer, tries it over the version before, and
+publishes it (`.github/workflows/release.yml`). Actions → Release → Run workflow does all but the last.
+
+The installer is not signed: Windows says "Unknown publisher", then More info → Run anyway.
+
+### How it works
 
 The text of the file *is* the document. After every change it is read again into blocks and pieces that
 know their place in it (`core/`), and laid out (`page/`); the cursor, the undo history and both views work
-on that one text. So what is not edited is never rewritten: `__bold__` and `Title\n===` stay as they
-are, where the other version writes a document in its own style once it is edited there.
+on that one text. So what is not edited is never rewritten: `__bold__` and `Title\n===` stay as they are.
 
-Chapters can be written in where they are shown; the other version opens them in a tab. The editor always
-works on the text of one file, `Editor.text`: that of the document, or of the chapter the cursor is in
-(`Editor.go_in`). `App.spread` takes each change to the other tabs with the same file. Saving a document
-also saves the chapters that were changed.
+The editor always works on the text of one file, `Editor.text`: that of the document, or of the chapter the
+cursor is in (`Editor.go_in`). `App.spread` takes each change to the other tabs with the same file. Saving a
+document also saves the chapters that were changed.
 
 | Folder | |
 | --- | --- |
@@ -34,53 +102,19 @@ also saves the chapters that were changed.
 | `src/app` | Window, tabs, menus, dialogs, files, terminal; `script.blood` plays the tests |
 | `src/docx` | Word documents, read from their XML |
 | `src/generated` | Icons, words of the interface, hyphenation and old symbol fonts, by `tools/generate.mjs` |
-| `demo` | The film that shows the editor, and what makes it |
 | `tests/app.mjs` | Keys and clicks on the running program |
+| `testdata/docx` | Word files with what the Electron version makes of them (`tools/docx-samples.mjs`) |
+| `installer` | The one for Windows, and how it is tried |
+| `demo` | The film that shows the editor, and what makes it |
+| `legacy` | The version before, with Electron |
 
-`testdata/docx` has Word files with what the other version makes of them (`tools/docx-samples.mjs`).
+## What is missing
 
-Callouts, as on GitHub (`> [!NOTE]` and the other four), are only in this version: the button of quotes makes
-them, and a click on the title changes their kind.
-
-So is drawing on pictures: a double click opens one, for arrows, circles, highlights, words and to crop it. The
-picture is never changed. What is drawn is in an SVG file next to it, with the picture inside, which other programs can
-show; opened again here, each thing can be moved, changed or taken away, and
-the crop too: all of the picture is still in the file. If the picture is changed later, the
-SVG takes the new one (`src/core/drawing.blood`).
-
-The menu of a title, on the page or in the contents, moves it with all that is under it to a new file, which is
-imported in its place; the notes and the addresses that it needs go with it (`src/page/splitting.blood`).
-
-Ctrl+Space opens the command bar: all commands with their group and keys, found by some of their letters, in
-Italian or in English; those that cannot be used now are grey (`src/app/palette.blood`, `src/core/fuzzy.blood`).
-
-Ctrl+P goes to an open document, a chapter, a recent one, one in the same folder, or a title of this one
-(`src/app/places.blood`).
-
-Alt+Z is zen: only the document, chapters and all, as if it was one; to read, not to change (`src/app/zen.blood`).
-
-## Compared
-
-| | Electron | Blood |
-| --- | --- | --- |
-| Program | 319 MB (Windows; installer 110 MB) | 5.6 MB, and 9.3 MB of renderer (Linux) |
-| Own code, without tests | 11 200 lines | 11 900 lines |
-| Libraries for the hard parts | ProseMirror, remark, CodeMirror, mammoth, xterm | window and drawing, zip, xml, images, terminal |
-| Runs on Windows | yes | not tried |
-
-The line counts are close because the libraries differ: here the Markdown reader, the editor and the Word
-importer are part of the code.
-
-## What is missing here
-
-- **Windows**: the code for it is there, but was never built nor run. It must be built on Windows, with
-  Microsoft's tools.
-- Dropping pictures or files from other programs on the window: Blood's windows do not pass them on. Paste them, or use the menu.
+- Dropping pictures or files from other programs on the window: Blood's windows do not pass them on. Paste them,
+  or use the menu.
 - Spell checking.
 - Screen readers see little of the page, and on Linux with Wayland there is no composed input
   (accents typed with dead keys may not work).
 - One window for each running program: they do not know about each other's tabs.
 - A note with several paragraphs is edited in the list of the notes, not in the dialog.
 - Long lines of code wrap instead of scrolling.
-
-Blood is very young ("pre-alpha"): a new version may not build this without changes.

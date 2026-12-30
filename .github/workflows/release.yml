@@ -1,4 +1,4 @@
-# Builds the Windows installer and, for a tag such as v1.2.3, publishes it as a release.
+# Tests MoMark, builds it for Windows and Linux and, for a tag such as v1.2.3, publishes it as a release.
 # Started by hand (Actions → Release → Run workflow), it only builds and checks it.
 name: Release
 
@@ -10,66 +10,84 @@ on:
 permissions:
   contents: read
 
+env:
+  BLOOD: 0.0.28
+  BLOOD_LINUX: 6722f48ec0407017595c0539682077132385607710f1657e3766884a6483365b
+  BLOOD_WINDOWS: 096ab95093b94792736121437f43f5eed7a240d14030196c126db79dd1f6aa0b
+
 jobs:
-  test:
+  linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: node node_modules/electron/install.js
-      - run: pnpm test
-      - run: pnpm test:e2e
+      - name: What the window needs, and a renderer without a graphics card
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends clang-20 lld-20 mesa-vulkan-drivers fonts-dejavu-core fonts-liberation \
+            libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libdbus-1-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev
+          sudo ln -sf /usr/bin/clang-20 /usr/local/bin/clang
+          sudo ln -sf /usr/bin/ld.lld-20 /usr/local/bin/ld.lld
+      - name: Blood
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood.tar.gz" "https://github.com/anomalyco/blood/releases/download/v$BLOOD/blood-$BLOOD-linux-x86_64.tar.gz"
+          echo "$BLOOD_LINUX  $RUNNER_TEMP/blood.tar.gz" | sha256sum -c
+          mkdir -p "$RUNNER_TEMP/blood" && tar xf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood" --strip-components 1
+          dirname "$(find "$RUNNER_TEMP/blood" -name blood -type f | head -1)" >> "$GITHUB_PATH"
+      - name: The version of the tag
+        if: github.ref_type == 'tag'
+        run: grep -q "version. \"${GITHUB_REF_NAME#v}\"" package.blood
+      - run: ./build.sh check
+      - run: ./build.sh
+      - name: With its renderer, in a folder
+        run: |
+          mkdir -p release/momark && cp out/momark .tools/lib/libwgpu_native.so release/momark/
+          tar czf release/momark-linux-x86_64.tar.gz -C release momark
       - uses: actions/upload-artifact@v7
-        if: failure()
         with:
-          name: test-results
-          path: test-results
-          if-no-files-found: ignore
+          name: linux
+          path: release/momark-linux-x86_64.tar.gz
+          if-no-files-found: error
           retention-days: 1
 
   windows:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
     steps:
+      # The tests compare whole files.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Take the version from the tag
-        if: github.ref_type == 'tag'
-        shell: bash
-        run: npm pkg set version="${GITHUB_REF_NAME#v}"
-      - run: pnpm dist:win --publish never
-      - name: Install it
-        shell: pwsh
+      - name: Blood
         run: |
-          Start-Process release/momark.exe -ArgumentList '/S' -Wait
-          $program = Get-ChildItem "$env:LOCALAPPDATA/Programs" -Recurse -Filter MoMark-editor.exe | Select-Object -First 1
-          if (-not $program) { throw 'MoMark was not installed' }
-          "MOMARK_EXE=$($program.FullName)" >> $env:GITHUB_ENV
-      - name: Try the installed program
-        run: pnpm test:windows
-      - name: Update it while it is open
-        shell: pwsh
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood.zip" "https://github.com/anomalyco/blood/releases/download/v$BLOOD/blood-$BLOOD-windows-x86_64.zip"
+          echo "$BLOOD_WINDOWS *$RUNNER_TEMP/blood.zip" | sha256sum -c
+          unzip -q "$RUNNER_TEMP/blood.zip" -d "$RUNNER_TEMP/blood"
+          cygpath -w "$(dirname "$(find "$RUNNER_TEMP/blood" -name blood.exe | head -1)")" >> "$GITHUB_PATH"
+      - run: blood --version && clang --version
+      - run: ./build.sh
+      - name: Test the program
+        run: node tests/app.mjs
+      - name: Make the installer
         run: |
-          Start-Process $env:MOMARK_EXE
-          Start-Sleep 5
-          if (-not (Get-Process MoMark-editor -ErrorAction SilentlyContinue)) { throw 'MoMark did not start' }
-          $setup = Start-Process release/momark.exe -ArgumentList '/S' -Wait -PassThru
-          if ($setup.ExitCode -ne 0) { throw "The update failed: $($setup.ExitCode)" }
-          if (-not (Test-Path $env:MOMARK_EXE)) { throw 'MoMark is gone after the update' }
-          if (Get-Process MoMark-editor -ErrorAction SilentlyContinue) { throw 'The old MoMark was not closed' }
+          version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
+          MSYS2_ARG_CONV_EXCL='*' "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" /Q "/DVersion=$version" installer/momark.iss
+          ls -la release
+      - name: Install it over the version before
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./installer/try.ps1
       - uses: actions/upload-artifact@v7
-        if: failure()
+        if: always()
         with:
           name: windows-results
           path: test-results
@@ -78,14 +96,14 @@ jobs:
       # Only to hand it to the next job, or to download it after a trial run.
       - uses: actions/upload-artifact@v7
         with:
-          name: momark
+          name: windows
           path: release/momark.exe
           if-no-files-found: error
           retention-days: 1
 
   release:
     if: github.ref_type == 'tag'
-    needs: [test, windows]
+    needs: [linux, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -94,8 +112,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: momark
-      - run: gh release create "$GITHUB_REF_NAME" momark.exe --verify-tag --generate-notes --title "MoMark ${GITHUB_REF_NAME#v}"
+          pattern: '{linux,windows}'
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" momark.exe momark-linux-x86_64.tar.gz --verify-tag --generate-notes --title "MoMark ${GITHUB_REF_NAME#v}"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

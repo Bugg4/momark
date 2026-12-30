@@ -4,14 +4,18 @@
 # ./build.sh check    all tests: of the parts, then of the running program (which opens no window)
 set -eu
 cd "$(dirname "$0")"
-[ -x .tools/bin/wgpu-clang ] || ./setup.sh
-export BLOOD_CC="$PWD/.tools/bin/wgpu-clang"
+program=out/momark
+case "$(uname -s)" in
+  # In Git Bash, with LLVM and the C++ tools of Visual Studio. Windows has its own renderer.
+  MINGW* | MSYS*) program=out/momark.exe ;;
+  *) [ -x .tools/bin/wgpu-clang ] || ./setup.sh; export BLOOD_CC="$PWD/.tools/bin/wgpu-clang" ;;
+esac
 mkdir -p out
 case "${1:-}" in
-  "") blood build -o out/momark ;;
-  dev) blood build --dev -o out/momark ;;
+  "") blood build -o $program ;;
+  dev) blood build --dev -o $program ;;
   check)
-    blood build --dev -o out/momark
+    blood build --dev -o $program
     # Side by side; both must be good.
     blood test & parts=$!
     good=0

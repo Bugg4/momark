@@ -108,10 +108,33 @@ pub fn data_folder() -> str needs { std.sys.Env } {
     "${std.sys.Env.var("XDG_CONFIG_HOME") ?? "$home/.config"}/momark-blood"
 }
 
-/// A damaged file is like none.
-pub fn load_session(folder: str) -> Session needs { std.sys.Fs } {
-    let text = std.sys.Fs.read_text("$folder/session.json") catch { _ => return Session {} }
+/// A damaged file is like none. The first time, what the version before this one had open: also text that
+/// was never saved, which is nowhere else.
+pub fn load_session(folder: str) -> Session needs { std.sys.Fs, std.sys.Env } {
+    let text = std.sys.Fs.read_text("$folder/session.json") catch { _ => return session_before() }
     std.json.decode<Session>(text) catch { _ => Session {} }
+}
+
+@derive(std.Json) priv struct TabBefore { path: Option<str> = .None, draft: Option<str> = .None }
+@derive(std.Json) priv struct WindowBefore { tabs: Vec<TabBefore> = [], active: u64 = 0 }
+@derive(std.Json) priv struct SessionBefore { windows: Vec<WindowBefore> = [], recent: Vec<str> = [] }
+
+/// That version was made with Electron, and is in legacy/. Its files are only read.
+priv fn session_before() -> Session needs { std.sys.Fs, std.sys.Env } {
+    let folder = if std.sys.Env.var("MOMARK_USER_DATA") is .Some(own) { "$own/before" } else if std.os.windows() { "${std.sys.Env.var("APPDATA") ?? "."}\\MoMark" } else { "${std.sys.Env.var("XDG_CONFIG_HOME") ?? "${std.sys.Env.var("HOME") ?? "."}/.config"}/MoMark" }
+    let out = Session {}
+    let language = std.sys.Fs.read_text("$folder/language") ?? ""
+    if language.trim() == "en" { out.language = "en" }
+    let text = std.sys.Fs.read_text("$folder/session.json") catch { _ => return out }
+    let before = std.json.decode<SessionBefore>(text) catch { _ => return out }
+    out.recent = before.recent.clone()
+    for w in before.windows {
+        if out.active == 0 { out.active = out.tabs.len() + w.active }
+        for t in w.tabs {
+            if t.path is .Some(path) { out.tabs.push(SavedTab { path: path.clone() }) } else if t.draft is .Some(draft) { out.tabs.push(SavedTab { draft: draft.clone() }) }
+        }
+    }
+    out
 }
 
 pub fn save_session(folder: str, session: Session) needs { std.sys.Fs } {

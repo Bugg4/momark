@@ -6,7 +6,8 @@ import { availableParallelism, tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-const program = fileURLToPath(new URL('../out/momark', import.meta.url))
+const windows = process.platform === 'win32'
+const program = process.env.MOMARK_EXE ?? fileURLToPath(new URL(windows ? '../out/momark.exe' : '../out/momark', import.meta.url))
 const testdata = fileURLToPath(new URL('../testdata/', import.meta.url))
 
 const BOOK = { 'a.md': 'uno\n\n!include [Cap](c.md)\n\nfine\n', 'c.md': '## Cap\n\ntesto\n' }
@@ -294,6 +295,13 @@ const cases = {
   },
   'the folder of a picture is shown': { start: { 'a.md': '![x](img/foto.png)\n', 'img/foto.png': PHOTO }, steps: 'wait 30\ndo showpicture\nwait 200', called: /^xdg-open .*\/img\n$/ },
   'closing the window while drawing loses nothing': { start: PHOTOS, steps: `${ARROW}do closewindow\nwait 30\nanswer 0\nwait 30`, files: { 'a.md': '![x](foto.svg)\n', 'foto.svg': (text) => DRAWN.test(text) } },
+  'what the version before had open comes back, also text without a file': {
+    start: {
+      'mio.md': 'mio\n', 'data/before/language': 'en',
+      'data/before/session.json': (folder) => JSON.stringify({ recent: ['/x.md'], windows: [{ active: 1, tabs: [{ path: join(folder, 'mio.md'), position: { top: 3, cursor: { block: 0 } } }, { path: null, draft: 'mai salvato' }] }] }),
+    },
+    open: [], steps: 'key Ctrl+Home\ntype X\ntext {}/one\nkey Ctrl+1\ntype Y\ntext {}/two', files: { one: 'Xmai salvato', two: 'Ymio\n' },
+  },
   'a picture of the window': { start: { 'a.md': '# T\n' }, steps: 'do settings\nshot {}/shot.png', files: { 'shot.png': (text) => text.length > 5000 } },
 }
 
@@ -303,7 +311,7 @@ function play(name, { start = {}, open, steps, text, files = {}, called, loose }
   const folder = mkdtempSync(join(tmpdir(), 'momark-test-'))
   for (const [path, content] of Object.entries(start)) {
     mkdirSync(dirname(join(folder, path)), { recursive: true })
-    writeFileSync(join(folder, path), content)
+    writeFileSync(join(folder, path), typeof content === 'function' ? content(folder) : content)
   }
   cpSync(join(testdata, 'docx'), join(folder, 'docx'), { recursive: true })
   // Nothing may reach the screen or the programs of whoever runs the tests.
@@ -314,13 +322,15 @@ function play(name, { start = {}, open, steps, text, files = {}, called, loose }
     chmodSync(join(fake, command), 0o755)
   }
   const { DISPLAY, WAYLAND_DISPLAY, ...rest } = process.env
-  const env = { ...rest, PATH: `${fake}:${process.env.PATH}`, MOMARK_USER_DATA: join(folder, 'data'), MOMARK_DARK: '0' }
+  const env = { ...rest, PATH: windows ? process.env.PATH : `${fake}:${process.env.PATH}`, MOMARK_USER_DATA: join(folder, 'data'), MOMARK_DARK: '0' }
   writeFileSync(join(folder, 'steps'), `wait 20\n${steps.replaceAll('{}', folder)}\ntext ${folder}/text\n`)
   const documents = (open ?? Object.keys(start).filter((path) => path === 'a.md')).map((path) => join(folder, path))
+  // New files have the ends of line of the computer.
+  const bare = (text) => (windows && !name.includes('Windows') ? text.replaceAll('\r\n', '\n') : text)
   return new Promise((done) => {
     execFile(program, ['--headless-daemon', '--script', join(folder, 'steps'), ...documents], { env, timeout: 20000 }, (error, _, stderr) => {
       const problems = []
-      const read = (path) => (existsSync(join(folder, path)) ? readFileSync(join(folder, path), 'latin1') : null)
+      const read = (path) => (existsSync(join(folder, path)) ? bare(readFileSync(join(folder, path), 'latin1')) : null)
       if (error) problems.push(`stopped: ${stderr.split('\n')[0] || error.message}`)
       const check = (what, found, wanted) => {
         const good = typeof wanted === 'function' ? found !== null && wanted(found) : loose ? tidy(found ?? '') === tidy(wanted) : found === wanted
@@ -335,7 +345,7 @@ function play(name, { start = {}, open, steps, text, files = {}, called, loose }
   })
 }
 
-const queue = Object.entries(cases).filter(([name]) => name.includes(process.argv[2] ?? ''))
+const queue = Object.entries(cases).filter(([name, { called }]) => name.includes(process.argv[2] ?? '') && !(windows && called))
 let failed = 0
 await Promise.all(
   Array.from({ length: Math.min(8, availableParallelism()) }, async () => {
