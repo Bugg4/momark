@@ -206,6 +206,10 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
             app.look_version += 1
             app.session_due = app.now
         }
+        .ShowPicture(at) => if app.picture_from(at) is .Some(p) {
+            let path = picture_key(p.url, app.editor().own_path())
+            if !is_external(path) { Chooser.show_file(path) }
+        }
         .DrawOn(at) => { app.open_studio(at); follow = false }
         .Set(settings) => app.set_settings(settings)
         .Autosave(n) => { app.session.autosave = n; app.session_due = app.now }

@@ -41,6 +41,40 @@ pub fn draw_drawn(app: App, mut v: ui.View<Msg>, drawn: Vec<Drawn>, w: f32, h: f
     }
 }
 
+/// The part `seen` of a picture of `full_w` by `full_h`, with what is drawn on it, in `w` by `h` points.
+pub fn draw_sheet(app: App, mut v: ui.View<Msg>, image: Option<ui.ImageId>, full_w: f32, full_h: f32, sketch: Sketch, seen: Area, w: f32, h: f32, but: Option<u64>) {
+    let k = w / std.num.max(1.0, seen.w)
+    let (pw, ph) = (full_w * k, full_h * k)
+    v.stack("sheet", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        placed(mut v, 1, 0.0 - seen.x * k, 0.0 - seen.y * k, pw, ph) { mut v =>
+            v.stack("picture", ui.Box { w: .Fixed { pt: pw }, h: .Fixed { pt: ph } }) { mut v =>
+                if image is .Some(id) { v.image("photo", ui.Size { w: pw, h: ph }, id) }
+                draw_drawn(app, mut v, sketch.drawn, pw, ph, k, but)
+            }
+        }
+    }
+}
+
+priv fn draw_crop(app: App, mut v: ui.View<Msg>, left: f32, top: f32, k: f32) {
+    let d = app.studio.drawing
+    let c = d.crop
+    let (x, y, w, h) = (c.x * k, c.y * k, c.w * k, c.h * k)
+    let (pw, ph) = (d.w * k, d.h * k)
+    // What goes away is darker.
+    let around: [(f32, f32, f32, f32); 4] = [(0.0, 0.0, pw, y), (0.0, y + h, pw, ph - y - h), (0.0, y, x, h), (x + w, y, pw - x - w, h)]
+    let dark = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(0x000000, 0.55)) })
+    for n in 0..4u64 {
+        let r = around[n]
+        if r.2 > 0.0 && r.3 > 0.0 { placed(mut v, n + 20, left + r.0, top + r.1, r.2, r.3) { mut v => v.rect("dark", ui.Box { w: .Fixed { pt: r.2 }, h: .Fixed { pt: r.3 }, style: dark }) } }
+    }
+    placed(mut v, 30, left + x, top + y, w, h) { mut v => v.rect("edge", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { border_w: 1.5, border: .Some(ui.Color.from_rgb(0xffffff, 1.0)) }) }) }
+    for n in 0..8u64 { let at = c.handle(n); draw_handle(app, mut v, n + 40, left + at.0 * k, top + at.1 * k) }
+}
+
+priv fn draw_handle(app: App, mut v: ui.View<Msg>, key: u64, x: f32, y: f32) {
+    placed(mut v, key, x - 6.0, y - 6.0, 12.0, 12.0) { mut v => v.rect("handle", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: v.style(ui.Style { bg: .Some(app.ink(.Accent)), radius: 6.0, border_w: 2.0, border: .Some(app.ink(.Paper)) }) }) }
+}
+
 pub fn draw_studio(app: App, mut v: ui.View<Msg>) {
     let s = app.studio
     let (left, top, k) = app.studio_place()
@@ -57,16 +91,13 @@ pub fn draw_studio(app: App, mut v: ui.View<Msg>) {
         draw_studio_bar(app, mut v, k)
         let (w, h) = (app.width, app.height - STUDIO_BAR)
         v.stack("area", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(app.ink(.Desk)), clip_children: true }) }) { mut v =>
-            let (pw, ph) = (s.drawing.w * k, s.drawing.h * k)
-            placed(mut v, 1, left, top, pw, ph) { mut v =>
-                v.stack("picture", ui.Box { w: .Fixed { pt: pw }, h: .Fixed { pt: ph } }) { mut v =>
-                    if s.image is .Some(id) { v.image("photo", ui.Size { w: pw, h: ph }, id) }
-                    draw_drawn(app, mut v, s.drawing.drawn, pw, ph, k, if s.typing { s.chosen } else { .None })
-                }
-            }
+            let seen = s.seen()
+            placed(mut v, 1, left, top, seen.w * k, seen.h * k) { mut v => draw_sheet(app, mut v, s.image, s.drawing.w, s.drawing.h, s.drawing.sketch(), seen, seen.w * k, seen.h * k, if s.typing { s.chosen } else { .None }) }
+            if s.tool == .Crop { draw_crop(app, mut v, left, top, k) }
             if s.chosen is .Some(i) {
                 let d = s.drawing.drawn[i]
-                let (x, y) = (left + d.x1 * k, top + d.y1 * k)
+                let (zero_x, zero_y) = (left - seen.x * k, top - seen.y * k)
+                let (x, y) = (zero_x + d.x1 * k, zero_y + d.y1 * k)
                 if s.typing {
                     let size = d.size * k
                     let style = v.style(ui.Style { bg: .Some(app.ink(.None)), color: .Some(ui.Color.from_rgb(d.color, if d.text.is_empty() { 0.4 } else { 1.0 })), caret_ink: .Some(ui.Color.from_rgb(d.color, 1.0)), font: ui.Font.sized(size, UI_SEMIBOLD), border_w: 1.0, border: .Some(app.ink(.Accent)), radius: 3.0, pad: ui.Insets.all(0.0) })
@@ -78,9 +109,7 @@ pub fn draw_studio(app: App, mut v: ui.View<Msg>) {
                 } else {
                     if d.kind == .Words { placed(mut v, 3, x - 3.0, y, (d.x2 - d.x1) * k + 6.0, (d.y2 - d.y1) * k) { mut v => v.rect("box", ui.Box { w: .Fixed { pt: (d.x2 - d.x1) * k + 6.0 }, h: .Fixed { pt: (d.y2 - d.y1) * k }, style: v.style(ui.Style { border_w: 1.0, border: .Some(app.ink(.Accent)), radius: 3.0 }) }) } }
                     let all = d.handles()
-                    for n in 0..all.len() {
-                        placed(mut v, n + 10, left + all[n].0 * k - 6.0, top + all[n].1 * k - 6.0, 12.0, 12.0) { mut v => v.rect("handle", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: v.style(ui.Style { bg: .Some(app.ink(.Accent)), radius: 6.0, border_w: 2.0, border: .Some(app.ink(.Paper)) }) }) }
-                    }
+                    for n in 0..all.len() { draw_handle(app, mut v, n + 10, zero_x + all[n].0 * k, zero_y + all[n].1 * k) }
                 }
             }
         }
@@ -98,28 +127,10 @@ priv fn draw_studio_bar(app: App, mut v: ui.View<Msg>, k: f32) {
     let s = app.studio
     v.row("bar", ui.Box { h: .Fixed { pt: STUDIO_BAR }, align: .Center, gap: 3.0, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(app.ink(.Paper)) }) }) { mut v =>
         if s.fixed { write_text(app, mut v, "fixed", app.t(.DrawFixed), 14.0, UI_REGULAR, .Muted) } else {
-            let tools: [(Tool, Icon, Say); 5] = [(.Choose, .MousePointer2, .DrawChoose), (.Arrow, .MoveUpRight, .DrawArrow), (.Circle, .Circle, .DrawCircle), (.Highlight, .Highlighter, .DrawHighlight), (.Words, .Type, .DrawWords)]
-            for n in 0..5u64 { tool(app, mut v, "t$n", tools[n].1, app.t(tools[n].2), .Draw(.Tool(tools[n].0)), s.tool == tools[n].0) }
+            let tools: [(Tool, Icon, Say); 6] = [(.Choose, .MousePointer2, .DrawChoose), (.Arrow, .MoveUpRight, .DrawArrow), (.Circle, .Circle, .DrawCircle), (.Highlight, .Highlighter, .DrawHighlight), (.Words, .Type, .DrawWords), (.Crop, .Crop, .DrawCrop)]
+            for n in 0..6u64 { tool(app, mut v, "t$n", tools[n].1, app.t(tools[n].2), .Draw(.Tool(tools[n].0)), s.tool == tools[n].0) }
             divider(app, mut v, "d1")
-            let marker = s.tool == .Highlight || (s.chosen is .Some(i) && s.drawing.drawn[i].kind == .Highlight)
-            let now = if s.chosen is .Some(i) { s.drawing.drawn[i].color } else if marker { s.marker } else { s.ink }
-            for n in 0..DRAW_COLORS.len() {
-                let on = DRAW_COLORS[n] == now
-                v.row_ix(n, ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 30.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 15.0, border_w: 2.0, border: .Some(app.ink(if on { .Accent } else { .None })) }) }) { mut v =>
-                    v.on_click(.Do(.Draw(.Color(DRAW_COLORS[n]))))
-                    v.describe_label("${app.t(.DrawColor)} ${n + 1}")
-                    v.rect("dot", ui.Box { w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 }, style: v.style(ui.Style { radius: 10.0, bg: .Some(ui.Color.from_rgb(DRAW_COLORS[n], 1.0)), border_w: 1.0, border: .Some(app.ink(.Line)) }) })
-                }
-            }
-            divider(app, mut v, "d2")
-            for n in 0..3u64 {
-                let size = [4.0f32, 8.0, 13.0][n]
-                v.row("s$n", ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 30.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 5.0, bg: if s.thick == n { .Some(app.ink(.AccentSoft)) } else { .None }, hover_bg: .Some(app.ink(if s.thick == n { .AccentSoft } else { .Hover })) }) }) { mut v =>
-                    v.on_click(.Do(.Draw(.Thick(n))))
-                    v.describe_label("${app.t(.DrawThick)} ${n + 1}")
-                    v.rect("dot", ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size }, style: v.style(ui.Style { radius: size / 2.0, bg: .Some(app.ink(if s.thick == n { .Accent } else { .Text })) }) })
-                }
-            }
+            if s.tool == .Crop { tool(app, mut v, "uncrop", .RotateCcw, app.t(.DrawUncrop), .Draw(.Uncrop), false, s.drawing.crop == s.drawing.whole(), true) } else { draw_inks(app, mut v) }
             divider(app, mut v, "d3")
             tool(app, mut v, "undo", .Undo2, "${app.t(.Undo)} (Ctrl+Z)", .Draw(.Undo), false, s.undo.is_empty())
             tool(app, mut v, "redo", .Redo2, "${app.t(.Redo)} (Ctrl+Y)", .Draw(.Redo), false, s.redo.is_empty())
@@ -134,6 +145,29 @@ priv fn draw_studio_bar(app: App, mut v: ui.View<Msg>, k: f32) {
         v.row("done", ui.Box { w: .Hug, h: .Fixed { pt: 32.0 }, align: .Center, pad: ui.Insets.xy(16.0, 0.0), style: v.style(ui.Style { radius: 6.0, bg: .Some(app.ink(.Accent)) }) }) { mut v =>
             v.on_click(.Do(.Draw(.Done)))
             write_text(app, mut v, "text", app.t(.DrawDone), 14.0, UI_REGULAR, .Paper)
+        }
+    }
+}
+
+priv fn draw_inks(app: App, mut v: ui.View<Msg>) {
+    let s = app.studio
+    let marker = s.tool == .Highlight || (s.chosen is .Some(i) && s.drawing.drawn[i].kind == .Highlight)
+    let now = if s.chosen is .Some(i) { s.drawing.drawn[i].color } else if marker { s.marker } else { s.ink }
+    for n in 0..DRAW_COLORS.len() {
+        let on = DRAW_COLORS[n] == now
+        v.row_ix(n, ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 30.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 15.0, border_w: 2.0, border: .Some(app.ink(if on { .Accent } else { .None })) }) }) { mut v =>
+            v.on_click(.Do(.Draw(.Color(DRAW_COLORS[n]))))
+            v.describe_label("${app.t(.DrawColor)} ${n + 1}")
+            v.rect("dot", ui.Box { w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 }, style: v.style(ui.Style { radius: 10.0, bg: .Some(ui.Color.from_rgb(DRAW_COLORS[n], 1.0)), border_w: 1.0, border: .Some(app.ink(.Line)) }) })
+        }
+    }
+    divider(app, mut v, "d2")
+    for n in 0..3u64 {
+        let size = [4.0f32, 8.0, 13.0][n]
+        v.row("s$n", ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 30.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 5.0, bg: if s.thick == n { .Some(app.ink(.AccentSoft)) } else { .None }, hover_bg: .Some(app.ink(if s.thick == n { .AccentSoft } else { .Hover })) }) }) { mut v =>
+            v.on_click(.Do(.Draw(.Thick(n))))
+            v.describe_label("${app.t(.DrawThick)} ${n + 1}")
+            v.rect("dot", ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size }, style: v.style(ui.Style { radius: size / 2.0, bg: .Some(app.ink(if s.thick == n { .Accent } else { .Text })) }) })
         }
     }
 }

@@ -22,18 +22,23 @@ pub fn load_pictures(mut app: App, mut sh: ui.Window) -> bool needs { std.sys.Fs
         if is_picture(key) && !is_external(key) {
             let bytes = std.sys.Fs.read(key) ?? []
             let drawing = drawing_of(key, bytes)
-            let drawn: Vec<Drawn> = []
+            let sketch = Sketch {}
+            let more: f32 = 1.0
             if drawing is .Some(d) {
                 let (now, _) = up_to_date(key, d)
                 bytes = now.photo.clone()
-                drawn = now.drawn.clone()
+                sketch = now.sketch()
+                // Of a small part, more is needed to see it well.
+                more = std.num.min(4.0, now.w / now.crop.w)
             }
             // Photos are much larger than the page.
-            if read_pixels(bytes, 1800.0, 2400.0) is .Some(p) {
+            if read_pixels(bytes, 1800.0 * more, 2400.0 * more) is .Some(p) {
+                if sketch.crop.w <= 0.0 { sketch.crop = Area { w: p.full_w, h: p.full_h } }
+                let (w, h) = (sketch.crop.w, sketch.crop.h)
                 let id = sh.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64())
                 if !id.is_none() {
-                    app.set.sizes.known.insert(key.clone(), (p.full_w, p.full_h))
-                    app.pictures.insert(key.clone(), Shown { id, w: p.full_w, h: p.full_h, drawn: move drawn })
+                    app.set.sizes.known.insert(key.clone(), (w, h))
+                    app.pictures.insert(key.clone(), Shown { id, w: p.full_w, h: p.full_h, sketch: move sketch })
                     good = true
                 }
             }
@@ -61,7 +66,7 @@ pub fn drawing_of(path: str, bytes: Vec<u8>) -> Option<Drawing> {
 /// The picture under a drawing may have been changed since: if it still has the same shape the new one is
 /// taken, and written. True if it has another, which only who drew can judge.
 pub fn up_to_date(path: str, d: Drawing) -> (Drawing, bool) needs { std.sys.Fs } {
-    let same = Drawing { w: d.w, h: d.h, link: d.link.clone(), photo: d.photo.clone(), drawn: d.drawn.clone() }
+    let same = d.clone()
     let .Some(original) = resolve_from(.Some(path.clone()), d.link) else { return (move same, false) }
     let bytes = std.sys.Fs.read(original) ?? []
     if bytes.is_empty() || bytes == d.photo { return (move same, false) }

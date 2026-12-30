@@ -41,9 +41,10 @@ also saves the chapters that were changed.
 Callouts, as on GitHub (`> [!NOTE]` and the other four), are only in this version: the button of quotes makes
 them, and a click on the title changes their kind.
 
-So is drawing on pictures: a double click opens one, for arrows, circles, highlights and words. The picture is
-never changed. What is drawn is in an SVG file next to it, with the picture inside, which other programs can
-show; opened again here, each thing can be moved, changed or taken away. If the picture is changed later, the
+So is drawing on pictures: a double click opens one, for arrows, circles, highlights, words and to crop it. The
+picture is never changed. What is drawn is in an SVG file next to it, with the picture inside, which other programs can
+show; opened again here, each thing can be moved, changed or taken away, and
+the crop too: all of the picture is still in the file. If the picture is changed later, the
 SVG takes the new one (`src/core/drawing.blood`).
 
 ## Compared

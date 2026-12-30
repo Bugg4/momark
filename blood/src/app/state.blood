@@ -30,7 +30,7 @@ pub enum Command {
     Fold(u64)
     OpenMenu(Menu), CloseMenu
     /// Draw on the picture that starts there; the rest is for the window that does it.
-    DrawOn(u64), Draw(DrawCommand)
+    DrawOn(u64), Draw(DrawCommand), ShowPicture(u64)
     /// The buttons of a question.
     Answer(u64)
     None
@@ -71,7 +71,7 @@ pub struct Mark { pub laid: u64, pub x: f32, pub y: f32, pub w: f32, pub h: f32 
 
 @derive(Copy, Eq, Hash) pub struct IconKey { pub icon: Icon, pub ink: Ink }
 
-pub struct Shown { pub id: ui.ImageId, pub w: f32, pub h: f32, pub drawn: Vec<Drawn> = [] }
+pub struct Shown { pub id: ui.ImageId, pub w: f32, pub h: f32, pub sketch: Sketch = Sketch {} }
 
 pub struct App {
     pub handle: u64 = 0

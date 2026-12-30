@@ -2,7 +2,7 @@ namespace momark
 
 priv fn sample() -> Drawing {
     Drawing {
-        w: 400.0, h: 240.0, link: "la \"foto\" & co.png", photo: [0x89, 0x50, 1, 2, 3, 255]
+        w: 400.0, h: 240.0, crop: Area { x: 20.0, y: 10.0, w: 300.0, h: 200.0 }, link: "la \"foto\" & co.png", photo: [0x89, 0x50, 1, 2, 3, 255]
         drawn: [
             Drawn { kind: .Arrow, x1: 10.0, y1: 20.5, x2: 100.0, y2: 80.0, color: 0xe02424, size: 5.0 }
             Drawn { kind: .Circle, x1: 200.0, y1: 40.0, x2: 300.0, y2: 100.0, color: 0x1a9c4b, size: 3.5 }
@@ -16,7 +16,7 @@ test "what is drawn on a picture is read as it was written" {
     let d = sample()
     let text = write_drawing(d)
     let .Some(back) = read_drawing(text) else { assert false; return }
-    assert back.drawn == d.drawn && back.photo == d.photo && back.link == d.link && back.w == 400.0 && back.h == 240.0
+    assert back.drawn == d.drawn && back.photo == d.photo && back.link == d.link && back.w == 400.0 && back.h == 240.0 && back.crop == d.crop
     assert write_drawing(back) == text
 }
 
@@ -47,4 +47,19 @@ test "drawings follow a picture that became larger" {
     assert d.same_shape(800.0, 480.0) && !d.same_shape(480.0, 800.0)
     d.resize(800.0, 480.0)
     assert d.drawn[0].x2 == 200.0 && d.drawn[0].size == 10.0 && d.w == 800.0
+    assert d.crop == Area { x: 40.0, y: 20.0, w: 600.0, h: 400.0 }
+}
+
+test "a part of a picture stays in it" {
+    let d = sample()
+    d.pull_crop(0, -50.0, -50.0)
+    assert d.crop == Area { x: 0.0, y: 0.0, w: 320.0, h: 210.0 }
+    d.pull_crop(4, 200.0, 0.0)
+    assert d.crop == Area { x: 0.0, y: 0.0, w: 200.0, h: 210.0 }
+    d.move_crop(900.0, 10.0)
+    assert d.crop == Area { x: 200.0, y: 10.0, w: 200.0, h: 210.0 }
+    // The left side cannot go past the right one.
+    d.pull_crop(3, 900.0, 0.0)
+    assert d.crop.w == 8.0 && d.crop.x == 392.0
+    assert !d.is_plain()
 }

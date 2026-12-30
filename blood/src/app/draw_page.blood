@@ -188,10 +188,7 @@ priv fn draw_picture(app: App, mut v: ui.View<Msg>, i: u64, k: u64, x: f32, y: f
     let id = i * 4096 + k + 2000000
     placed(mut v, id, x, y - f.height, w, h) { mut v =>
         if app.pictures.get_view(key) is .Some(shown) {
-            v.stack("drawn", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
-                v.image("picture", ui.Size { w, h }, shown.id)
-                draw_drawn(app, mut v, shown.drawn, w, h, w / shown.w, .None)
-            }
+            draw_sheet(app, mut v, .Some(shown.id), shown.w, shown.h, shown.sketch, shown.sketch.crop, w, h, .None)
         } else {
             v.row("missing", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, align: .Center, justify: .Center, gap: 8.0, style: v.style(ui.Style { border_w: 1.0, border: .Some(app.ink(.Line)), radius: 4.0, clip_children: true }) }) { mut v =>
                 show_icon(app, mut v, .Image, .Muted, 18.0)
@@ -223,7 +220,9 @@ priv fn draw_carried(app: App, mut v: ui.View<Msg>, c: view Carried) {
     let scale = std.num.min(1.0, 130.0 / std.num.max(1.0, std.num.max(c.w, c.h)))
     let (w, h) = (c.w * scale, c.h * scale)
     if app.pictures.get_view(c.key) is .Some(shown) {
-        placed(mut v, 3, app.hint_x + 12.0, app.hint_y + 12.0, w, h) { mut v => v.image_styled("carried", ui.Size { w, h }, shown.id, v.style(ui.Style { opacity: 0.75 })) }
+        placed(mut v, 3, app.hint_x + 12.0, app.hint_y + 12.0, w, h) { mut v =>
+            v.col("carried", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { opacity: 0.75 }) }) { mut v => draw_sheet(app, mut v, .Some(shown.id), shown.w, shown.h, shown.sketch, shown.sketch.crop, w, h, .None) }
+        }
     }
 }
 

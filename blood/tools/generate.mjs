@@ -29,7 +29,7 @@ writeFileSync(new URL('patterns.blood', out), patterns)
 const ICONS = `file-plus folder-open save undo-2 redo-2 bold italic underline strikethrough code list list-ordered
 list-checks quote square-code link image table minus table-of-contents file-input search settings text-align-start
 text-align-center text-align-end move-horizontal wrap-text trash-2 x plus check chevron-down chevron-right chevron-up
-file-text file-x panel-left-close panel-left-open panel-right-close panel-right-open type mouse-pointer-2 move-up-right circle highlighter maximize app-window info lightbulb
+file-text file-x panel-left-close panel-left-open panel-right-close panel-right-open type mouse-pointer-2 move-up-right circle highlighter crop rotate-ccw maximize app-window info lightbulb
 message-square-warning triangle-alert octagon-alert`.split(/\s+/)
 const path = (d) => ['path', { d }]
 const cells = (rows) => ['rect', { x: '3', y: '3', width: rows ? '18' : '10', height: rows ? '10' : '18', rx: '1' }]
@@ -78,13 +78,16 @@ const OWN_WORDS = {
   calloutImportant: ['Important', 'Importante'],
   calloutWarning: ['Warning', 'Avviso'],
   calloutCaution: ['Caution', 'Attenzione'],
-  drawOn: ['Draw on the image…', "Disegna sull'immagine…"],
-  drawHint: ['Double-click to draw on it', 'Doppio clic per disegnarci sopra'],
+  drawOn: ['Edit image…', 'Modifica immagine…'],
+  drawHint: ['Double-click to edit it', 'Doppio clic per modificarla'],
   drawChoose: ['Select and move', 'Seleziona e sposta'],
   drawArrow: ['Arrow', 'Freccia'],
   drawCircle: ['Circle', 'Cerchio'],
   drawHighlight: ['Highlighter', 'Evidenziatore'],
   drawWords: ['Text', 'Testo'],
+  drawCrop: ['Crop', 'Ritaglia'],
+  drawUncrop: ['Remove the crop', 'Togli il ritaglio'],
+  imageShow: ['Show in folder', 'Mostra nella cartella'],
   drawColor: ['Colour', 'Colore'],
   drawThick: ['Thickness', 'Spessore'],
   drawDelete: ['Delete', 'Elimina'],

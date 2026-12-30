@@ -1,9 +1,10 @@
 /// Pictures with arrows, circles, highlights and words over them. Each is an SVG file next to the picture,
 /// that other programs show as it is. In it there are the picture itself, untouched, and one element for
-/// each thing that was drawn: read again, it can be moved, changed or taken away.
+/// each thing that was drawn: read again, it can be moved, changed or taken away. A cropped one still has all
+/// of the picture: only what the file says to look at is less.
 namespace momark
 
-@derive(Copy, Eq, Hash) pub enum Tool { Choose, Arrow, Circle, Highlight, Words }
+@derive(Copy, Eq, Hash) pub enum Tool { Choose, Arrow, Circle, Highlight, Words, Crop }
 
 /// Something drawn on a picture, in the pixels of that. An arrow goes from the first point to the second;
 /// the others are in the box between them.
@@ -17,8 +18,16 @@ pub struct Drawn {
     pub text: str = ""
 }
 
+/// A part of a picture, in its pixels.
+@derive(Copy, Eq) pub struct Area { pub x: f32 = 0.0, pub y: f32 = 0.0, pub w: f32 = 0.0, pub h: f32 = 0.0 }
+
+/// All that can be changed, to go back to it.
+@derive(Eq) pub struct Sketch { pub drawn: Vec<Drawn> = [], pub crop: Area = Area {} }
+
 pub struct Drawing {
     pub w: f32, pub h: f32
+    /// What is seen of it.
+    pub crop: Area
     /// Where the picture was taken from: the address of its file from this one.
     pub link: str
     pub photo: Vec<u8>
@@ -50,9 +59,13 @@ pub fn Drawn.barbs(d: Drawn) -> ((f32, f32), (f32, f32)) {
 /// The line that letters stand on, under the top of their box.
 pub fn Drawn.base(d: Drawn) -> f32 { d.y1 + d.size }
 
+pub fn Drawing.whole(d: Drawing) -> Area { Area { w: d.w, h: d.h } }
+pub fn Drawing.is_plain(d: Drawing) -> bool { d.drawn.is_empty() && d.crop == d.whole() }
+pub fn Drawing.sketch(d: Drawing) -> Sketch { Sketch { drawn: d.drawn.clone(), crop: d.crop } }
+
 pub fn write_drawing(d: Drawing) -> str {
-    let (w, h) = (number(d.w), number(d.h))
-    let out = "$HEAD data-original=\"${encode_attribute(d.link)}\" width=\"$w\" height=\"$h\" viewBox=\"0 0 $w $h\">\n<image width=\"$w\" height=\"$h\" href=\"data:${mime_of(d.photo)};base64,"
+    let (w, h, c) = (number(d.w), number(d.h), d.crop)
+    let out = "$HEAD data-original=\"${encode_attribute(d.link)}\" width=\"${number(c.w)}\" height=\"${number(c.h)}\" viewBox=\"${number(c.x)} ${number(c.y)} ${number(c.w)} ${number(c.h)}\">\n<image width=\"$w\" height=\"$h\" href=\"data:${mime_of(d.photo)};base64,"
     out.push(std.enc.base64_str(d.photo.view_of(), .Standard))
     out.push("\"/>\n")
     for x in d.drawn {
@@ -67,7 +80,7 @@ pub fn write_drawing(d: Drawing) -> str {
             .Circle => out.push("<ellipse cx=\"${number((x.x1 + x.x2) / 2.0)}\" cy=\"${number((x.y1 + x.y2) / 2.0)}\" rx=\"${number((x.x2 - x.x1) / 2.0)}\" ry=\"${number((x.y2 - x.y1) / 2.0)}\" $line/>\n")
             .Highlight => out.push("<rect x=\"${number(x.x1)}\" y=\"${number(x.y1)}\" width=\"${number(x.x2 - x.x1)}\" height=\"${number(x.y2 - x.y1)}\" fill=\"$ink\" fill-opacity=\"0.42\"/>\n")
             .Words => out.push("<text x=\"${number(x.x1)}\" y=\"${number(x.base())}\" font-family=\"Segoe UI, sans-serif\" font-weight=\"600\" font-size=\"${number(x.size)}\" fill=\"$ink\">${encode_attribute(x.text)}</text>\n")
-            .Choose => {}
+            .Choose | .Crop => {}
         }
     }
     out.push("</svg>\n")
@@ -93,7 +106,7 @@ priv fn color_in(tag: str, name: str) -> u32 {
 /// None if it is not one of ours, or if another program put more in it: it would be lost.
 pub fn read_drawing(s: str) -> Option<Drawing> {
     if !s.starts_with(HEAD) { return .None }
-    let out = Drawing { w: 0.0, h: 0.0, link: "", photo: [] }
+    let out = Drawing { w: 0.0, h: 0.0, crop: Area {}, link: "", photo: [] }
     let at: u64 = 0
     while at < s.len() {
         if s.byte(at) != '<' { at += 1; continue }
@@ -103,8 +116,16 @@ pub fn read_drawing(s: str) -> Option<Drawing> {
         while name_end < end && is_letter(s.byte(name_end)) { name_end += 1 }
         let tag = s[at..end]
         match s[at + 1..name_end] {
-            "svg" => { out.w = number_in(tag, "width"); out.h = number_in(tag, "height"); out.link = unescape_attribute(attribute(tag, "data-original")) }
+            "svg" => {
+                let n: Vec<f32> = []
+                for word in attribute(tag, "viewBox").to_owned().split(" ") { n.push(std.num.parse_f32(word) ?? 0.0) }
+                if n.len() != 4 || n[2] < 1.0 || n[3] < 1.0 { return .None }
+                out.crop = Area { x: n[0], y: n[1], w: n[2], h: n[3] }
+                out.link = unescape_attribute(attribute(tag, "data-original"))
+            }
             "image" => {
+                out.w = number_in(tag, "width")
+                out.h = number_in(tag, "height")
                 let data = attribute(tag, "href")
                 let comma = data.find(",") ?? data.len()
                 if comma == data.len() { return .None }
@@ -142,9 +163,39 @@ pub fn read_drawing(s: str) -> Option<Drawing> {
 /// What was drawn, on a picture of another size.
 pub fn Drawing.resize(mut d: Drawing, w: f32, h: f32) {
     let k = w / d.w
+    let all = d.crop == d.whole()
     for x in mut d.drawn { x.x1 *= k; x.x2 *= k; x.y1 *= k; x.y2 *= k; x.size *= k }
     d.w = w
     d.h = h
+    let c = d.crop
+    d.crop = Area { x: c.x * k, y: c.y * k, w: c.w * k, h: c.h * k }.inside(w, h)
+    if all { d.crop = d.whole() }
+}
+/// What of it is in a picture of this size; all of that if nothing is.
+priv fn Area.inside(a: Area, w: f32, h: f32) -> Area {
+    let (x, y) = (std.num.max(0.0, a.x), std.num.max(0.0, a.y))
+    let (right, bottom) = (std.num.min(w, a.x + a.w), std.num.min(h, a.y + a.h))
+    if right - x < 1.0 || bottom - y < 1.0 { Area { w, h } } else { Area { x, y, w: right - x, h: bottom - y } }
+}
+pub fn Area.has(a: Area, x: f32, y: f32) -> bool { x >= a.x && y >= a.y && x <= a.x + a.w && y <= a.y + a.h }
+
+/// The corners and the middles of the sides: each is a column and a row, from 0 to 2.
+pub const CROP_HANDLES: [(u64, u64); 8] = [(0, 0), (1, 0), (2, 0), (0, 1), (2, 1), (0, 2), (1, 2), (2, 2)]
+/// Pull a corner or a side of the part that is seen; it stays in the picture.
+pub fn Drawing.pull_crop(mut d: Drawing, handle: u64, x: f32, y: f32) {
+    let (column, row) = CROP_HANDLES[handle]
+    let least = std.num.min(std.num.max(8.0, std.num.max(d.w, d.h) * 0.02), std.num.min(d.w, d.h))
+    let c = d.crop
+    let (right, bottom) = (c.x + c.w, c.y + c.h)
+    if column == 0 { c.x = std.num.clamp(x, 0.0, right - least); c.w = right - c.x }
+    if column == 2 { c.w = std.num.clamp(x, c.x + least, d.w) - c.x }
+    if row == 0 { c.y = std.num.clamp(y, 0.0, bottom - least); c.h = bottom - c.y }
+    if row == 2 { c.h = std.num.clamp(y, c.y + least, d.h) - c.y }
+    d.crop = c
+}
+pub fn Drawing.move_crop(mut d: Drawing, dx: f32, dy: f32) {
+    d.crop.x = std.num.clamp(d.crop.x + dx, 0.0, d.w - d.crop.w)
+    d.crop.y = std.num.clamp(d.crop.y + dy, 0.0, d.h - d.crop.h)
 }
 pub fn Drawing.same_shape(d: Drawing, w: f32, h: f32) -> bool { std.f32.abs(d.w / d.h - w / h) < 0.01 * d.w / d.h }
 

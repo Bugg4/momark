@@ -51,8 +51,8 @@ pub layer Chooser.Linux(move folder: str): Chooser needs { std.sys.Process, std.
         for line in text.split("\n") { if !line.is_empty() { out.push(line.clone()) } }
         .Some(out)
     }
-    fn open_url(url: str) { let _ = run_quietly("xdg-open", [url.clone()]) }
-    fn show_file(path: str) { let _ = run_quietly("xdg-open", [folder_of(path)]) }
+    fn open_url(url: str) { let _ = open_here(url) }
+    fn show_file(path: str) { let _ = open_here(folder_of(path)) }
     fn copied_picture() -> Option<Vec<u8>> {
         let file = "$folder/copied.png"
         let script = "if [ -n \"$$WAYLAND_DISPLAY\" ]; then wl-paste -t image/png >\"$$1\"; else xclip -selection clipboard -t image/png -o >\"$$1\"; fi"
@@ -62,6 +62,9 @@ pub layer Chooser.Linux(move folder: str): Chooser needs { std.sys.Process, std.
         if bytes.len() > 8 && bytes[1] == 'P' { .Some(move bytes) } else { .None }
     }
 }
+
+/// Some of the programs that open things go on until they are closed: nothing waits for them.
+priv fn open_here(what: str) -> bool needs { std.sys.Process } { run_quietly("/bin/sh", ["-c", "xdg-open \"$$1\" >/dev/null 2>&1 &", "sh", what.clone()]) }
 
 priv fn run_quietly(program: str, args: Vec<str>) -> bool needs { std.sys.Process } {
     let command = std.sys.command(program)

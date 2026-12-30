@@ -206,7 +206,7 @@ const cases = {
     files: { 'a.md': '![x](foto.svg)\n', 'foto.svg': (text) => DRAWN.test(text) && text.includes(PHOTO.toString('base64')), 'foto.png': (text) => text === PHOTO.toString('latin1') },
   },
   'and can be moved, and changed, later': {
-    start: PHOTOS, steps: `${ARROW}key Escape\nwait 60\nwait 60\ndouble 500 220\nwait 60\ndrag 540 425 560 435\nwait 20\ndrag 620 460 720 400\nwait 20\nclick 302 26\nwait 20\nkey Escape`,
+    start: PHOTOS, steps: `${ARROW}key Escape\nwait 60\nwait 60\ndouble 500 220\nwait 60\ndrag 540 425 560 435\nwait 20\ndrag 620 460 720 400\nwait 20\nclick 337 26\nwait 20\nkey Escape`,
     files: { 'foto.svg': (text) => /<path d="M80 84L300 74M.*stroke="#1d6fe0"/.test(text) && text.split('<path').length === 2 },
   },
   'or undone, and then nothing is written': { start: PHOTOS, steps: `${ARROW}key Ctrl+z\nwait 20\nkey Escape\nwait 30\nkey Ctrl+s`, files: { 'a.md': PHOTOS['a.md'], 'foto.svg': null } },
@@ -230,13 +230,27 @@ const cases = {
     start: { ...PHOTOS, 'taller.png': TALLER }, steps: `${ARROW}key Escape\nwait 30\nkey Ctrl+s\ncopy {}/taller.png {}/foto.png\ndouble 500 220\nwait 60\nanswer 0\nwait 30\nkey Escape`,
     files: { 'foto.svg': (text) => text.includes('viewBox="0 0 200 400"') && text.includes(TALLER.toString('base64')) },
   },
+  'a photo is cropped, and nothing of it is lost': {
+    start: PHOTOS, steps: `${ARROW}click 203 26\nwait 20\ndrag 420 326 520 376\nwait 20\nkey Escape\nwait 20\nkey Escape\nwait 30\nkey Ctrl+s`,
+    files: { 'a.md': '![x](foto.svg)\n', 'foto.svg': (text) => text.includes('width="300" height="150" viewBox="100 50 300 150"') && DRAWN.test(text) && text.includes(PHOTO.toString('base64')) },
+  },
+  'drawings on a cropped photo are where they are seen': {
+    start: PHOTOS, steps: `wait 30\ndouble 500 220\nwait 60\nclick 203 26\nwait 20\ndrag 420 326 520 376\nwait 20\nkey Enter\nwait 20\nclick 63 26\nwait 20\ndrag 480 361 580 411\nwait 20\nkey Escape`,
+    files: { 'foto.svg': (text) => text.includes('<path d="M110 60L210 110M') },
+  },
+  'without the crop the photo is back': {
+    start: PHOTOS, steps: `wait 30\ndouble 500 220\nwait 60\nclick 203 26\nwait 20\ndrag 420 326 520 376\nwait 20\nkey Escape Escape\nwait 60\nwait 60\ndouble 500 220\nwait 60\nclick 203 26\nwait 20\nclick 280 26\nwait 20\nkey Escape Escape\nwait 30\nkey Ctrl+s`,
+    files: { 'a.md': PHOTOS['a.md'] },
+  },
+  'a crop is undone': { start: PHOTOS, steps: `wait 30\ndouble 500 220\nwait 60\nclick 203 26\nwait 20\ndrag 420 326 520 376\nwait 20\nkey Ctrl+z\nwait 20\nkey Escape Escape\nwait 30`, files: { 'foto.svg': null } },
+  'the folder of a picture is shown': { start: { 'a.md': '![x](img/foto.png)\n', 'img/foto.png': PHOTO }, steps: 'wait 30\ndo showpicture\nwait 200', called: /^xdg-open .*\/img\n$/ },
   'closing the window while drawing loses nothing': { start: PHOTOS, steps: `${ARROW}do closewindow\nwait 30\nanswer 0\nwait 30`, files: { 'a.md': '![x](foto.svg)\n', 'foto.svg': (text) => DRAWN.test(text) } },
   'a picture of the window': { start: { 'a.md': '# T\n' }, steps: 'do settings\nshot {}/shot.png', files: { 'shot.png': (text) => text.length > 5000 } },
 }
 
 const tidy = (text) => text.replace(/ +/g, ' ')
 
-function play(name, { start = {}, open, steps, text, files = {}, loose }) {
+function play(name, { start = {}, open, steps, text, files = {}, called, loose }) {
   const folder = mkdtempSync(join(tmpdir(), 'momark-test-'))
   for (const [path, content] of Object.entries(start)) {
     mkdirSync(dirname(join(folder, path)), { recursive: true })
@@ -247,7 +261,7 @@ function play(name, { start = {}, open, steps, text, files = {}, loose }) {
   const fake = join(folder, 'fake')
   mkdirSync(fake)
   for (const command of ['zenity', 'xdg-open', 'wl-paste', 'xclip']) {
-    writeFileSync(join(fake, command), `#!/bin/sh\necho "${command}" >> "${folder}/called"\nexit 1\n`)
+    writeFileSync(join(fake, command), `#!/bin/sh\necho "${command} $*" >> "${folder}/called"\nexit 1\n`)
     chmodSync(join(fake, command), 0o755)
   }
   const { DISPLAY, WAYLAND_DISPLAY, ...rest } = process.env
@@ -265,7 +279,7 @@ function play(name, { start = {}, open, steps, text, files = {}, loose }) {
       }
       if (text !== undefined) check('text', read('text'), text)
       for (const [path, wanted] of Object.entries(files)) check(path, read(path), wanted)
-      if (read('called')) problems.push(`called ${read('called')}`)
+      if (called ? !called.test(read('called') ?? '') : read('called')) problems.push(`called ${read('called')}`)
       rmSync(folder, { recursive: true })
       done([name, problems])
     })

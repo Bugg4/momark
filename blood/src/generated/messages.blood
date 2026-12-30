@@ -199,6 +199,9 @@ pub enum Say {
     DrawCircle
     DrawHighlight
     DrawWords
+    DrawCrop
+    DrawUncrop
+    ImageShow
     DrawColor
     DrawThick
     DrawDelete
@@ -403,13 +406,16 @@ pub fn say_en(what: Say) -> str {
         .CalloutImportant => "Important"
         .CalloutWarning => "Warning"
         .CalloutCaution => "Caution"
-        .DrawOn => "Draw on the image…"
-        .DrawHint => "Double-click to draw on it"
+        .DrawOn => "Edit image…"
+        .DrawHint => "Double-click to edit it"
         .DrawChoose => "Select and move"
         .DrawArrow => "Arrow"
         .DrawCircle => "Circle"
         .DrawHighlight => "Highlighter"
         .DrawWords => "Text"
+        .DrawCrop => "Crop"
+        .DrawUncrop => "Remove the crop"
+        .ImageShow => "Show in folder"
         .DrawColor => "Colour"
         .DrawThick => "Thickness"
         .DrawDelete => "Delete"
@@ -615,13 +621,16 @@ pub fn say_it(what: Say) -> str {
         .CalloutImportant => "Importante"
         .CalloutWarning => "Avviso"
         .CalloutCaution => "Attenzione"
-        .DrawOn => "Disegna sull'immagine…"
-        .DrawHint => "Doppio clic per disegnarci sopra"
+        .DrawOn => "Modifica immagine…"
+        .DrawHint => "Doppio clic per modificarla"
         .DrawChoose => "Seleziona e sposta"
         .DrawArrow => "Freccia"
         .DrawCircle => "Cerchio"
         .DrawHighlight => "Evidenziatore"
         .DrawWords => "Testo"
+        .DrawCrop => "Ritaglia"
+        .DrawUncrop => "Togli il ritaglio"
+        .ImageShow => "Mostra nella cartella"
         .DrawColor => "Colore"
         .DrawThick => "Spessore"
         .DrawDelete => "Elimina"

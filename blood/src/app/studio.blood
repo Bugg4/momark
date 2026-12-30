@@ -2,10 +2,10 @@
 namespace momark
 
 @derive(Copy, Eq)
-pub enum DrawCommand { Tool(Tool), Color(u32), Thick(u64), Delete, Undo, Redo, Larger, Smaller, Whole, Enter, Escape, Done }
+pub enum DrawCommand { Tool(Tool), Color(u32), Thick(u64), Delete, Undo, Redo, Larger, Smaller, Whole, Uncrop, Enter, Escape, Done }
 
 @derive(Copy, Eq)
-pub enum Hold { None, Pan { x: f32, y: f32 }, Thing { x: f32, y: f32 }, Handle(u64) }
+pub enum Hold { None, Pan { x: f32, y: f32 }, Thing { x: f32, y: f32 }, Handle(u64), Side(u64), Window { x: f32, y: f32 } }
 
 pub struct Studio {
     pub open: bool = false
@@ -17,11 +17,11 @@ pub struct Studio {
     pub original: str = ""
     /// Made by another program: only to look at.
     pub fixed: bool = false
-    pub drawing: Drawing = Drawing { w: 1.0, h: 1.0, link: "", photo: [] }
-    pub first: Vec<Drawn> = []
-    pub before: Vec<Drawn> = []
-    pub undo: Vec<Vec<Drawn>> = []
-    pub redo: Vec<Vec<Drawn>> = []
+    pub drawing: Drawing = Drawing { w: 1.0, h: 1.0, crop: Area { w: 1.0, h: 1.0 }, link: "", photo: [] }
+    pub first: Sketch = Sketch {}
+    pub before: Sketch = Sketch {}
+    pub undo: Vec<Sketch> = []
+    pub redo: Vec<Sketch> = []
     /// The pixels wait here to be given to the window.
     pub pixels: Option<Pixels> = .None
     pub image: Option<ui.ImageId> = .None
@@ -66,9 +66,9 @@ pub fn App.open_studio(mut app: App, at: u64) needs { std.sys.Fs, Metrics } {
         app.forget_picture(path)
     } else { s.original = path.clone(); s.fixed = extension(path) == "svg" }
     let .Some(p) = read_pixels(bytes, 8192.0, 8192.0) else { return }
-    if s.drawing.photo.is_empty() { s.drawing = Drawing { w: p.full_w, h: p.full_h, link: encode_url(base_name(path)), photo: move bytes } }
+    if s.drawing.photo.is_empty() { s.drawing = Drawing { w: p.full_w, h: p.full_h, crop: Area { w: p.full_w, h: p.full_h }, link: encode_url(base_name(path)), photo: move bytes } }
     s.pixels = .Some(move p)
-    s.first = s.drawing.drawn.clone()
+    s.first = s.drawing.sketch()
     app.studio = move s
     app.measure_words()
     app.hint = ""
@@ -95,7 +95,7 @@ pub fn App.take_photo(mut app: App) needs { std.sys.Fs } {
 /// Close it, saving. False if that failed.
 pub fn App.close_studio(mut app: App) -> bool needs { std.sys.Fs } {
     app.end_words()
-    if app.studio.drawing.drawn != app.studio.first && !app.save_drawing() { return false }
+    if app.studio.drawing.sketch() != app.studio.first && !app.save_drawing() { return false }
     if app.studio.image is .Some(id) { app.spent.push(id) }
     app.studio = Studio { ink: app.studio.ink, marker: app.studio.marker, thick: app.studio.thick }
     app.cursor = .Default
@@ -109,7 +109,7 @@ pub fn App.close_studio(mut app: App) -> bool needs { std.sys.Fs } {
 priv fn App.save_drawing(mut app: App) -> bool needs { std.sys.Fs } {
     let s = app.studio
     let target = s.path.clone()
-    if s.drawing.drawn.is_empty() && file_exists(s.original) { target = s.original.clone() } else {
+    if s.drawing.is_plain() && file_exists(s.original) { target = s.original.clone() } else {
         if s.path == s.original {
             let name = std.path.join(folder_of(s.path), stem(s.path)).clone()
             let n: u64 = 1
@@ -119,8 +119,8 @@ priv fn App.save_drawing(mut app: App) -> bool needs { std.sys.Fs } {
         let done = try save_file(target, write_drawing(s.drawing), false, false)
         if !(done is .Ok(_)) { app.tell(app.t(.SaveFailed), target); return false }
     }
-    let (old, url, place, size) = (s.path.clone(), s.url.clone(), s.at, (s.drawing.w, s.drawing.h))
-    app.studio.first = app.studio.drawing.drawn.clone()
+    let (old, url, place, size) = (s.path.clone(), s.url.clone(), s.at, (s.drawing.crop.w, s.drawing.crop.h))
+    app.studio.first = app.studio.drawing.sketch()
     app.forget_picture(target)
     app.set.sizes.known.insert(target.clone(), size)
     if target == old { return true }
@@ -137,12 +137,16 @@ priv fn App.save_drawing(mut app: App) -> bool needs { std.sys.Fs } {
     true
 }
 
-/// Where the picture is in the area under the bar, and how large each of its pixels.
+/// What is shown now: all of it while it is cropped.
+pub fn Studio.seen(s: Studio) -> Area { if s.tool == .Crop { s.drawing.whole() } else { s.drawing.crop } }
+
+/// Where that is in the space under the bar, and how large each pixel.
 pub fn App.studio_place(app: App) -> (f32, f32, f32) {
     let s = app.studio
+    let seen = s.seen()
     let (w, h) = (app.width, app.height - STUDIO_BAR)
-    let k = if s.zoom > 0.0 { s.zoom } else { std.num.clamp(std.num.min((w - 40.0) / s.drawing.w, (h - 40.0) / s.drawing.h), 0.01, 1.0) }
-    let (pw, ph) = (s.drawing.w * k, s.drawing.h * k)
+    let k = if s.zoom > 0.0 { s.zoom } else { std.num.clamp(std.num.min((w - 40.0) / seen.w, (h - 40.0) / seen.h), 0.01, 1.0) }
+    let (pw, ph) = (seen.w * k, seen.h * k)
     // Smaller than the window, it is in the middle.
     (if pw <= w { (w - pw) / 2.0 } else { std.num.clamp(s.x, w - pw, 0.0) }, if ph <= h { (h - ph) / 2.0 } else { std.num.clamp(s.y, h - ph, 0.0) }, k)
 }
@@ -162,8 +166,8 @@ priv fn App.zoom_at(mut app: App, x: f32, y: f32, by: f32) {
 }
 
 /// In the pixels of the picture, so that what is drawn looks alike on all of them.
-priv fn Studio.line_size(s: Studio, thick: u64) -> f32 { std.num.max(s.drawing.w, s.drawing.h) * [0.0035f32, 0.007, 0.013][thick] }
-priv fn Studio.words_size(s: Studio, thick: u64) -> f32 { std.num.max(s.drawing.w, s.drawing.h) * [0.028f32, 0.042, 0.065][thick] }
+priv fn Studio.line_size(s: Studio, thick: u64) -> f32 { std.num.max(s.drawing.crop.w, s.drawing.crop.h) * [0.0035f32, 0.007, 0.013][thick] }
+priv fn Studio.words_size(s: Studio, thick: u64) -> f32 { std.num.max(s.drawing.crop.w, s.drawing.crop.h) * [0.028f32, 0.042, 0.065][thick] }
 
 /// How wide words are is not in the file.
 priv fn App.measure_words(mut app: App) needs { Metrics } {
@@ -171,10 +175,10 @@ priv fn App.measure_words(mut app: App) needs { Metrics } {
 }
 
 /// A change begins, or is done: until then nothing is remembered.
-priv fn Studio.begin(mut s: Studio) { s.before = s.drawing.drawn.clone() }
+priv fn Studio.begin(mut s: Studio) { s.before = s.drawing.sketch() }
 priv fn Studio.finish(mut s: Studio) {
-    if s.before == s.drawing.drawn { return }
-    s.undo.push(move std.mem.take(mut s.before))
+    if s.before == s.drawing.sketch() { return }
+    s.undo.push(s.before.clone())
     s.redo.clear()
 }
 
@@ -196,7 +200,8 @@ pub fn App.draw_command(mut app: App, what: DrawCommand) needs { std.sys.Fs, Met
     let (w, h) = (app.width, app.height - STUDIO_BAR)
     if what != .Enter && !(what is .Color(_)) && !(what is .Thick(_)) && app.studio.typing { app.end_words(); if what == .Escape { return } }
     match what {
-        .Tool(tool) => { app.studio.tool = tool; app.studio.chosen = .None }
+        .Tool(tool) => app.studio.take_tool(tool)
+        .Uncrop => { app.studio.begin(); app.studio.drawing.crop = app.studio.drawing.whole(); app.studio.finish() }
         .Color(color) => {
             let marker = app.studio.tool == .Highlight || (app.studio.chosen is .Some(i) && app.studio.drawing.drawn[i].kind == .Highlight)
             if marker { app.studio.marker = color } else { app.studio.ink = color }
@@ -224,8 +229,11 @@ pub fn App.draw_command(mut app: App, what: DrawCommand) needs { std.sys.Fs, Met
         }
         .Undo | .Redo => {
             let last = if what == .Undo { try app.studio.undo.pop() } else { try app.studio.redo.pop() }
-            if move last is .Ok(drawn) {
-                let now = std.mem.replace(mut app.studio.drawing.drawn, move drawn)
+            if move last is .Ok(then) {
+                let now = app.studio.drawing.sketch()
+                if now.crop != then.crop { app.studio.zoom = 0.0 }
+                app.studio.drawing.crop = then.crop
+                app.studio.drawing.drawn = then.drawn.clone()
                 if what == .Undo { app.studio.redo.push(move now) } else { app.studio.undo.push(move now) }
                 app.studio.chosen = .None
             }
@@ -233,10 +241,25 @@ pub fn App.draw_command(mut app: App, what: DrawCommand) needs { std.sys.Fs, Met
         .Larger => app.zoom_at(w / 2.0, h / 2.0, 1.25)
         .Smaller => app.zoom_at(w / 2.0, h / 2.0, 0.8)
         .Whole => app.studio.zoom = 0.0
-        .Enter => { if app.studio.typing { app.end_words() } }
+        .Enter => { if app.studio.typing { app.end_words() } else if app.studio.tool == .Crop { app.studio.take_tool(.Choose) } }
+        .Escape if app.studio.tool == .Crop => app.studio.take_tool(.Choose)
         .Escape | .Done => { let _ = app.close_studio(); return }
     }
     if !app.studio.typing { app.focus = .Some(studio_id()) }
+}
+
+/// All of the picture is seen to crop it, and only that part after it.
+priv fn Studio.take_tool(mut s: Studio, tool: Tool) {
+    if (tool == .Crop) != (s.tool == .Crop) { s.zoom = 0.0 }
+    s.tool = tool
+    s.chosen = .None
+}
+
+/// Where the handles of the crop are.
+pub fn Area.handle(a: Area, n: u64) -> (f32, f32) { (a.x + a.w * CROP_HANDLES[n].0.to_f32() / 2.0, a.y + a.h * CROP_HANDLES[n].1.to_f32() / 2.0) }
+priv fn Studio.side_at(s: Studio, x: f32, y: f32, near: f32) -> Option<u64> {
+    for n in 0..8u64 { let (a, b) = s.drawing.crop.handle(n); if std.f32.abs(a - x) <= near && std.f32.abs(b - y) <= near { return .Some(n) } }
+    .None
 }
 
 /// The handle of what is chosen that is near a place of the picture.
@@ -249,16 +272,21 @@ priv fn App.handle_at(app: App, x: f32, y: f32, near: f32) -> Option<u64> {
 
 pub fn App.on_studio(mut app: App, e: ui.InputEvent) needs { std.sys.Fs, Metrics } {
     let (left, top, k) = app.studio_place()
-    let (x, y) = ((e.x - left) / k, (e.y - top) / k)
+    let seen = app.studio.seen()
+    let (x, y) = ((e.x - left) / k + seen.x, (e.y - top) / k + seen.y)
     match e.kind {
         .Down { button: .Left, clicks } => {
             if app.studio.typing { app.end_words() }
             if app.studio.fixed { app.studio.hold = .Pan { x: e.x, y: e.y }; return }
             app.studio.begin()
+            if app.studio.tool == .Crop {
+                app.studio.hold = if app.studio.side_at(x, y, 12.0 / k) is .Some(n) { .Side(n) } else if app.studio.drawing.crop.has(x, y) { .Window { x, y } } else { .None }
+                return
+            }
             if app.handle_at(x, y, 9.0 / k) is .Some(n) { app.studio.hold = .Handle(n); return }
             let tool = app.studio.tool
             if tool == .Choose {
-                app.studio.chosen = drawn_at(app.studio.drawing.drawn, x, y, 6.0 / k)
+                app.studio.chosen = if seen.has(x, y) { drawn_at(app.studio.drawing.drawn, x, y, 6.0 / k) } else { .None }
                 app.studio.hold = if app.studio.chosen.is_some() { .Thing { x, y } } else { .Pan { x: e.x, y: e.y } }
                 if clicks == 2 && app.studio.chosen is .Some(i) && app.studio.drawing.drawn[i].kind == .Words { app.studio.hold = .None; app.write_words() }
                 return
@@ -280,6 +308,9 @@ pub fn App.on_studio(mut app: App, e: ui.InputEvent) needs { std.sys.Fs, Metrics
                 app.studio.hold = .Thing { x, y }
             }
             .Handle(n) => if app.studio.chosen is .Some(i) { app.studio.drawing.drawn[i].pull(n, x, y, e.mods.shift) }
+            .Side(n) => app.studio.drawing.pull_crop(n, x, y)
+            .Window { x: from_x, y: from_y } => { app.studio.drawing.move_crop(x - from_x, y - from_y); app.studio.hold = .Window { x, y } }
+            .None if app.studio.tool == .Crop => app.cursor = if app.studio.side_at(x, y, 12.0 / k) is .Some(n) { if CROP_HANDLES[n].0 == 1 { .ResizeNS } else { .ResizeEW } } else if app.studio.drawing.crop.has(x, y) { .Pointer } else { .Default }
             .None => app.cursor = if app.handle_at(x, y, 9.0 / k).is_some() || (app.studio.tool == .Choose && drawn_at(app.studio.drawing.drawn, x, y, 6.0 / k).is_some()) { .Pointer } else if app.studio.tool == .Words { .Text } else { .Default }
         }
         .Up { .. } | .Cancel => {
@@ -289,7 +320,7 @@ pub fn App.on_studio(mut app: App, e: ui.InputEvent) needs { std.sys.Fs, Metrics
                 // Only a click: nothing was drawn.
                 if (std.f32.abs(d.x2 - d.x1) + std.f32.abs(d.y2 - d.y1)) * k < 6.0 { let _ = try app.studio.drawing.drawn.remove(i); app.studio.chosen = .None } else { app.studio.tool = .Choose }
             }
-            if app.studio.hold is .Handle(_) || app.studio.hold is .Thing { .. } { app.studio.finish() }
+            if app.studio.hold != .None { app.studio.finish() }
             app.studio.hold = .None
         }
         .Wheel { dx, dy, .. } => {
