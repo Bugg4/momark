@@ -1,8 +1,8 @@
 /// Writes as a person would. The cases come from ../../tests/e2e.
 namespace momark
 
-priv const LOOK: Look = Look { width: 600.0 }
-priv fn words() -> Words { Words { contents: "Contents", empty: "", missing: "{url}", loops: "{url}", edit: "", blank: "" } }
+const LOOK: Look = Look { width: 600.0 }
+fn words() -> Words { Words { contents: "Contents", empty: "", missing: "{url}", loops: "{url}", edit: "", blank: "" } }
 
 priv struct Desk { e: Editor, set: Setter = Setter {} }
 /// "|" is the cursor.

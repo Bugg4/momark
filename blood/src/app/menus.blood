@@ -1,0 +1,158 @@
+/// What is in the menus.
+namespace momark
+
+priv fn item(label: str, key: str, command: Command) -> MenuItem { MenuItem { label: label.clone(), key: key.clone(), command: command.clone() } }
+priv fn choice(label: str, on: bool, command: Command) -> MenuItem { MenuItem { label: label.clone(), command: command.clone(), checked: on } }
+priv fn line() -> MenuItem { MenuItem { label: "", line: true } }
+
+pub fn App.open_menu(mut app: App, menu: Menu) {
+    let items: Vec<MenuItem> = []
+    let (x, y, width): (f32, f32, f32) = match menu {
+        .File => (6.0, MENU_H, 0.0), .Edit => (app.menu_x(1), MENU_H, 0.0), .View => (app.menu_x(2), MENU_H, 0.0)
+        .Style => (189.0, TOP - 6.0, 160.0), _ => (0.0, 0.0, 0.0)
+    }
+    let s = app.editor().whole.settings.clone()
+    match menu {
+        .File => {
+            items.push(item(app.t(.NewTab), "Ctrl+T", .NewTab))
+            items.push(item(app.t(.NewWindow), "Ctrl+N", .NewWindow))
+            items.push(item(app.t(.Open), "Ctrl+O", .Open))
+            items.push(item(app.t(.ImportMenu), "", .ImportWord))
+            items.push(item(app.t(.ReopenTab), "Ctrl+Shift+T", .Reopen))
+            items.push(line())
+            items.push(item(app.t(.Save), "Ctrl+S", .Save))
+            items.push(item(app.t(.SaveAs), "Ctrl+Shift+S", .SaveAs))
+            items.push(item(app.t(.Export), "Ctrl+Shift+E", .Export))
+            if app.session.recent.len() > 0 {
+                items.push(line())
+                items.push(MenuItem { label: app.t(.Recent), off: true })
+                for p in app.session.recent { items.push(item(base_name(p), "", .OpenFile(p.clone()))) }
+                items.push(item(app.t(.RecentClear), "", .ClearRecent))
+            }
+            items.push(line())
+            items.push(item(app.t(.CloseTab), "Ctrl+W", .CloseActive))
+            items.push(item(app.t(.CloseWindow), "Ctrl+Shift+W", .CloseWindow))
+        }
+        .Edit => {
+            items.push(item(app.t(.Undo), "Ctrl+Z", .Undo))
+            items.push(item(app.t(.Redo), "Ctrl+Y", .Redo))
+            items.push(line())
+            app.clipboard_items(mut items)
+            items.push(line())
+            items.push(item(app.t(.FindMenu), "Ctrl+F", .Find))
+            items.push(item(app.t(.NoteAdd), "Ctrl+Alt+F", .NoteAdd))
+            items.push(item(app.t(.SettingsMenu), "Ctrl+,", .Settings))
+        }
+        .View => {
+            items.push(item("${app.t(.ViewDocument)} / ${app.t(.ViewSource)}", "Ctrl+/", .ToggleSource))
+            items.push(choice(app.t(.TocPanel), app.session.contents_open, .ToggleContents))
+            items.push(choice(app.t(.Imports), app.session.imports_open, .ToggleImports))
+            items.push(item(app.t(.Terminal), app.t(.TerminalKey), .Terminal))
+            items.push(line())
+            items.push(item(app.t(.NextTab), "Ctrl+Tab", .NextTab))
+            items.push(item(app.t(.PreviousTab), "Ctrl+Shift+Tab", .PreviousTab))
+            items.push(line())
+            items.push(item(app.t(.ZoomIn), "Ctrl++", .ZoomIn))
+            items.push(item(app.t(.ZoomOut), "Ctrl+-", .ZoomOut))
+            items.push(item(app.t(.ZoomReset), "Ctrl+0", .ZoomReset))
+            items.push(line())
+            items.push(choice("Italiano", app.locale == .It, .Language(.It)))
+            items.push(choice("English", app.locale == .En, .Language(.En)))
+        }
+        .Style => {
+            let now = app.heading_now()
+            items.push(choice(app.t(.Normal), now == 0, .Heading(0)))
+            for n in 1..7u64 { items.push(choice(app.with(.Heading, "level", "$n"), now == n, .Heading(n))) }
+        }
+        .Fonts => {
+            items.push(choice(app.t(.FontDefault), s.font.is_empty(), .Font("")))
+            if !s.font.is_empty() && !app.fonts.contains(s.font) { items.push(choice(app.with(.FontMissing, "font", s.font), true, .Font(s.font.clone()))) }
+            for f in app.fonts { items.push(choice(f, f == s.font, .Font(f.clone()))) }
+        }
+        .TocDepth => for n in 1..7u64 { items.push(choice(app.with(.Heading, "level", "$n"), s.toc.depth == n, .TocDepth(n))) }
+        .NumberFrom => for n in 1..7u64 { items.push(choice(app.with(.Heading, "level", "$n"), app.number_from() == n, .NumberFrom(n))) }
+        .Numbering => {
+            items.push(choice(app.t(.NumberingOff), s.numbering.is_none(), .NumberWith(.None)))
+            for p in PATTERNS { items.push(choice(pattern_sample(p), s.numbering is .Some(n) && n.pattern == p, .NumberWith(.Some(p)))) }
+        }
+        .Autosave => for n in [0u64, 1, 2, 5, 10, 15] { items.push(choice(app.minutes(n), app.session.autosave == n, .Autosave(n))) }
+        .Language => { items.push(choice("Italiano", app.locale == .It, .Language(.It))); items.push(choice("English", app.locale == .En, .Language(.En))) }
+        .Context => {}
+    }
+    app.menu = .Some(OpenMenu { menu, x, y, width, items: move items })
+}
+
+pub fn pattern_sample(p: Pattern) -> str {
+    let c = Counter.new(.Some(Numbering { pattern: p }))
+    "${c.next(1)}  →  ${c.next(2)}  →  ${c.next(3)}"
+}
+pub fn App.minutes(app: App, n: u64) -> str {
+    if n == 0 { app.t(.AutosaveOff) } else if n == 1 { app.t(.AutosaveMinute) } else { app.with(.AutosaveMinutes, "minutes", "$n") }
+}
+
+pub fn App.menu_x(app: App, n: u64) -> f32 {
+    let x: f32 = 6.0
+    let names = [app.t(.File), app.t(.Edit), app.t(.View)]
+    for i in 0..n { x += names[i].char_count().to_f32() * 7.0 + 22.0 }
+    x
+}
+
+priv fn App.clipboard_items(app: App, mut items: Vec<MenuItem>) {
+    let none = !app.editor().has_selection() && app.editor().picked.is_none()
+    items.push(MenuItem { label: app.t(.Cut), key: "Ctrl+X", command: .Cut, off: none })
+    items.push(MenuItem { label: app.t(.Copy), key: "Ctrl+C", command: .Copy, off: none })
+    items.push(item(app.t(.Paste), "Ctrl+V", .Paste))
+    items.push(item(app.t(.SelectAll), "Ctrl+A", .SelectAll))
+}
+
+/// The level of the heading that the cursor is in; 0 in normal text.
+pub fn App.heading_now(app: App) -> u64 {
+    let e = app.editor()
+    if e.source { return 0 }
+    if e.block_at(e.head) is .Some(i) && e.main().blocks[i].kind == .Heading { e.main().blocks[i].depth } else { 0 }
+}
+
+/// The menu of the right button: first what concerns the thing that was clicked.
+pub fn App.context_menu(mut app: App, x: f32, y: f32, laid: Option<u64>, frag: Option<u64>) {
+    let items: Vec<MenuItem> = []
+    let e = app.editor()
+    if laid is .Some(n) && !e.source {
+        let l = e.page.laids[n]
+        if l.kind == .Open {
+            let p = e.whole.parts[l.part]
+            if p.problem == .None { items.push(item(app.t(.EditChapter), "", .OpenPart(l.part))) }
+            if p.parent == 0 { items.push(item(app.t(.RemoveChapter), "", .RemoveChapter(e.whole.steps[l.step].block))) }
+        } else if l.part == 0 {
+            let b = e.main().blocks[l.block]
+            if b.kind == .Heading {
+                items.push(item(app.t(if b.omitted { .TocInclude } else { .TocExclude }), "", .Omit(l.block)))
+                if e.whole.settings.numbering.is_some() { items.push(item(app.t(if b.unnumbered { .NumberAdd } else { .NumberRemove }), "", .Unnumber(l.block))) }
+            }
+            if frag is .Some(k) {
+                let f = l.frags[k]
+                if f.kind == .Image {
+                    items.push(item(app.t(.ImageLabelEdit), "", .PictureLabel(f.from)))
+                    if app.picture_from(f.from) is .Some(p) && p.width > 0 { items.push(item(app.t(.ImageOriginalSize), "", .PictureOriginal(f.from))) }
+                }
+                if f.link > 0 { items.push(item(app.t(.LinkOpen), "", .OpenLinkAt)) }
+            }
+            if e.note_at(e.head) is .Some(label) {
+                items.push(item(app.t(.NoteEdit), "", .NoteEdit(label.clone())))
+                items.push(item(app.t(.NoteRemove), "", .NoteRemove(label.clone())))
+            } else if b.kind == .Para || b.kind == .Heading || b.kind == .Table { items.push(item(app.t(.NoteAdd), "Ctrl+Alt+F", .NoteAdd)) }
+        }
+        if items.len() > 0 { items.push(line()) }
+    }
+    app.clipboard_items(mut items)
+    app.menu = .Some(OpenMenu { menu: .Context, x, y, items: move items })
+}
+
+/// The menu of an entry of the contents.
+pub fn App.entry_menu(mut app: App, x: f32, y: f32, entry: u64) {
+    let e = app.editor().whole.entries[entry]
+    if e.kind != .Heading || e.part != 0 || app.editor().source { return }
+    let b = app.editor().main().blocks[e.block]
+    let items: Vec<MenuItem> = [item(app.t(if b.omitted { .TocInclude } else { .TocExclude }), "", .Omit(e.block))]
+    if app.editor().whole.settings.numbering.is_some() { items.push(item(app.t(if b.unnumbered { .NumberAdd } else { .NumberRemove }), "", .Unnumber(e.block))) }
+    app.menu = .Some(OpenMenu { menu: .Context, x, y, items: move items })
+}

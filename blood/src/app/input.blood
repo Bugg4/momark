@@ -1,0 +1,442 @@
+/// The mouse and the keys on the page.
+namespace momark
+
+@derive(Eq)
+pub enum Msg {
+    Page(ui.InputEvent)
+    Term(ui.InputEvent)
+    Do(Command)
+    Typed { field: FieldId, text: str }
+    EntryMenu { x: f32, y: f32, entry: u64 }
+    /// A name to show under the pointer.
+    Pointer(ui.InputEvent)
+}
+
+/// Keys that the page keeps; the others are for the shortcuts of the window.
+pub fn is_page_key(key: ui.KeyIn, mods: ui.Mods) -> bool {
+    match key {
+        .Left | .Right | .Up | .Down | .Home | .End | .Backspace | .Delete => !mods.opt
+        .PageUp | .PageDown => !mods.cmd
+        .Enter | .Tab | .Space | .Escape => !mods.cmd
+        _ => false
+    }
+}
+
+/// What is under a place of the page area.
+pub struct Under { pub laid: u64, pub frag: Option<u64> = .None, pub action: Action = .None, pub x: f32, pub y: f32 }
+
+pub fn App.under(app: App, px: f32, py: f32) -> Option<Under> {
+    let e = app.editor()
+    let (left, width) = app.column()
+    let x = px - left
+    let y = py + e.scroll - PAGE_TOP
+    for i in 0..e.page.laids.len() {
+        let l = e.page.laids[i]
+        // Marks of formats stand out a little.
+        if y < l.y - 1.0 || y > l.y + l.h + 1.0 { continue }
+        let slide = e.slide_of(l)
+        let out = Under { laid: i, x: x + slide, y: y - l.y }
+        if l.wide > 0.0 && (x < 0.0 || x > width) { return .Some(move out) }
+        for k in 0..l.frags.len() {
+            let f = l.frags[k]
+            let top = if f.kind == .Image { f.y - f.height } else { f.y - f.size * 1.2 }
+            if out.x >= f.x - 1.0 && out.x <= f.x + f.w + 1.0 && out.y >= top && out.y <= f.y + f.size * 0.45 {
+                out.frag = .Some(k)
+                out.action = f.action
+                return .Some(move out)
+            }
+        }
+        for s in l.shapes { if s.action != .None && out.x >= s.x - 4.0 && out.x <= s.x + s.w + 4.0 && out.y >= s.y - 4.0 && out.y <= s.y + s.h + 4.0 { out.action = s.action } }
+        // Contents and chapters: the whole width of the line.
+        for f in l.frags { if f.action is .Entry(_) && out.x >= f.x && out.x <= f.x + f.w && out.y >= f.y - f.size * 1.3 && out.y <= f.y + f.size * 0.6 { out.action = f.action } }
+        return .Some(move out)
+    }
+    .None
+}
+
+/// The corner of a picture, to resize it.
+priv fn App.corner(app: App, px: f32, py: f32) -> Option<(u64, f32)> {
+    let e = app.editor()
+    let (left, _) = app.column()
+    for l in e.page.laids {
+        if l.part != 0 || l.kind != .Block { continue }
+        for f in l.frags {
+            if f.kind != .Image { continue }
+            let x = left + f.x + f.w - e.slide_of(l)
+            let y = PAGE_TOP + l.y + f.y - e.scroll
+            if std.f32.abs(px - x) < 11.0 && std.f32.abs(py - y) < 11.0 { return .Some((f.from, f.w)) }
+        }
+    }
+    .None
+}
+
+/// Height and place of the thumb of the scrollbar.
+pub fn App.thumb(app: App) -> (f32, f32) {
+    let area = app.area_h()
+    let whole = app.page_h()
+    if whole <= area { return (0.0, 0.0) }
+    let h = std.num.max(area * area / whole, 36.0)
+    (app.editor().scroll / app.scroll_most() * (area - h), h)
+}
+
+pub fn App.on_page(mut app: App, e: ui.InputEvent) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Chooser, Metrics, ui.WindowHost } {
+    app.refresh()
+    let i = app.active
+    let (left, width) = app.column()
+    app.ctrl = e.mods.cmd
+    match e.kind {
+        .Focus => { app.page_focus = true; app.terminal.focused = false; app.blink_from = app.now }
+        .Blur => app.page_focus = false
+        .Text { text } => {
+            app.tabs[i].editor.insert(text)
+            app.after_typing()
+        }
+        .Key { key, .. } => { app.page_key(key, e.mods) }
+        .Wheel { dx, dy, .. } => {
+            let along = if e.mods.shift { dy } else { dx }
+            if along != 0.0 && app.under(e.x, e.y) is .Some(u) && app.editor().page.laids[u.laid].wide > 0.0 {
+                let l = app.editor().page.laids[u.laid]
+                let (block, wide) = (l.block, l.wide)
+                let now = app.editor().slides.lookup(block) ?? 0.0
+                app.tabs[i].editor.slides.insert(block, std.num.clamp(now + along, 0.0, std.num.max(0.0, wide - width)))
+                return
+            }
+            if e.mods.cmd { app.run(if dy < 0.0 { .ZoomIn } else { .ZoomOut }); return }
+            app.tabs[i].editor.scroll = std.num.clamp(app.editor().scroll + dy, 0.0, app.scroll_most())
+        }
+        .Down { button, clicks } => {
+            app.menu = .None
+            app.blink_from = app.now
+            if button == .Right { app.right_button(e.x, e.y); return }
+            if button != .Left { return }
+            app.press(e.x, e.y, clicks, e.mods, left, width)
+        }
+        .Move => app.drag_to(e.x, e.y, left, width)
+        .Up { .. } | .Cancel => {
+            if app.drag is .Picture { at, .. } {
+                // The width is written once, at the end.
+                if app.picture_from(at) is .Some(p) {
+                    for l in app.editor().page.laids { for f in l.frags { if f.kind == .Image && f.from == at && l.part == 0 && app.resizing > 0.0 {
+                        let next = p.clone()
+                        next.width = app.resizing.to_u64()
+                        app.tabs[i].editor.set_picture(at, next)
+                        app.resizing = 0.0
+                        app.drag = .None
+                        app.refresh()
+                        return
+                    } } }
+                }
+            }
+            app.resizing = 0.0
+            app.drag = .None
+        }
+        .Leave => { app.cursor = .Default; app.glow = .None; app.hint = "" }
+        _ => {}
+    }
+}
+
+priv fn App.after_typing(mut app: App) needs { Metrics } {
+    app.blink_from = app.now
+    app.show_cursor()
+    if app.finding { app.look_for() }
+}
+
+priv fn App.page_key(mut app: App, key: ui.KeyIn, mods: ui.Mods) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Chooser, Metrics, ui.WindowHost } {
+    let i = app.active
+    let way: Option<Way> = match key {
+        .Left => .Some(if mods.cmd { .WordLeft } else { .Left }), .Right => .Some(if mods.cmd { .WordRight } else { .Right })
+        .Up => .Some(.Up), .Down => .Some(.Down), .Home => .Some(if mods.cmd { .Start } else { .LineStart }), .End => .Some(if mods.cmd { .End } else { .LineEnd })
+        .PageUp => .Some(.PageUp), .PageDown => .Some(.PageDown), _ => .None
+    }
+    if way is .Some(w) {
+        let s = app.editor().selection()
+        let anchor = app.editor().anchor
+        let had = s.from != s.to
+        let page = app.area_h() - 60.0
+        // Without Shift, a selection first ends at its side.
+        let at = if had && !mods.shift && (w == .Left || w == .Right) { if w == .Left { s.from } else { s.to } } else { app.tabs[i].editor.target(w, page, mut app.set) }
+        let want = app.tabs[i].editor.want_x
+        app.tabs[i].editor.go(at, mods.shift)
+        if mods.shift { app.tabs[i].editor.anchor = anchor }
+        if w == .Up || w == .Down || w == .PageUp || w == .PageDown { app.tabs[i].editor.want_x = want }
+        app.leave_hole()
+        app.show_cursor()
+        app.blink_from = app.now
+        return
+    }
+    match key {
+        .Backspace => app.tabs[i].editor.erase(false, mods.cmd, mut app.set)
+        .Delete => app.tabs[i].editor.erase(true, mods.cmd, mut app.set)
+        .Enter => app.tabs[i].editor.enter(mods.shift)
+        .Space => app.tabs[i].editor.insert(" ")
+        .Tab => {
+            if app.editor().source || app.in_code() { app.tabs[i].editor.insert("  ") } else if !app.tabs[i].editor.next_cell(mods.shift) { let _ = app.tabs[i].editor.indent_item(mods.shift) }
+        }
+        .Escape => { if app.finding { app.run(.FindClose) } else { let at = app.editor().head; app.tabs[i].editor.go(at, false) }; return }
+        _ => return
+    }
+    app.after_typing()
+}
+
+priv fn App.in_code(app: App) -> bool { let e = app.editor(); e.block_at(e.head) is .Some(b) && e.main().blocks[b].kind == .Code }
+
+/// The empty paragraph that the cursor was in is only there while it is.
+priv fn App.leave_hole(mut app: App) {
+    let i = app.active
+    for b in app.editor().main().blocks { if b.hole && !(app.editor().head >= b.span.from && app.editor().head <= b.span.to) { app.tabs[i].editor.read(); return } }
+}
+
+priv fn App.press(mut app: App, x: f32, y: f32, clicks: u32, mods: ui.Mods, left: f32, width: f32) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Chooser, Metrics, ui.WindowHost } {
+    let i = app.active
+    if x > app.area_w() - 14.0 && app.scroll_most() > 0.0 {
+        let (top, h) = app.thumb()
+        if y >= top && y <= top + h { app.drag = .Scroll { grab: y - top } } else {
+            app.tabs[i].editor.scroll = std.num.clamp(app.editor().scroll + (if y < top { 0.0 - app.area_h() * 0.9 } else { app.area_h() * 0.9 }), 0.0, app.scroll_most())
+        }
+        return
+    }
+    if !app.editor().source && app.corner(x, y) is .Some(c) {
+        if clicks == 2 { app.run(.PictureOriginal(c.0)); return }
+        app.drag = .Picture { at: c.0, x, w: c.1 }
+        app.resizing = c.1
+        return
+    }
+    // Links open on an empty page.
+    if app.tab().blank() && !app.editor().source && app.recent_at(x, y) is .Some(path) { app.run(.OpenFile(path)); return }
+    let under = app.under(x, y)
+    if under is .Some(u) && !app.editor().source {
+        let l = app.editor().page.laids[u.laid]
+        let (part, block, kind) = (l.part, l.block, l.kind)
+        // Along the bottom of a wide table there is its scrollbar.
+        if l.wide > 0.0 && u.y > l.h - 12.0 { app.drag = .Slide { block, grab: x }; return }
+        match u.action {
+            .Check(at) => { if part == 0 { app.tabs[i].editor.check(at); app.refresh() }; return }
+            .Entry(n) => { app.run(.GoEntry(n)); return }
+            .NoteBack => {
+                let p = app.editor().whole.parts[part]
+                let label = ""
+                for level in p.blocks[block].path { if level.kind == .Note { label = p.text[level.label.from..level.label.to].clone() } }
+                app.follow_note(part, label, true)
+                return
+            }
+            .EditPart(n) => { app.run(.OpenPart(n)); return }
+            _ => {}
+        }
+        if u.frag is .Some(k) {
+            let f = app.editor().page.laids[u.laid].frags[k]
+            if f.kind == .Note {
+                let text = app.editor().whole.parts[part].text[f.from + 2..f.to - 1].clone()
+                app.follow_note(part, text, false)
+                return
+            }
+            if f.link > 0 && (mods.cmd || part > 0) { app.open_link_of(u.laid, k); return }
+        }
+        if kind == .Note {
+            let p = app.editor().whole.parts[part]
+            let label = ""
+            for level in p.blocks[block].path { if level.kind == .Note { label = p.text[level.label.from..level.label.to].clone() } }
+            app.follow_note(part, label, true)
+            return
+        }
+        if kind == .Open || part > 0 {
+            // Anywhere else in a chapter opens it.
+            if app.editor().whole.parts[part].problem != .Missing { app.run(.OpenPart(part)) } else { let own = app.editor().whole.steps[app.editor().page.laids[u.laid].step].block; app.tabs[i].editor.picked = .Some(own) }
+            return
+        }
+        let b = app.editor().main().blocks[block].kind
+        if b == .Rule || b == .Toc { app.tabs[i].editor.picked = .Some(block); return }
+    }
+    let px = x - left
+    let py = y + app.editor().scroll - PAGE_TOP
+    // Below the last block, where nothing can be written: a new paragraph.
+    let e = app.editor()
+    if !e.source && py > e.page.height + 4.0 && e.page.laids.len() > 0 {
+        let last = e.page.laids[e.page.laids.len() - 1]
+        let own = e.main().blocks[if last.part == 0 && last.kind == .Block { last.block } else { e.main().blocks.len() - 1 }]
+        if last.part > 0 || last.kind != .Block || own.kind != .Para || in_note(own) {
+            // Before the notes, which stay at the end.
+            let block: Option<u64> = .None
+            for k in 0..e.main().blocks.len() { let b = e.main().blocks[k]; if is_shown(b) && !in_note(b) { block = .Some(k) } }
+            if block is .Some(k) && e.main().blocks[k].kind != .Para { app.tabs[i].editor.picked = .Some(k); app.tabs[i].editor.start_after(k); app.refresh(); return }
+        }
+    }
+    let .Some(at) = app.tabs[i].editor.place_near(px, py, mut app.set) else { return }
+    let anchor = app.editor().anchor
+    if clicks == 2 {
+        let word = app.editor().word_at(at)
+        app.tabs[i].editor.go(word.to, false)
+        app.tabs[i].editor.anchor = word.from
+        return
+    }
+    if clicks >= 3 {
+        if app.editor().line_of(at) is .Some(f) {
+            let lines = app.editor().page.laids[f.0].lines
+            let cell = lines[f.1].cell
+            let from = at
+            let to = at
+            for l in lines { if l.cell == cell { from = std.num.min(from, l.from); to = std.num.max(to, l.to) } }
+            app.tabs[i].editor.go(to, false)
+            app.tabs[i].editor.anchor = from
+        }
+        return
+    }
+    app.tabs[i].editor.go(at, mods.shift)
+    if mods.shift { app.tabs[i].editor.anchor = anchor }
+    app.leave_hole()
+    app.drag = .Text
+}
+
+/// The empty paragraph after a block.
+pub fn Editor.start_after(mut e: Editor, block: u64) {
+    let at = e.main().blocks[block].span.to
+    let after = at
+    let lines: u64 = 0
+    while byte_at(e.text, after) == '\n' { after += 1; lines += 1 }
+    if after >= e.text.len() {
+        // It may be there already.
+        if lines < 2 { e.replace(at, e.text.len(), "\n\n", at + 2) } else { e.go(e.text.len(), false); e.read() }
+    } else { e.replace(at, at, "\n\n", at + 2) }
+}
+
+priv fn App.open_link_of(mut app: App, laid: u64, frag: u64) needs { std.sys.Fs, Chooser } {
+    let e = app.editor()
+    let l = e.page.laids[laid]
+    let f = l.frags[frag]
+    let p = e.whole.parts[l.part]
+    let url = ""
+    for line in p.inlines[l.block] { for link in line.links { if f.from >= link.span.from && f.to <= link.span.to { url = link.url.clone() } } }
+    let from = p.path.clone()
+    app.open_link(url, from)
+}
+
+priv fn App.drag_to(mut app: App, x: f32, y: f32, left: f32, width: f32) needs { Metrics } {
+    let i = app.active
+    match app.drag {
+        .Text => {
+            // Over the edge, the page goes on.
+            let height = app.area_h()
+            if y < 0.0 || y > height { app.tabs[i].editor.scroll = std.num.clamp(app.editor().scroll + (if y < 0.0 { y } else { y - height }) * 0.4, 0.0, app.scroll_most()) }
+            let py = std.num.clamp(y, 0.0, height) + app.editor().scroll - PAGE_TOP
+            if app.tabs[i].editor.place_near(x - left, py, mut app.set) is .Some(at) { app.tabs[i].editor.head = at }
+        }
+        .Scroll { grab } => {
+            let (_, h) = app.thumb()
+            app.tabs[i].editor.scroll = std.num.clamp((y - grab) / std.num.max(1.0, app.area_h() - h) * app.scroll_most(), 0.0, app.scroll_most())
+        }
+        .Slide { block, grab } => {
+            for l in app.editor().page.laids {
+                if l.block != block || l.wide <= 0.0 || l.part != 0 { continue }
+                let wide = l.wide
+                let now = app.editor().slides.lookup(block) ?? 0.0
+                app.tabs[i].editor.slides.insert(block, std.num.clamp(now + (x - grab) * wide / width, 0.0, std.num.max(0.0, wide - width)))
+                app.drag = .Slide { block, grab: x }
+                return
+            }
+        }
+        .Picture { x: start, w, .. } => app.resizing = std.num.clamp(w + x - start, 24.0, width)
+        _ => app.point_at(x, y)
+    }
+}
+
+/// The shape of the pointer, and what it lights up.
+priv fn App.point_at(mut app: App, x: f32, y: f32) {
+    app.glow = .None
+    app.hint = ""
+    app.hint_x = x
+    app.hint_y = y
+    app.cursor = .Text
+    if x > app.area_w() - 14.0 { app.cursor = .Default; return }
+    if app.editor().source { return }
+    if app.corner(x, y) is .Some(_) { app.cursor = .ResizeEW; app.hint = app.t(.ImageResize); return }
+    if app.tab().blank() && app.recent_at(x, y) is .Some(_) { app.cursor = .Pointer; return }
+    let .Some(u) = app.under(x, y) else { return }
+    let l = app.editor().page.laids[u.laid]
+    let (part, block, kind) = (l.part, l.block, l.kind)
+    if l.wide > 0.0 && u.y > l.h - 12.0 { app.cursor = .ResizeEW; return }
+    if part > 0 || kind == .Open { app.cursor = .Pointer; app.hint = app.t(if kind == .Note { .NoteHint } else { .ChapterHint }) }
+    if u.action != .None { app.cursor = .Pointer }
+    if u.action == .NoteBack { app.hint = app.t(.NoteHint) }
+    if u.frag is .Some(k) {
+        let f = app.editor().page.laids[u.laid].frags[k]
+        let (what, link, from, to) = (f.kind, f.link, f.from, f.to)
+        if what == .Note {
+            app.cursor = .Pointer
+            let label = app.editor().whole.parts[part].text[from + 2..to - 1].clone()
+            let hint = ""
+            for b in app.editor().whole.parts[part].blocks { for level in b.path {
+                if level.kind == .Note && app.editor().whole.parts[part].text[level.label.from..level.label.to] == label && b.lines.len() > 0 { hint = plain_text(joined(app.editor().whole.parts[part].text, b, " ")) }
+            } }
+            app.hint = move hint
+        }
+        if link > 0 { if app.ctrl || part > 0 { app.cursor = .Pointer }; if part == 0 { app.hint = app.t(.LinkHint) } }
+    }
+    if kind != .Block { return }
+    let b = app.editor().whole.parts[part].blocks[block]
+    if b.kind == .Heading {
+        if b.omitted && u.frag is .Some(k) && app.editor().page.laids[u.laid].frags[k].text == "⊘" { app.hint = app.t(.TocExcluded) }
+        for n in 0..app.editor().whole.entries.len() { let e = app.editor().whole.entries[n]; if e.part == part && e.block == block && e.kind == .Heading { app.glow = .Some(n) } }
+    }
+}
+
+priv fn App.right_button(mut app: App, x: f32, y: f32) needs { Metrics } {
+    let i = app.active
+    let (left, _) = app.column()
+    let under = app.under(x, y)
+    // The cursor goes there, unless what is selected was clicked.
+    let own = under is .Some(u) && (app.editor().source || (app.editor().page.laids[u.laid].part == 0 && app.editor().page.laids[u.laid].kind == .Block))
+    if own || app.editor().source {
+        let py = y + app.editor().scroll - PAGE_TOP
+        if app.tabs[i].editor.place_near(x - left, py, mut app.set) is .Some(at) {
+            let s = app.editor().selection()
+            if !(s.from < s.to && at >= s.from && at <= s.to) { app.tabs[i].editor.go(at, false); app.leave_hole(); app.refresh() }
+        }
+    }
+    let again = app.under(x, y)
+    let (laid, frag): (Option<u64>, Option<u64>) = match again { .Some(u) => (.Some(u.laid), u.frag), .None => (.None, .None) }
+    app.context_menu(app.left_w() + x, TOP + y, laid, frag)
+}
+
+/// Recent documents that are not open now, for an empty page.
+pub fn App.recent_shown(app: App) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in app.session.recent {
+        let open = false
+        for t in app.tabs { if path_key(t.editor.path) == path_key(r) { open = true } }
+        if !open { out.push(r.clone()) }
+    }
+    out
+}
+pub const RECENT_TOP: f32 = 160.0
+pub const RECENT_H: f32 = 40.0
+priv fn App.recent_at(app: App, x: f32, y: f32) -> Option<str> {
+    let list = app.recent_shown()
+    let w = std.num.min(560.0, app.area_w() - 48.0)
+    let left = (app.area_w() - w) / 2.0
+    if x < left || x > left + w || y < RECENT_TOP { return .None }
+    let n = ((y - RECENT_TOP) / RECENT_H).to_u64()
+    if n < list.len() { .Some(list[n].clone()) } else { .None }
+}
+
+pub fn App.on_term(mut app: App, e: ui.InputEvent) needs { ui.WindowHost } {
+    if app.terminal.list.is_empty() { return }
+    let t = app.terminal.active
+    match e.kind {
+        .Focus => { app.terminal.focused = true; app.page_focus = false }
+        .Blur => app.terminal.focused = false
+        .Text { text } => app.terminal.write(std.bytes.of_str(text))
+        .Wheel { dy, .. } => app.terminal.list[t].screen.scroll(.Delta(if dy < 0.0 { -3 } else { 3 }))
+        .Key { key, .. } => {
+            if e.mods.cmd && key is .Char { ch } && (ch == 'v' || ch == 'V') {
+                let text = read_clipboard(app.handle)
+                let bytes = app.terminal.list[t].screen.encode_paste(text)
+                app.terminal.write(bytes.view_of())
+                return
+            }
+            let .Some(own) = term_key(key) else { return }
+            let mods = vt.KeyMods { shift: e.mods.shift, alt: e.mods.opt, ctrl: e.mods.cmd }
+            let bytes = app.terminal.list[t].screen.encode_key(vt.KeyEvent { key: own, mods }, .None)
+            app.terminal.write(bytes.view_of())
+        }
+        _ => {}
+    }
+}

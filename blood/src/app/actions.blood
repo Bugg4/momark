@@ -1,0 +1,860 @@
+/// What each command does.
+namespace momark
+
+pub fn App.start_tab(mut app: App, path: str, loaded: Loaded, opener: u64 = 0) -> Tab needs { std.sys.Fs } {
+    let editor = Editor.open(path, loaded.text)
+    editor.chapters = load_chapters(loaded.text, path)
+    editor.read()
+    let tab = Tab { id: app.next_id, editor: move editor, saved: loaded.text.clone(), crlf: loaded.crlf, bom: loaded.bom, modified: loaded.modified, opener }
+    app.next_id += 1
+    tab
+}
+
+pub fn App.select(mut app: App, index: u64) {
+    if index >= app.tabs.len() { return }
+    if index != app.active { app.dialog = .None; app.finding = false; app.marks.clear(); app.flash.clear() }
+    app.active = index
+    app.menu = .None
+    app.glow = .None
+    app.focus = .Some(page_id())
+    app.checked = 0
+    app.session_due = app.now + 300000000
+}
+
+pub fn App.index_of(app: App, id: u64) -> Option<u64> {
+    for i in 0..app.tabs.len() { if app.tabs[i].id == id { return .Some(i) } }
+    .None
+}
+
+/// Show a file: in its tab if it is open, else in place of a blank tab or in a new one.
+pub fn App.open_path(mut app: App, path: str, beside: bool = false) needs { std.sys.Fs } {
+    for i in 0..app.tabs.len() {
+        if !app.tabs[i].editor.path.is_empty() && path_key(app.tabs[i].editor.path) == path_key(path) { app.select(i); return }
+    }
+    let read = try load_file(path)
+    let .Ok(loaded) = read else {
+        app.session.recent.retain { p => p != path }
+        app.tell(app.t(.OpenFailed), path)
+        return
+    }
+    app.remember(path)
+    if app.tabs.len() > 0 && app.tab().blank() {
+        let tab = app.start_tab(path, loaded)
+        app.tabs[app.active] = move tab
+        app.select(app.active)
+        return
+    }
+    let opener = if beside && app.tabs.len() > 0 { app.tab().id } else { 0 }
+    let tab = app.start_tab(path, loaded, opener)
+    let at = if beside { std.num.min(app.active + 1, app.tabs.len()) } else { app.tabs.len() }
+    let _ = try app.tabs.insert(at, move tab)
+    app.select(at)
+}
+
+/// Open a document, converting it first if it is of Word.
+pub fn App.open_file(mut app: App, path: str) needs { std.sys.Fs, Chooser } {
+    if extension(path) == "docx" { app.convert(path) } else { app.open_path(path) }
+}
+
+priv fn App.remember(mut app: App, path: str) {
+    app.session.recent.retain { p => path_key(p) != path_key(path) }
+    let _ = try app.session.recent.insert(0, path.clone())
+    app.session.recent.truncate(10)
+    app.session_due = app.now + 300000000
+}
+
+pub fn App.write_session(mut app: App) needs { std.sys.Fs } {
+    let tabs: Vec<SavedTab> = []
+    let active: u64 = 0
+    for i in 0..app.tabs.len() {
+        let t = app.tabs[i]
+        if t.blank() { continue }
+        if i == app.active { active = tabs.len() }
+        tabs.push(SavedTab { path: t.editor.path.clone(), draft: if t.editor.path.is_empty() { t.editor.text.clone() } else { "" }, cursor: t.editor.head, scroll: t.editor.scroll.to_u64() })
+    }
+    app.session.tabs = move tabs
+    app.session.active = active
+    save_session(app.folder, app.session)
+    app.session_due = 0
+}
+
+/// Open again what was open the last time, except files that are gone.
+pub fn App.restore(mut app: App) needs { std.sys.Fs } {
+    let saved = app.session.tabs.clone()
+    let active: u64 = 0
+    for i in 0..saved.len() {
+        let s = saved[i]
+        let loaded = Loaded { text: "", crlf: std.os.windows() }
+        if !s.path.is_empty() {
+            let read = try load_file(s.path)
+            let .Ok(found) = read else { continue }
+            loaded = Loaded { text: found.text.clone(), crlf: found.crlf, bom: found.bom, modified: found.modified }
+        }
+        let tab = app.start_tab(s.path, loaded)
+        if s.path.is_empty() { tab.editor = Editor.open("", s.draft) }
+        let at = std.text.floor_char_boundary(tab.editor.text, std.num.min(s.cursor, tab.editor.text.len()))
+        if at >= body_start(tab.editor.text) { tab.editor.go(at, false) }
+        tab.editor.scroll = s.scroll.to_f32()
+        if i == app.session.active { active = app.tabs.len() }
+        app.tabs.push(move tab)
+    }
+    app.active = std.num.min(active, if app.tabs.is_empty() { 0 } else { app.tabs.len() - 1 })
+}
+
+// Saving
+
+/// Suggest the first heading as file name, as word processors do.
+priv fn App.suggested_name(app: App) -> str {
+    for e in app.editor().whole.entries {
+        if e.kind != .Heading || is_blank(e.text) { continue }
+        let out = ""
+        for c in e.text.chars() { let n: u32 = c; if n < 128 && "\\/:*?\"<>|`[]".contains(std.text.from_scalar(n)) { continue }; if out.len() < 60 { out.push_char(c) } }
+        return "${out.trim()}.md"
+    }
+    "${app.t(.Untitled)}.md"
+}
+
+priv fn App.home(app: App) -> str needs { std.sys.Env } {
+    if !app.editor().path.is_empty() { return folder_of(app.editor().path) }
+    for r in app.session.recent { return folder_of(r) }
+    std.sys.Env.var("HOME") ?? std.sys.Env.var("USERPROFILE") ?? "/"
+}
+
+priv fn App.ask_file(mut app: App, title: Say, start: str, kind: FileKind, asking: Asking, save: bool = false, many: bool = false) needs { Chooser } {
+    if app.waiting { return }
+    if Chooser.ask(FileQuestion { title: app.t(title).clone().replace("…", "").clone(), start: start.clone(), kind, save, many }) {
+        app.waiting = true
+        app.asking = asking.clone()
+    } else { app.tell(app.t(title), "zenity") }
+}
+
+/// Save the document on screen, then go on with what needed it.
+pub fn App.save(mut app: App, as_new: bool, then: Then) needs { std.sys.Fs, std.sys.Env, Chooser, Metrics, ui.WindowHost } {
+    let path = app.editor().path.clone()
+    if path.is_empty() || as_new {
+        let start = if path.is_empty() { "${app.home()}/${app.suggested_name()}" } else { path.clone() }
+        app.ask_file(.SaveAs, start, .Markdown, .SaveTo { tab: app.tab().id, then: then.clone() }, true)
+        return
+    }
+    // Changes made by other programs are never replaced without asking.
+    let now = modified_at(path) ?? app.tab().modified
+    if now != app.tab().modified {
+        app.asking = .Overwrite { tab: app.tab().id, then: then.clone() }
+        app.dialog = .Message { title: app.with(.ChangedTitle, "name", base_name(path)), detail: app.t(.ChangedDetail), buttons: [app.t(.Overwrite), app.t(.Cancel)] }
+        return
+    }
+    if app.write(app.active, path) { app.go_on(then) }
+}
+
+priv fn App.write(mut app: App, index: u64, path: str) -> bool needs { std.sys.Fs } {
+    let old = app.tabs[index].editor.path.clone()
+    let moved = !old.is_empty() && path_key(old) != path_key(path)
+    let text = if moved { rebase(app.tabs[index].editor.text, old, path) } else { app.tabs[index].editor.text.clone() }
+    let done = try save_file(path, text, app.tabs[index].crlf, app.tabs[index].bom)
+    let .Ok(modified) = done else { app.tell(app.t(.SaveFailed), path); return false }
+    if moved || old.is_empty() {
+        if moved { let head = app.tabs[index].editor.head; let n = app.tabs[index].editor.text.len(); app.tabs[index].editor.replace(0, n, text, std.text.floor_char_boundary(text, std.num.min(head, text.len()))) }
+        app.tabs[index].editor.path = path.clone()
+    }
+    app.tabs[index].saved = move text
+    app.tabs[index].modified = modified
+    app.tabs[index].due = 0
+    app.autosave_failed = false
+    app.remember(path)
+    app.reload_chapters()
+    true
+}
+
+/// A document with a file saves itself. This never asks anything.
+pub fn App.autosave(mut app: App, index: u64) needs { std.sys.Fs } {
+    let path = app.tabs[index].editor.path.clone()
+    if path.is_empty() || !app.tabs[index].dirty() || app.asking != .None { return }
+    let good = false
+    if (modified_at(path) ?? 0) == app.tabs[index].modified {
+        let text = app.tabs[index].editor.text.clone()
+        let done = try save_file(path, text, app.tabs[index].crlf, app.tabs[index].bom)
+        if done is .Ok(modified) { app.tabs[index].saved = move text; app.tabs[index].modified = modified; good = true }
+    }
+    app.tabs[index].due = 0
+    if !good && !app.autosave_failed { app.autosave_failed = true; app.say(app.t(.AutosaveFailed)) }
+    if good { app.reload_chapters() }
+}
+
+/// Read the chapters again, in all tabs: one of them may be what was just saved.
+pub fn App.reload_chapters(mut app: App) needs { std.sys.Fs } {
+    for i in 0..app.tabs.len() {
+        let chapters = load_chapters(app.tabs[i].editor.text, app.tabs[i].editor.path)
+        let same = chapters.len() == app.tabs[i].editor.chapters.len()
+        for key in chapters.keys_view() { if same && chapters.lookup(key) != app.tabs[i].editor.chapters.lookup(key) { same = false } }
+        if same { continue }
+        app.tabs[i].editor.chapters = move chapters
+        app.tabs[i].editor.read()
+    }
+}
+
+/// Other programs may have changed the document or its chapters.
+pub fn App.check_files(mut app: App) needs { std.sys.Fs } {
+    let i = app.active
+    let path = app.tabs[i].editor.path.clone()
+    if path.is_empty() { return }
+    if !app.tabs[i].dirty() && (modified_at(path) ?? app.tabs[i].modified) != app.tabs[i].modified {
+        let read = try load_file(path)
+        if read is .Ok(loaded) {
+            app.tabs[i].modified = loaded.modified
+            if loaded.text != app.tabs[i].editor.text {
+                let head = std.text.floor_char_boundary(loaded.text, std.num.min(app.tabs[i].editor.head, loaded.text.len()))
+                let n = app.tabs[i].editor.text.len()
+                app.tabs[i].editor.replace(0, n, loaded.text, head)
+                app.tabs[i].saved = loaded.text.clone()
+            }
+        }
+    }
+    app.reload_chapters()
+}
+
+/// What had to wait for the document to have a file.
+priv fn App.go_on(mut app: App, then: Then) needs { std.sys.Fs, std.sys.Env, Chooser, Metrics, ui.WindowHost } {
+    let home = "${app.home()}/"
+    match then {
+        .Nothing => {}
+        .Export => app.ask_file(.Export, "$home${stem(app.editor().path)} (${app.t(.ExportSuffix)}).md", .Markdown, .ExportTo, true)
+        .Chapters => app.ask_file(.ImportChapter, home, .Markdown, .PickChapters, false, true)
+        .Picture => app.ask_file(.Image, home, .Pictures, .PickPicture)
+        .PastePicture => app.paste_picture()
+        .Close { tabs, all } => app.close_tabs(tabs, all)
+    }
+}
+
+/// Relative addresses need a folder to be relative to.
+priv fn App.when_saved(mut app: App, then: Then) needs { std.sys.Fs, std.sys.Env, Chooser, Metrics, ui.WindowHost } {
+    if !app.editor().path.is_empty() { app.go_on(then); return }
+    app.asking = .SaveFirst { then: then.clone() }
+    app.dialog = .Message { title: app.t(.SaveFirstTitle), detail: app.t(.SaveFirstDetail), buttons: [app.t(.Save), app.t(.Cancel)] }
+}
+
+/// Close some tabs, asking first about each unsaved one; `all` closes the window with them.
+pub fn App.close_tabs(mut app: App, tabs: Vec<u64>, all: bool) {
+    for id in tabs {
+        let .Some(i) = app.index_of(id) else { continue }
+        if !app.tabs[i].dirty() { continue }
+        app.select(i)
+        app.asking = .CloseTabs { tabs: tabs.clone(), all }
+        app.dialog = .Message { title: app.with(.UnsavedTitle, "name", app.name_of(app.tabs[i])), detail: app.t(.UnsavedDetail), buttons: [app.t(.Save), app.t(.DontSave), app.t(.Cancel)] }
+        return
+    }
+    if all || app.tabs.len() <= tabs.len() { app.ended = true; return }
+    for id in tabs {
+        let .Some(i) = app.index_of(id) else { continue }
+        let path = app.tabs[i].editor.path.clone()
+        let opener = app.tabs[i].opener
+        let _ = try app.tabs.remove(i)
+        if !path.is_empty() { app.closed.push(move path) }
+        let next = if i < app.active { app.active - 1 } else if i > app.active { app.active } else if app.index_of(opener) is .Some(k) { k } else { std.num.min(i, app.tabs.len() - 1) }
+        app.active = app.tabs.len()
+        app.select(next)
+    }
+}
+
+/// The buttons of a question, from the first.
+priv fn App.answer(mut app: App, button: u64) needs { std.sys.Fs, std.sys.Env, Chooser, Metrics, ui.WindowHost } {
+    let asking = std.mem.replace(mut app.asking, Asking.None)
+    app.dialog = .None
+    app.focus = .Some(page_id())
+    match asking {
+        .CloseTabs { tabs, all } => {
+            if button == 0 { app.save(false, .Close { tabs: tabs.clone(), all }) }
+            if button == 1 {
+                // The text goes, also from what is remembered.
+                let i = app.active
+                if app.tabs[i].editor.path.is_empty() { app.tabs[i].editor = Editor.open("", "") } else { app.tabs[i].editor.text = app.tabs[i].saved.clone(); app.tabs[i].editor.read() }
+                app.tabs[i].saved = app.tabs[i].editor.text.clone()
+                app.close_tabs(tabs, all)
+            }
+        }
+        .Overwrite { tab, then } => {
+            if button == 0 && app.index_of(tab) is .Some(i) {
+                let path = app.tabs[i].editor.path.clone()
+                if app.write(i, path) { app.go_on(then) }
+            }
+        }
+        .SaveFirst { then } => if button == 0 { app.save(false, then) }
+        _ => {}
+    }
+}
+
+/// The files that were chosen.
+pub fn App.chosen(mut app: App, files: Vec<str>) needs { std.sys.Fs, std.sys.Env, Chooser, Metrics, ui.WindowHost } {
+    let asking = std.mem.replace(mut app.asking, Asking.None)
+    app.waiting = false
+    app.focus = .Some(page_id())
+    if files.is_empty() { return }
+    match asking {
+        .OpenFiles => for f in files { app.open_file(f) }
+        .PickWord => app.convert(files[0])
+        .SaveTo { tab, then } => {
+            let .Some(i) = app.index_of(tab) else { return }
+            let path = if is_markdown(files[0]) { files[0].clone() } else { "${files[0]}.md" }
+            if app.write(i, path) { app.go_on(then) }
+        }
+        .ExportTo => app.export(if is_markdown(files[0]) { files[0].clone() } else { "${files[0]}.md" })
+        .PickChapters => {
+            let own = app.editor().path.clone()
+            let lines: Vec<str> = []
+            for f in files {
+                if path_key(f) == path_key(own) { app.say(app.t(.ImportSelf)); continue }
+                lines.push("!include [${stem(f)}](${encode_url(relative_from(own, f))})")
+            }
+            if lines.is_empty() { return }
+            let text = std.text.join(lines, "\n\n")
+            app.tabs[app.active].editor.insert_block(text, text.len(), true)
+            app.reload_chapters()
+            if !app.editor().source { app.tabs[app.active].editor.picked = app.editor().block_at(app.editor().head) }
+        }
+        .PickPicture => {
+            let own = app.editor().path.clone()
+            app.tabs[app.active].editor.insert_pictures([Picture { url: encode_url(relative_from(own, files[0])), alt: stem(files[0]), span: Span {} }])
+        }
+        .WordTo { source } => app.convert_to(source, if is_markdown(files[0]) { files[0].clone() } else { "${files[0]}.md" })
+        _ => {}
+    }
+}
+
+priv fn App.export(mut app: App, target: str) needs { std.sys.Fs } {
+    // Over an open document or a chapter it would destroy the original.
+    for t in app.tabs { if !t.editor.path.is_empty() && path_key(t.editor.path) == path_key(target) { app.tell(app.t(.SaveFailed), base_name(target)); return } }
+    for p in app.editor().whole.parts { if path_key(p.path) == path_key(target) { app.tell(app.t(.SaveFailed), base_name(target)); return } }
+    let out = export_file(app.editor().whole, target, app.t(.Toc))
+    let done = try save_file(target, out.text, std.os.windows(), false)
+    if !(done is .Ok(_)) { app.tell(app.t(.SaveFailed), target); return }
+    if out.problems.is_empty() { return }
+    let lines: Vec<str> = []
+    for p in out.problems { lines.push(app.with(if p.problem == .Loop { .ProblemLoop } else { .ProblemMissing }, "url", p.url)) }
+    app.tell(app.t(.ExportProblems), std.text.join(lines, "\n"))
+}
+
+/// Pasted pictures are stored in an "images" folder next to the document.
+priv fn App.paste_picture(mut app: App) needs { std.sys.Fs, Chooser } {
+    let .Some(bytes) = Chooser.copied_picture() else { return }
+    let path = app.editor().path.clone()
+    let folder = std.path.join(folder_of(path), "images").clone()
+    let n: u64 = 1
+    while file_exists("$folder/${stem(path)}-$n.png") { n += 1 }
+    let file = "$folder/${stem(path)}-$n.png"
+    let done = try {
+        std.sys.Fs.make_dir_all(folder)?
+        std.sys.Fs.write(file, bytes.clone())?
+    }
+    if !(done is .Ok(_)) { app.tell(app.t(.SaveFailed), file); return }
+    app.tabs[app.active].editor.insert_pictures([Picture { url: encode_url(relative_from(path, file)), alt: stem(file), span: Span {} }])
+}
+
+pub fn App.open_link(mut app: App, url: str, from: str) needs { std.sys.Fs, Chooser } {
+    let low = lower(url)
+    if low.starts_with("http://") || low.starts_with("https://") || low.starts_with("mailto:") { Chooser.open_url(url); return }
+    if byte_at(url, 0) == '#' {
+        // A heading of this document.
+        let slugs = Slugger {}
+        for i in 0..app.editor().whole.entries.len() {
+            let e = app.editor().whole.entries[i]
+            if e.kind == .Heading && "#${slugs.next(e.text)}" == decode_url(url) { app.reveal(i); return }
+        }
+        return
+    }
+    if is_external(url) { return }
+    let base: Option<str> = if from.is_empty() { .None } else { .Some(from.clone()) }
+    let .Some(path) = resolve_from(base, url) else { return }
+    // Never launch other files from a link: just show where they are.
+    if is_markdown(path) { app.open_path(path, true) } else { Chooser.show_file(path) }
+}
+
+/// Scroll to an entry of the contents, and light it up.
+pub fn App.reveal(mut app: App, entry: u64) {
+    if entry >= app.editor().whole.entries.len() { return }
+    let e = app.editor().whole.entries[entry]
+    let (part, block) = (e.part, e.block)
+    if app.editor().source {
+        // Chapters are where they are imported.
+        let at = part
+        let own = block
+        while at > 0 {
+            let up = app.editor().whole.parts[at].parent
+            for s in app.editor().whole.steps { if s.kind == .Open && s.part == at { own = s.block } }
+            at = up
+        }
+        let place = app.editor().whole.parts[0].blocks[own].span.from
+        app.tabs[app.active].editor.go(place, false)
+        for laid in app.editor().page.laids { if laid.origin <= place && place <= laid.origin + 100000 && laid.lines.len() > 0 && laid.lines[laid.lines.len() - 1].to >= place { app.scroll_to(laid.y); break } }
+        return
+    }
+    let found: Option<u64> = .None
+    for i in 0..app.editor().page.laids.len() { let l = app.editor().page.laids[i]; if l.part == part && l.block == block && l.kind == .Block { found = .Some(i); break } }
+    let .Some(i) = found else { return }
+    let y = app.editor().page.laids[i].y
+    app.scroll_to(y)
+    app.light_up(i)
+    if part == 0 {
+        let b = app.editor().whole.parts[0].blocks[block]
+        if b.lines.len() > 0 { let at = b.lines[b.lines.len() - 1].to; app.tabs[app.active].editor.go(at, false) }
+    }
+}
+
+pub fn App.scroll_to(mut app: App, y: f32) { app.tabs[app.active].editor.scroll = std.num.clamp(PAGE_TOP + y - 60.0, 0.0, app.scroll_most()) }
+
+/// Light up a block for a moment.
+pub fn App.light_up(mut app: App, laid: u64) {
+    app.flash.clear()
+    for l in app.tabs[app.active].editor.page.laids[laid].lines { app.flash.push(Mark { laid, x: l.x - 3.0, y: l.y, w: l.w + 6.0, h: l.h }) }
+    app.flash_until = app.now + 1400000000
+}
+
+/// From a number in the text to its note, and from one in the list to the text.
+pub fn App.follow_note(mut app: App, part: u64, label: str, to_text: bool) {
+    let i = app.active
+    let found: Option<(u64, u64)> = .None
+    for n in 0..app.tabs[i].editor.page.laids.len() {
+        let laid = app.tabs[i].editor.page.laids[n]
+        if laid.part != part || laid.kind == .Open || found.is_some() { continue }
+        let p = app.tabs[i].editor.whole.parts[part]
+        if to_text {
+            if in_note(p.blocks[laid.block]) { continue }
+            for k in 0..laid.frags.len() { if laid.frags[k].kind == .Note && p.text[laid.frags[k].from..laid.frags[k].to] == "[^$label]" { found = .Some((n, k)); break } }
+        } else {
+            for level in p.blocks[laid.block].path { if level.kind == .Note && p.text[level.label.from..level.label.to] == label { found = .Some((n, 0)) } }
+        }
+    }
+    let .Some(place) = found else { return }
+    let laid = app.tabs[i].editor.page.laids[place.0]
+    let y = laid.y
+    let marks: Vec<Mark> = []
+    let caret: Option<u64> = .None
+    if to_text {
+        // The word before the number, or the whole phrase if it has a format.
+        let f = laid.frags[place.1]
+        y += f.y - 40.0
+        caret = .Some(f.to)
+        let k = place.1
+        while k > 0 {
+            k -= 1
+            let b = laid.frags[k]
+            if b.kind == .Label || (b.kind == .Space && laid.frags[place.1 - 1].style == 0) || b.style != laid.frags[place.1 - 1].style { break }
+            marks.push(Mark { laid: place.0, x: b.x - 1.0, y: b.y - b.size * 1.05, w: b.w + 2.0, h: b.size * 1.4 })
+        }
+    } else {
+        for l in laid.lines { marks.push(Mark { laid: place.0, x: l.x - 3.0, y: l.y, w: l.w + 6.0, h: l.h }) }
+        if laid.lines.len() > 0 { caret = .Some(laid.lines[laid.lines.len() - 1].to) }
+    }
+    if part == 0 && caret is .Some(at) { app.tabs[i].editor.go(at, false) }
+    let seen = app.tabs[i].editor.scroll
+    let top = PAGE_TOP + y
+    if top < seen + 20.0 || top > seen + app.area_h() - 80.0 { app.scroll_to(y - app.area_h() / 3.0) }
+    app.flash = move marks
+    app.flash_until = app.now + 1400000000
+}
+
+// Settings of the document
+
+pub fn App.set_settings(mut app: App, settings: DocSettings) {
+    let e = app.editor()
+    let from = e.main().from
+    let front = write_settings(e.text[0..from].clone(), settings)
+    let shift_by = front.len().to_i64() - from.to_i64()
+    let anchor = (e.anchor.to_i64() + shift_by).to_u64()
+    let head = (e.head.to_i64() + shift_by).to_u64()
+    if front == e.text[0..from] { return }
+    app.tabs[app.active].editor.replace_selecting(0, from, front, anchor, head)
+}
+
+// Finding
+
+/// Look for the text in all that is shown, ignoring capitals and accents.
+pub fn App.look_for(mut app: App) needs { Metrics } {
+    app.refresh()
+    let i = app.active
+    let wanted = "${app.query} ${app.tabs[i].editor.version} ${app.tabs[i].editor.look.width.to_u64()} ${app.tabs[i].editor.source}"
+    if wanted == app.marks_for { return }
+    app.marks_for = move wanted
+    app.marks.clear()
+    let query = fold(app.query)
+    if query.is_empty() { return }
+    for n in 0..app.tabs[i].editor.page.laids.len() {
+        // The text of the block, and the frag and place that each of its bytes comes from.
+        let text = ""
+        let from: Vec<(u64, u64, u64)> = []
+        for line in app.tabs[i].editor.page.laids[n].lines {
+            for k in line.first..line.last {
+                let f = app.tabs[i].editor.page.laids[n].frags[k]
+                if f.kind != .Text && f.kind != .Space { if f.kind == .Image { text.push("\u{fffc}"); for _ in 0..3 { from.push((k, 0, 0)) } }; continue }
+                let at: u64 = 0
+                let whole = if f.exact { std.num.min(f.to - f.from, f.text.len()) } else { f.text.len() }
+                while at < whole {
+                    let next = next_char(f.text, at)
+                    let letter = fold(f.text[at..next])
+                    for _ in 0..letter.len() { from.push((k, at, next)) }
+                    text.push(letter)
+                    at = next
+                }
+            }
+        }
+        let at: u64 = 0
+        while std.text.find_sub_in(text, at, text.len(), query) is .Some(hit) {
+            let boxes: Vec<Mark> = []
+            let k = hit
+            while k < hit + query.len() {
+                let frag = from[k].0
+                let start = from[k].1
+                let end = from[k].2
+                while k < hit + query.len() && from[k].0 == frag { end = from[k].2; k += 1 }
+                let f = app.tabs[i].editor.page.laids[n].frags[frag]
+                let x = f.x + app.set.fonts.width(f.text[0..start], f.size, f.face)
+                let w = if f.kind == .Space { f.w } else { app.set.fonts.width(f.text[start..end], f.size, f.face) }
+                boxes.push(Mark { laid: n, x, y: f.y - f.size * 1.05, w, h: f.size * 1.4 })
+            }
+            app.marks.push(move boxes)
+            at = hit + query.len()
+        }
+    }
+    if app.mark >= app.marks.len() { app.mark = 0 }
+}
+
+pub fn App.show_mark(mut app: App) {
+    if app.mark >= app.marks.len() { return }
+    let m = app.marks[app.mark][0]
+    let y = app.editor().page.laids[m.laid].y + m.y
+    let seen = app.editor().scroll
+    if PAGE_TOP + y < seen + 60.0 || PAGE_TOP + y + m.h > seen + app.area_h() - 30.0 { app.scroll_to(y - app.area_h() / 3.0) }
+}
+/// The first match from the cursor on.
+priv fn App.nearest_mark(mut app: App) {
+    let e = app.editor()
+    let own: u64 = 0
+    if e.line_of(e.selection().from) is .Some(f) { own = f.0 }
+    let best: u64 = 0
+    for k in 0..app.marks.len() { if app.marks[k][0].laid >= own { best = k; break } }
+    app.mark = best
+}
+
+// Word
+
+priv fn App.convert(mut app: App, source: str) needs { std.sys.Fs, Chooser } {
+    let bytes = std.sys.Fs.read(source) ?? []
+    let made = try momark.docx.convert(bytes)
+    if made is .Ok(_) {
+        app.ask_file(.ImportSaveAs, "${folder_of(source)}/${stem(source)}.md", .Markdown, .WordTo { source: source.clone() }, true)
+    } else { app.tell(app.with(.ImportFailed, "name", base_name(source)), app.t(.ImportFailedDetail)) }
+}
+
+priv fn App.convert_to(mut app: App, source: str, target: str) needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read(source) ?? []
+    let made = try momark.docx.convert(bytes)
+    let .Ok(doc) = made else { return }
+    // Next to the document, like the pictures that are pasted; never over other files.
+    let folder = std.path.join(folder_of(target), "images").clone()
+    let addresses: Vec<str> = []
+    let n: u64 = 1
+    let text = doc.text.clone()
+    let done = try {
+        if doc.pictures.len() > 0 { std.sys.Fs.make_dir_all(folder)? }
+        for p in doc.pictures {
+            while file_exists("$folder/${stem(target)}-$n.${p.extension}") { n += 1 }
+            let name = "${stem(target)}-$n.${p.extension}"
+            std.sys.Fs.write("$folder/$name", p.bytes.clone())?
+            addresses.push(encode_url("images/$name"))
+            n += 1
+        }
+        // The last first: "picture-1" is also the start of "picture-10".
+        let k = addresses.len()
+        while k > 0 { k -= 1; text = text.clone().replace("momark-picture-${k + 1}.", addresses[k]).clone() }
+        let _ = save_file(target, text, std.os.windows(), false)?
+    }
+    if !(done is .Ok(_)) { app.tell(app.t(.SaveFailed), target); return }
+    app.open_path(target)
+    if doc.notes.is_empty() { return }
+    let lines: Vec<str> = [app.t(.ImportCheck)]
+    for note in doc.notes { lines.push("• ${app.with(note.what, "count", "${note.count}")}") }
+    app.tell(app.with(.ImportDone, "name", base_name(source)), std.text.join(lines, "\n"))
+}
+
+/// Run a command.
+pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Chooser, Metrics, ui.WindowHost } {
+    let i = app.active
+    if !(command is .OpenMenu(_)) { app.menu = .None }
+    let follow = true
+    match command {
+        .NewTab => { let tab = app.start_tab("", Loaded { text: "", crlf: std.os.windows() }); app.tabs.push(move tab); app.select(app.tabs.len() - 1) }
+        .NewWindow => {
+            let path = std.sys.Process.self_path() ?? ""; if !path.is_empty() { start_window(path) }
+        }
+        .Open => app.ask_file(.Open, "${app.home()}/", .Documents, .OpenFiles, false, true)
+        .OpenFile(path) => app.open_file(path)
+        .ClearRecent => { app.session.recent.clear(); app.session_due = app.now }
+        .ImportWord => app.ask_file(.ImportMenu, "${app.home()}/", .Word, .PickWord)
+        .Reopen => { let last = try app.closed.pop(); if last is .Ok(path) { app.open_path(path) } }
+        .Save => app.save(false, .Nothing)
+        .SaveAs => app.save(true, .Nothing)
+        .Export => app.when_saved(.Export)
+        .CloseTab(id) => app.close_tabs([id], false)
+        .CloseActive => app.close_tabs([app.tabs[i].id], false)
+        .CloseWindow => { let all: Vec<u64> = [t.id for t in app.tabs]; app.close_tabs(all, true) }
+        .SelectTab(id) => if app.index_of(id) is .Some(k) { app.select(k) }
+        .NextTab => app.select((i + 1) % app.tabs.len())
+        .PreviousTab => app.select((i + app.tabs.len() - 1) % app.tabs.len())
+        .TabNumber(n) => app.select(n - 1)
+        .LastTab => app.select(app.tabs.len() - 1)
+        .MoveTab(right) => {
+            let to = if right { i + 1 } else if i > 0 { i - 1 } else { return }
+            if to < app.tabs.len() {
+                let own = try app.tabs.remove(i)
+                match move own { .Ok(tab) => { let _ = try app.tabs.insert(to, move tab); app.active = to }, .Err(_) => {} }
+            }
+        }
+        .Undo => { let _ = app.tabs[i].editor.undo_last() }
+        .Redo => { let _ = app.tabs[i].editor.redo_last() }
+        .Copy | .Cut => {
+            let text = app.copied()
+            if !text.is_empty() {
+                let _ = ui.WindowHost.clipboard_write(app.handle, std.bytes.of_str(text))
+                if command == .Cut { if app.tabs[i].editor.picked is .Some(b) { app.tabs[i].editor.remove_block(b) } else { app.tabs[i].editor.delete_range(app.tabs[i].editor.selection()) } }
+            }
+        }
+        .Paste | .PastePlain => {
+            let text = read_clipboard(app.handle)
+            if text.is_empty() { if command == .Paste { app.when_saved(.PastePicture) } } else { app.tabs[i].editor.paste(text) }
+        }
+        .SelectAll => {
+            let from = app.editor().edge(false)
+            let to = app.editor().edge(true)
+            app.tabs[i].editor.anchor = from
+            app.tabs[i].editor.head = to
+            app.tabs[i].editor.picked = .None
+            follow = false
+        }
+        .Find => {
+            let s = app.editor().selection()
+            if s.to > s.from && s.to - s.from <= 100 && !app.editor().text[s.from..s.to].contains("\n") { app.query = plain_text(app.editor().text[s.from..s.to]) }
+            app.finding = true
+            app.marks_for = ""
+            app.look_for()
+            app.nearest_mark()
+            app.show_mark()
+            app.focus = .Some(ui.key(ROOT).child("app").child("body").child("page").child("find").child("query"))
+            follow = false
+        }
+        .FindNext | .FindPrevious => {
+            if app.marks.len() > 0 { app.mark = (app.mark + (if command == .FindNext { 1 } else { app.marks.len() - 1 })) % app.marks.len(); app.show_mark() }
+            follow = false
+        }
+        .FindClose => { app.finding = false; app.marks.clear(); app.marks_for = ""; app.focus = .Some(page_id()); follow = false }
+        .Settings => { app.dialog = .Settings; app.search = ""; if app.fonts.is_empty() { app.fonts = system_fonts() }; app.focus = .Some(ui.key(ROOT).child("dialog").child("box").child("side").child("search")) }
+        .Category(n) => { app.category = n; app.search = "" }
+        .CloseDialog => {
+            if app.dialog is .Message { buttons, .. } { let last = buttons.len() - 1; app.answer(last) }
+            app.dialog = .None
+            app.wrong = false
+            app.focus = .Some(page_id())
+        }
+        .Submit => app.submit()
+        .Answer(n) => app.answer(n)
+        .ToggleSource => app.show_source(!app.tabs[i].editor.source)
+        .ShowSource(on) => app.show_source(on)
+        .ToggleContents => { app.session.contents_open = !app.session.contents_open; app.session_due = app.now }
+        .ToggleImports => { app.session.imports_open = !app.session.imports_open; app.session_due = app.now }
+        .Terminal => {
+            if app.terminal.open && app.terminal.focused { app.terminal.open = false; app.terminal.focused = false; app.focus = .Some(page_id()) } else {
+                app.terminal.open = true
+                app.terminal.focused = true
+                if app.terminal.list.is_empty() { app.terminal.start(app.home(), app.width) }
+                if app.session.autosave > 0 { app.autosave(i) }
+                app.focus = .Some(term_id())
+            }
+        }
+        .TerminalNew => { app.terminal.start(app.home(), app.width); app.focus = .Some(term_id()) }
+        .TerminalShow(n) => { app.terminal.active = n; app.focus = .Some(term_id()) }
+        .TerminalClose(id) => for t in mut app.terminal.list { if t.id == id { t.closing = true } }
+        .ZoomIn | .ZoomOut | .ZoomReset => {
+            app.session.zoom = match command { .ZoomIn => std.num.min(app.session.zoom + 1, 10), .ZoomOut => std.num.max(app.session.zoom - 1, -10), _ => 0 }
+            app.session_due = app.now
+        }
+        .Language(locale) => {
+            app.locale = locale
+            app.session.language = if locale == .It { "it" } else { "en" }
+            app.look_version += 1
+            app.session_due = app.now
+        }
+        .Justify(on) => { let s = app.editor().whole.settings.clone(); s.justify = on; app.set_settings(s) }
+        .Font(name) => { let s = app.editor().whole.settings.clone(); s.font = name.clone(); app.set_settings(s) }
+        .TocDepth(n) => { let s = app.editor().whole.settings.clone(); s.toc.depth = n; app.set_settings(s) }
+        .TocOwn(on) => { let s = app.editor().whole.settings.clone(); s.toc.own = on; app.set_settings(s) }
+        .TocPictures(on) => { let s = app.editor().whole.settings.clone(); s.toc.pictures = on; app.set_settings(s) }
+        .NumberWith(pattern) => {
+            let s = app.editor().whole.settings.clone()
+            let from = app.number_from()
+            s.numbering = match pattern { .Some(p) => .Some(Numbering { pattern: p, from }), .None => .None }
+            app.set_settings(s)
+        }
+        .NumberFrom(n) => { let s = app.editor().whole.settings.clone(); if s.numbering is .Some(own) { s.numbering = .Some(Numbering { pattern: own.pattern, from: n }) }; app.set_settings(s) }
+        .Autosave(n) => { app.session.autosave = n; app.session_due = app.now }
+        .GoEntry(n) => { app.reveal(n); follow = false; app.focus = .Some(page_id()) }
+        .OpenPart(part) => { let path = app.editor().whole.parts[part].path.clone(); if app.editor().whole.parts[part].problem != .Missing { app.open_path(path, true) } }
+        .Fold(part) => { let key = "${app.tabs[i].id} ${app.editor().whole.parts[part].path} ${app.editor().whole.parts[part].parent}"; if !app.folded.remove(key) { let _ = app.folded.insert(move key) } }
+        .OpenMenu(menu) => app.open_menu(menu)
+        .CloseMenu | .None => { follow = false }
+        .OpenLinkAt => {
+            let e = app.editor()
+            if e.link_at(e.head) is .Some(f) { let url = e.main().inlines[f.0][f.1].links[f.2].url.clone(); let from = e.path.clone(); app.open_link(url, from) }
+        }
+        .Import => app.when_saved(.Chapters)
+        .Picture => app.when_saved(.Picture)
+        .Toc => app.tabs[i].editor.insert_block("[toc]", 5, true)
+        _ => if !app.editor().source { app.edit(command) }
+    }
+    if app.tabs.is_empty() || app.ended { return }
+    app.apply_font()
+    app.blink_from = app.now
+    if follow && app.dialog == .None && app.menu.is_none() { app.show_cursor() } else { app.refresh() }
+}
+
+priv fn start_window(path: str) needs { std.sys.Process } {
+    if std.os.windows() { let _ = try std.sys.Process.run_status(std.sys.Command.win_shell("cmd.exe", "start \"\" \"$path\" --new-window")); return }
+    let _ = run_quietly("/bin/sh", ["-c", "\"$$1\" --new-window >/dev/null 2>&1 &", "sh", path.clone()])
+}
+
+/// Commands that change the formatted text.
+priv fn App.edit(mut app: App, command: Command) {
+    let i = app.active
+    match command {
+        .Format(style) => app.tabs[i].editor.toggle(style)
+        .Heading(n) => app.tabs[i].editor.set_heading(n)
+        .List(kind) => app.tabs[i].editor.toggle_list(if kind == 1 { .Ordered } else { .Bullet }, kind == 2)
+        .Quote => app.tabs[i].editor.toggle_quote()
+        .CodeBlock => app.tabs[i].editor.toggle_code_block()
+        .Rule => { app.tabs[i].editor.insert_block("---", 3); app.tabs[i].editor.picked = app.editor().block_at(app.editor().head) }
+        .InsertTable => if app.editor().table_block().is_none() { app.tabs[i].editor.insert_table() }
+        .Table(edit) => app.tabs[i].editor.edit_table(edit)
+        .Link => {
+            let e = app.editor()
+            let existing = false
+            if e.link_at(e.head) is .Some(f) {
+                let link = e.main().inlines[f.0][f.1].links[f.2].clone()
+                app.field_a = plain_text(app.editor().text[link.text.from..link.text.to])
+                app.field_b = link.url.clone()
+                existing = true
+            } else {
+                let s = e.selection()
+                app.field_a = plain_text(app.editor().text[s.from..s.to])
+                app.field_b = ""
+            }
+            app.wrong = false
+            app.dialog = .Link { existing }
+            app.focus = .Some(ui.key(ROOT).child("dialog").child("box").child(if app.field_a.is_empty() { "a" } else { "b" }))
+        }
+        .RemoveLink => { let text = app.field_a.clone(); app.tabs[i].editor.set_link(text, ""); app.dialog = .None; app.focus = .Some(page_id()) }
+        .NoteAdd => { app.field_a = ""; app.dialog = .Note { label: "" }; app.focus = .Some(ui.key(ROOT).child("dialog").child("box").child("a")) }
+        .NoteEdit(label) => {
+            let found = app.editor().note_text(label)
+            if found is .Some(note) {
+                // One with several paragraphs is changed where it is listed.
+                if note.0.contains("\n") { app.follow_note(0, label, false); return }
+                app.field_a = note.0.clone()
+                app.dialog = .Note { label: label.clone() }
+                app.focus = .Some(ui.key(ROOT).child("dialog").child("box").child("a"))
+            }
+        }
+        .NoteRemove(label) => app.tabs[i].editor.remove_note(label)
+        .RemoveChapter(block) => app.tabs[i].editor.remove_block(block)
+        .Omit(block) => app.tabs[i].editor.toggle_comment(block, 1)
+        .Unnumber(block) => app.tabs[i].editor.toggle_comment(block, 2)
+        .PictureLabel(at) => if app.picture_from(at) is .Some(p) { app.field_a = p.alt.clone(); app.dialog = .Label { at }; app.focus = .Some(ui.key(ROOT).child("dialog").child("box").child("a")) }
+        .PictureOriginal(at) => if app.picture_from(at) is .Some(p) { let next = p.clone(); next.width = 0; app.tabs[i].editor.set_picture(at, next) }
+        _ => {}
+    }
+}
+
+pub fn App.picture_from(app: App, at: u64) -> Option<Picture> {
+    let e = app.editor()
+    for block in e.main().inlines { for line in block { for p in line.pictures { if p.span.from == at { return .Some(p.clone()) } } } }
+    .None
+}
+
+priv fn App.submit(mut app: App) {
+    let i = app.active
+    match app.dialog.clone() {
+        .Link { .. } => {
+            let .Some(url) = clean_address(app.field_b) else { app.wrong = true; return }
+            let text = if is_blank(app.field_a) { app.field_b.trim().clone() } else { app.field_a.clone() }
+            app.tabs[i].editor.set_link(text, url)
+        }
+        .Note { label } => if !is_blank(app.field_a) { let text = app.field_a.clone(); if label.is_empty() { app.tabs[i].editor.add_note(text) } else { app.tabs[i].editor.change_note(label, text) } }
+        .Label { at } => if app.picture_from(at) is .Some(p) { let next = p.clone(); next.alt = app.field_a.clone(); app.tabs[i].editor.set_picture(at, next) }
+        _ => return
+    }
+    app.dialog = .None
+    app.focus = .Some(page_id())
+}
+
+/// The cursor and the height of its line stay.
+priv fn App.show_source(mut app: App, on: bool) needs { Metrics } {
+    let i = app.active
+    if app.tabs[i].editor.source == on { return }
+    let top = app.cursor_top()
+    app.tabs[i].editor.source = on
+    app.tabs[i].editor.page = Page {}
+    app.finding = false
+    app.marks.clear()
+    app.tabs[i].editor.read()
+    app.refresh()
+    if !on {
+        // The cursor may be where nothing is shown, as in the front matter.
+        let e = app.tabs[i].editor
+        let at = std.num.max(e.head, e.main().from)
+        app.tabs[i].editor.go(at, false)
+        app.tabs[i].editor.read()
+        app.refresh()
+    }
+    let now = app.cursor_top()
+    app.tabs[i].editor.scroll = std.num.clamp(app.tabs[i].editor.scroll + now - top, 0.0, app.scroll_most())
+}
+/// From the top of the page area.
+priv fn App.cursor_top(app: App) -> f32 {
+    let e = app.editor()
+    let .Some(f) = e.line_of(e.head) else { return 0.0 }
+    PAGE_TOP + e.page.laids[f.0].y + e.page.laids[f.0].lines[f.1].y - e.scroll
+}
+
+pub fn App.number_from(app: App) -> u64 {
+    if app.editor().whole.settings.numbering is .Some(n) { return n.from }
+    let levels: Vec<u64> = []
+    for e in app.editor().whole.entries { if e.kind == .Heading { levels.push(e.depth) } }
+    suggest_start(levels)
+}
+
+priv fn App.copied(app: App) -> str {
+    let e = app.editor()
+    if e.picked is .Some(b) { let span = e.main().blocks[b].span; return e.text[span.from..span.to].clone() }
+    let s = e.selection()
+    e.text[s.from..s.to].clone()
+}
+
+priv fn read_clipboard(handle: u64) -> str needs { ui.WindowHost } {
+    let bytes: Vec<u8> = Vec.filled(4194304, 0u8)
+    let n = ui.WindowHost.clipboard_read(handle, mut bytes.view_of_mut())
+    if n == 0 || n > bytes.len() { return "" }
+    std.text.from_utf8_lossy(bytes.view_of()[0..n]).clone().replace("\r\n", "\n").clone()
+}
+
+/// Several paragraphs are pasted as they are; one line goes in the text.
+pub fn Editor.paste(mut e: Editor, text: str) {
+    let clean = text.clone()
+    if e.source || e.table_block().is_some() { e.insert(clean); return }
+    let since = e.undo.len()
+    if e.has_selection() { e.delete_range(e.selection()) }
+    let at = e.head
+    if e.block_at(at) is .Some(block) && clean.contains("\n") {
+        let b = e.main().blocks[block]
+        let lead = continuation(b.path)
+        let own = clean.trim_end().clone().replace("\n", "\n$lead").clone()
+        e.replace(at, at, own, at + own.len())
+    } else { e.replace(at, at, clean, at + clean.len()) }
+    e.join_last(since)
+}
+
+pub fn term_id() -> ui.Id { ui.key(ROOT).child("app").child("term").child("screen") }

@@ -1,0 +1,9 @@
+/// Word documents become Markdown.
+namespace momark.docx
+
+pub struct Bad {}
+pub struct Drawing { pub extension: str, pub bytes: Vec<u8> }
+pub struct Note { pub what: momark.Say, pub count: u64 }
+pub struct Document { pub text: str, pub pictures: Vec<Drawing> = [], pub notes: Vec<Note> = [] }
+
+pub fn convert(bytes: [u8]) -> Document fails { Bad } { let _ = bytes; fail Bad {} }

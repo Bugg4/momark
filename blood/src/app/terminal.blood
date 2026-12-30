@@ -1,0 +1,130 @@
+/// Terminals under the document, for command-line tools that work on it.
+namespace momark
+
+/// What is on the screen of a terminal, and what waits to be sent to its program.
+pub struct Term { pub id: u64, pub name: str, pub folder: str, pub screen: vt.Terminal, pub out: Vec<u8> = [], pub closing: bool = false }
+
+/// The program itself, which must be closed. The window cannot own it: see `Shells.sync`.
+pub struct Shell { id: u64, rows: u64, cols: u64, program: pty.Pty }
+pub struct Shells { list: Vec<Shell> }
+
+pub const TERM_SIZE: f32 = 13.5
+pub const TERM_HEAD: f32 = 34.0
+
+pub struct Terminals {
+    pub open: bool = false
+    pub focused: bool = false
+    pub list: Vec<Term> = []
+    pub active: u64 = 0
+    pub next_id: u64 = 1
+    pub height: f32 = 260.0
+    pub cell_w: f32 = 8.1
+    pub cell_h: f32 = 18.0
+    pub ascent: f32 = 13.0
+    pub failed: bool = false
+}
+
+pub fn Terminals.height_now(t: Terminals) -> f32 { if t.open { t.height } else { 0.0 } }
+pub fn Terminals.grid(t: Terminals, width: f32) -> (u64, u64) {
+    (std.num.max((t.height - TERM_HEAD - 8.0) / t.cell_h, 2.0).to_u64(), std.num.max((width - 24.0) / t.cell_w, 20.0).to_u64())
+}
+
+pub fn Terminals.start(mut t: Terminals, folder: str, width: f32) {
+    let (rows, cols) = t.grid(width)
+    let name = base_name(folder)
+    t.list.push(Term { id: t.next_id, name: if name.is_empty() { folder.clone() } else { move name }, folder: folder.clone(), screen: vt.Terminal.new(rows, cols) })
+    t.next_id += 1
+    t.active = t.list.len() - 1
+}
+
+pub fn Terminals.write(mut t: Terminals, bytes: [u8]) {
+    if t.list.is_empty() { return }
+    t.list[t.active].screen.scroll(.Bottom)
+    for b in bytes { t.list[t.active].out.push(b) }
+}
+
+pub fn Shells.new() -> Shells { Shells { list: Vec.new_linear<Shell>() } }
+
+priv fn start_shell(folder: str, rows: u64, cols: u64) -> pty.Pty needs { pty.PtySys, std.os.Libc, std.sys.Env } fails { std.sys.IoError } {
+    let program = if std.os.windows() { "powershell.exe" } else { std.sys.Env.var("SHELL") ?? "/bin/sh" }
+    let args: Vec<str> = if std.os.windows() { ["-NoLogo"] } else { [] }
+    let options = pty.SpawnOptions.new(pty.WinSize.new(rows.to_u16(), cols.to_u16()))
+    options.cwd = folder.clone()
+    options.env = .Overlay { set: [("TERM", "xterm-256color"), ("COLORTERM", "truecolor"), ("TERM_PROGRAM", "MoMark")], unset: [] }
+    pty.Pty.spawn(program, args, options)?
+}
+
+/// Carry keys to the programs and what they write to the screens; start and close them. True if there
+/// is something new to show.
+pub fn Shells.sync(mut s: Shells, mut t: Terminals, width: f32) -> bool needs { pty.PtySys, std.os.Libc, std.sys.Env } {
+    let changed = false
+    let (rows, cols) = t.grid(width)
+    let gone: Set<u64> = Set.new()
+    for i in 0..t.list.len() {
+        let id = t.list[i].id
+        let at: Option<u64> = .None
+        for k in 0..s.list.len() { if s.list[k].id == id { at = .Some(k) } }
+        if at.is_none() && !t.list[i].closing {
+            let made = try start_shell(t.list[i].folder, rows, cols)
+            match move made {
+                .Ok(program) => { s.list.push_linear(Shell { id, rows, cols, program: move program }) }
+                .Err(_) => { t.failed = true; let _ = gone.insert(id) }
+            }
+            changed = true
+            continue
+        }
+        let .Some(k) = at else { let _ = gone.insert(id); continue }
+        if t.list[i].closing { let _ = gone.insert(id); continue }
+        if t.open && (s.list[k].rows != rows || s.list[k].cols != cols) {
+            t.list[i].screen.resize(rows, cols)
+            let _ = try s.list[k].program.resize(pty.WinSize.new(rows.to_u16(), cols.to_u16()))
+            s.list[k].rows = rows
+            s.list[k].cols = cols
+            changed = true
+        }
+        let out = std.mem.take(mut t.list[i].out)
+        if out.len() > 0 { let _ = try s.list[k].program.write_all(out) }
+        let bytes = std.bytes.Bytes.new()
+        for _ in 0..16 {
+            bytes.clear()
+            let n = s.list[k].program.read_within(mut bytes, std.time.millis(0)) ?? 0
+            if n == 0 { break }
+            t.list[i].screen.feed(bytes.view_of())
+            changed = true
+        }
+        let events: Vec<vt.Event> = []
+        t.list[i].screen.drain_events(mut events)
+        for e in events { if e is .Reply(answer) { let _ = try s.list[k].program.write_all(answer.view_of()) } }
+        if s.list[k].program.is_eof() || s.list[k].program.try_wait() is .Some(_) { let _ = gone.insert(id) }
+    }
+    if gone.len() == 0 { return changed }
+    let kept = Vec.new_linear<Shell>()
+    let all = std.mem.replace(mut s.list, Vec.new_linear<Shell>())
+    all.drain_with() { move shell => if gone.contains(shell.id) { close_shell(move shell) } else { kept.push_linear(move shell) } }
+    let empty = std.mem.replace(mut s.list, move kept)
+    empty.drain_with() { move shell => close_shell(move shell) }
+    t.list.retain { term => !gone.contains(term.id) }
+    if t.active >= t.list.len() { t.active = if t.list.is_empty() { 0 } else { t.list.len() - 1 } }
+    if t.list.is_empty() { t.open = false; t.focused = false }
+    true
+}
+
+priv fn close_shell(move shell: Shell) needs { pty.PtySys, std.os.Libc } {
+    let Shell { program, .. } = move shell
+    let _ = program.kill_and_close()
+}
+
+pub fn Shells.close(move s: Shells) needs { pty.PtySys, std.os.Libc } {
+    let Shells { list } = move s
+    list.drain_with() { move shell => close_shell(move shell) }
+}
+
+/// A key of the window, as the terminal calls it.
+pub fn term_key(key: ui.KeyIn) -> Option<vt.Key> {
+    match key {
+        .Tab => .Some(.Tab), .Enter => .Some(.Enter), .Escape => .Some(.Escape), .Backspace => .Some(.Backspace), .Space => .Some(.Char(32))
+        .Insert => .Some(.Insert), .Delete => .Some(.Delete), .Home => .Some(.Home), .End => .Some(.End), .PageUp => .Some(.PageUp), .PageDown => .Some(.PageDown)
+        .Left => .Some(.Left), .Right => .Some(.Right), .Up => .Some(.Up), .Down => .Some(.Down), .F { n } => .Some(.F(n)), .Char { ch } => .Some(.Char(ch))
+        .Hotkey { .. } => .None
+    }
+}

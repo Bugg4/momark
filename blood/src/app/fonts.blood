@@ -1,0 +1,96 @@
+/// The fonts of the system, and those that the faces of the window are set to.
+namespace momark
+
+pub fn output_of(program: str, args: Vec<str>) -> str needs { std.sys.Process } {
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    command.stderr = .Null
+    command.timeout_ns = 8000000000
+    let done = try std.sys.Process.run_status(command)
+    match done { .Ok(out) => out.stdout.clone(), .Err(_) => "" }
+}
+
+priv const REGISTRY: str = "HKLM\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts"
+
+/// The names and files that Windows keeps, as "Georgia Bold" and "georgiab.ttf".
+priv fn windows_fonts() -> Vec<(str, str)> needs { std.sys.Process } {
+    let out: Vec<(str, str)> = []
+    for line in output_of("reg.exe", ["query", REGISTRY]).split("\n") {
+        let at = line.find("REG_SZ") ?? 0
+        if at == 0 { continue }
+        let name = line[0..at].trim().clone()
+        let cut = name.find(" (") ?? name.len()
+        let file = line[at + 6..line.len()].trim().clone()
+        for one in name[0..cut].clone().split(" & ") { out.push((one.clone(), if file.contains("\\") { file.clone() } else { "C:\\Windows\\Fonts\\$file" })) }
+    }
+    out
+}
+
+pub fn system_fonts() -> Vec<str> needs { std.sys.Process } {
+    let seen: Set<str> = Set.new()
+    if std.os.windows() {
+        for f in windows_fonts() {
+            let name = f.0.clone()
+            for word in [" Bold", " Italic", " Light", " Semibold", " Black", " Semilight", " Regular", " Oblique"] { name = name.clone().replace(word, "").clone() }
+            let _ = seen.insert(move name)
+        }
+    } else {
+        for line in output_of("fc-list", [":", "family"]).split("\n") {
+            let to = line.find(",") ?? line.len()
+            let name = line[0..to].trim().clone().replace("\\-", "-").clone()
+            if !name.is_empty() && byte_at(name, 0) != '.' { let _ = seen.insert(move name) }
+        }
+    }
+    let out: Vec<str> = [name.clone() for name in seen.items_view()]
+    out.sort_by { a, b => fold(a).cmp(fold(b)) }
+    out
+}
+
+/// Four files: regular, bold, italic, and both.
+priv fn files_of(family: str) -> Vec<str> needs { std.sys.Process } {
+    if std.os.windows() {
+        let all = windows_fonts()
+        let out: Vec<str> = []
+        for ending in ["", " Bold", " Italic", " Bold Italic"] {
+            let found = if out.is_empty() { family.clone() } else { out[0].clone() }
+            for f in all { if std.text.eq_ignore_ascii_case(f.0, "$family$ending") { found = f.1.clone() } }
+            out.push(move found)
+        }
+        return out
+    }
+    let script = "for s in '' :bold :italic :bold:italic; do fc-match -f '%{file}\\n' \"$$1$$s\"; done"
+    let out: Vec<str> = []
+    for line in output_of("/bin/sh", ["-c", script, "sh", family.clone()]).split("\n") { if !line.is_empty() { out.push(line.clone()) } }
+    while out.len() < 4 { out.push(if out.is_empty() { "sans-serif" } else { out[0].clone() }) }
+    out
+}
+
+/// The program's own font: that of Windows where there is one.
+priv fn own_family() -> str needs { std.sys.Process } {
+    if std.os.windows() { return "Segoe UI" }
+    if output_of("fc-match", ["-f", "%{family}", "Segoe UI"]).starts_with("Segoe UI") { "Segoe UI" } else { "sans-serif" }
+}
+
+priv fn set_face(handle: u64, face: u8, file: str, weight: u64) needs { ui.WindowHost } {
+    let _ = ui.WindowHost.font(handle, face.to_u64(), std.bytes.of_str(file), weight)
+}
+
+pub fn App.load_own_fonts(app: App) needs { std.sys.Process, ui.WindowHost } {
+    let files = files_of(own_family())
+    set_face(app.handle, UI_REGULAR, files[0], 0)
+    set_face(app.handle, UI_SEMIBOLD, files[1], 0)
+    let mono = files_of(if std.os.windows() { "Consolas" } else { "monospace" })
+    set_face(app.handle, MONO, mono[0], 0)
+}
+
+/// The font that the document asks for.
+pub fn App.apply_font(mut app: App) needs { std.sys.Process, ui.WindowHost } {
+    let wanted = app.editor().whole.settings.font.clone()
+    if wanted == app.font { return }
+    let files = files_of(if wanted.is_empty() { own_family() } else { wanted.clone() })
+    for k in 0..4u64 { set_face(app.handle, DOC + k.to_u8(), files[k], 0) }
+    app.font = move wanted
+    app.set.fonts.forget()
+    app.look_version += 1
+    for t in mut app.tabs { t.editor.fresh = false }
+}

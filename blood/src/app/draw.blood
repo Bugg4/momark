@@ -1,0 +1,375 @@
+/// The window: menus, tabs, toolbar and panels around the page.
+namespace momark
+
+pub fn App.ink(app: App, ink: Ink) -> ui.Color { ink.color(app.dark) }
+
+pub fn write_text(app: App, mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, ink: Ink, w: ui.Sizing = .Hug) {
+    let style = v.style(ui.Style { font: ui.Font.sized(size, face), color: .Some(app.ink(ink)) })
+    v.text_box(key, text, w, .Hug, style)
+}
+
+pub fn show_icon(app: App, mut v: ui.View<Msg>, icon: Icon, ink: Ink, size: f32) {
+    if app.icons.lookup(IconKey { icon, ink }) is .Some(id) { v.image("icon", ui.Size { w: size, h: size }, id) } else { v.rect("icon", ui.Box.fixed(size, size)) }
+}
+
+/// A button with an icon. Its name shows while the pointer is on it.
+pub fn tool(app: App, mut v: ui.View<Msg>, key: str, icon: Icon, label: str, command: Command, on: bool = false, off: bool = false, words: bool = false, up: bool = false) {
+    let hover = app.ink(.Hover)
+    let style = v.style(ui.Style { radius: 5.0, bg: if on { .Some(app.ink(.AccentSoft)) } else { .None }, hover_bg: if off { .None } else { .Some(if on { app.ink(.AccentSoft) } else { hover }) }, opacity: if off { 0.38 } else { 1.0 } })
+    v.row(key, ui.Box { w: if words { .Hug } else { .Fixed { pt: 32.0 } }, h: .Fixed { pt: 32.0 }, align: .Center, justify: .Center, gap: 6.0, pad: if words { ui.Insets.xy(9.0, 0.0) } else { ui.Insets.all(0.0) }, style }) { mut v =>
+        if !off { v.on_click(.Do(command.clone())) }
+        v.describe_label(label)
+        show_icon(app, mut v, icon, if on { .Accent } else { .Text }, 18.0)
+        if words { write_text(app, mut v, "words", label.clone(), 14.0, UI_REGULAR, .Text) }
+        if !words && v.hover_within(v.scope_id()) { tooltip(app, mut v, label, up) }
+    }
+}
+
+pub fn tooltip(app: App, mut v: ui.View<Msg>, label: str, up: bool) {
+    let over = v.style(ui.Style { overlay: true, blocks_input: false, bg: .Some(app.ink(.Text)), radius: 5.0 })
+    let y: f32 = if up { -34.0 } else { 38.0 }
+    let _ = y
+    v.col("hint", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets.xy(8.0, 5.0), style: over }) { mut v => v.decorative(); write_text(app, mut v, "text", label.clone(), 12.5, UI_REGULAR, .Paper) }
+}
+
+pub fn divider(app: App, mut v: ui.View<Msg>, key: str) {
+    v.row(key, ui.Box { w: .Fixed { pt: 9.0 }, h: .Fixed { pt: 32.0 }, pad: ui.Insets.xy(4.0, 0.0) }) { mut v =>
+        v.rect("line", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 32.0 }, style: v.style(ui.Style { bg: .Some(app.ink(.Line)) }) })
+    }
+}
+
+pub fn draw(app: App, mut v: ui.View<Msg>) {
+    let ground = v.style(ui.Style { bg: .Some(app.ink(.Desk)), clip_children: true })
+    v.stack(ROOT, ui.Box { h: .Fill, style: ground }) { mut v =>
+        v.col("app", ui.Box { h: .Fill }) { mut v =>
+            draw_menu_bar(app, mut v)
+            draw_tabs(app, mut v)
+            draw_toolbar(app, mut v)
+            v.row("body", ui.Box { h: .Fixed { pt: app.area_h() } }) { mut v =>
+                draw_contents(app, mut v)
+                draw_page(app, mut v)
+                draw_imports(app, mut v)
+            }
+            if app.terminal.open { draw_terminal(app, mut v) }
+        }
+        if app.dialog != .None { draw_dialog(app, mut v) }
+        if app.menu is .Some(menu) { draw_menu(app, mut v, menu) }
+        if !app.notice.is_empty() { draw_notice(app, mut v) }
+        shortcuts(app, mut v)
+    }
+}
+
+priv fn draw_menu_bar(app: App, mut v: ui.View<Msg>) {
+    v.row("menu", ui.Box { h: .Fixed { pt: MENU_H }, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { bg: .Some(app.ink(.Hover)) }) }) { mut v =>
+        let names: [(Say, Menu); 3] = [(.File, .File), (.Edit, .Edit), (.View, .View)]
+        for i in 0..3u64 {
+            let name = app.t(names[i].0)
+            let open = app.menu is .Some(m) && m.menu == names[i].1
+            let style = v.style(ui.Style { radius: 4.0, bg: if open { .Some(app.ink(.Line)) } else { .None }, hover_bg: .Some(app.ink(.Line)) })
+            v.row_ix(i, ui.Box { w: .Fixed { pt: app.menu_x(i + 1) - app.menu_x(i) }, h: .Fixed { pt: 23.0 }, align: .Center, justify: .Center, style }) { mut v =>
+                v.on_click(.Do(if open { .CloseMenu } else { .OpenMenu(names[i].1) }))
+                write_text(app, mut v, "name", name, 13.0, UI_REGULAR, .Text)
+            }
+        }
+    }
+}
+
+priv fn draw_tabs(app: App, mut v: ui.View<Msg>) {
+    v.row("tabs", ui.Box { h: .Fixed { pt: TABS_H }, align: .End, gap: 0.0, pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0 }, style: v.style(ui.Style { bg: .Some(app.ink(.Hover)) }) }) { mut v =>
+        let room = app.width - 230.0
+        let w = std.num.clamp(room / app.tabs.len().to_f32(), 60.0, 210.0)
+        for i in 0..app.tabs.len() {
+            let t = app.tabs[i]
+            let on = i == app.active
+            let style = v.style(ui.Style { radii: .Some(ui.CornerRadii { tl: 8.0, tr: 8.0, br: 0.0, bl: 0.0 }), bg: if on { .Some(app.ink(.Desk)) } else { .None }, hover_bg: .Some(if on { app.ink(.Desk) } else { ui.Color.over_srgb(app.ink(.Hover), app.ink(.Text), 0.05) }), clip_children: true })
+            v.row_at("tab", t.id, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 33.0 }, align: .Center, gap: 7.0, pad: ui.Insets { left: 13.0, top: 0.0, right: 6.0, bottom: 0.0 }, style }) { mut v =>
+                v.on_click(.Do(.SelectTab(t.id)))
+                write_text(app, mut v, "name", app.name_of(t), 14.0, UI_REGULAR, if on { .Text } else { .Muted }, .Fill)
+                if t.dirty() { v.rect("dot", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: v.style(ui.Style { bg: .Some(app.ink(.Accent)), radius: 4.0 }) }) }
+                v.row("close", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 5.0, hover_bg: .Some(app.ink(.Line)) }) }) { mut v =>
+                    v.on_click(.Do(.CloseTab(t.id)))
+                    v.describe_label(app.t(.CloseTab))
+                    show_icon(app, mut v, .X, .Muted, 14.0)
+                }
+            }
+        }
+        tool(app, mut v, "new", .Plus, "${app.t(.NewTab)} (Ctrl+T)", .NewTab)
+        v.space()
+        let t = app.tab()
+        let (say, ink): (Say, Ink) = if t.dirty() { (if t.editor.path.is_empty() { .Unsaved } else { .SavedNot }, .Text) } else { (.Saved, .Muted) }
+        if !t.blank() {
+            v.row("state", ui.Box { w: .Hug, h: .Fixed { pt: 33.0 }, align: .Center, gap: 5.0 }) { mut v =>
+                if !t.dirty() { show_icon(app, mut v, .Check, .Muted, 15.0) }
+                write_text(app, mut v, "text", app.t(say), 13.0, UI_REGULAR, ink)
+                if v.hover_within(v.scope_id()) && t.dirty() { tooltip(app, mut v, app.t(if t.editor.path.is_empty() { .SavedNever } else { .SavedSoon }), false) }
+            }
+        }
+    }
+}
+
+/// What the buttons show about the place of the cursor.
+priv struct Format { style: u16 = 0, list: u64 = 0, quote: bool = false, code: bool = false, table: bool = false, link: bool = false }
+
+priv fn App.format(app: App) -> Format {
+    let e = app.editor()
+    let out = Format {}
+    if e.source { return out }
+    out.style = e.current_style()
+    out.link = e.link_at(e.head) is .Some(_)
+    if e.block_at(e.head) is .Some(i) {
+        let b = e.main().blocks[i]
+        out.code = b.kind == .Code
+        out.table = b.kind == .Table
+        for level in b.path { if level.kind == .Quote { out.quote = true } }
+        if item_of(b) is .Some(level) { out.list = if level.task != .None { 3 } else if level.kind == .Ordered { 2 } else { 1 } }
+    }
+    out
+}
+
+priv fn draw_toolbar(app: App, mut v: ui.View<Msg>) {
+    let f = app.format()
+    let source = app.editor().source
+    let words = app.width >= 1120.0
+    v.row("bar", ui.Box { h: .Fixed { pt: BAR_H }, align: .Center, gap: 1.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: BAR_H - 1.0, w: app.width, h: 1.0 }, fill: app.ink(.Line) })
+        tool(app, mut v, "new", .FilePlus, "${app.t(.New)} (Ctrl+T)", .NewTab)
+        tool(app, mut v, "open", .FolderOpen, "${app.t(.Open)} (Ctrl+O)", .Open)
+        tool(app, mut v, "save", .Save, "${app.t(.Save)} (Ctrl+S)", .Save)
+        divider(app, mut v, "d1")
+        tool(app, mut v, "undo", .Undo2, "${app.t(.Undo)} (Ctrl+Z)", .Undo)
+        tool(app, mut v, "redo", .Redo2, "${app.t(.Redo)} (Ctrl+Y)", .Redo)
+        divider(app, mut v, "d2")
+        let now = app.heading_now()
+        select(app, mut v, "style", if now == 0 { app.t(.Normal) } else { app.with(.Heading, "level", "$now") }, .Style, 124.0, 32.0, source)
+        divider(app, mut v, "d3")
+        tool(app, mut v, "bold", .Bold, "${app.t(.Bold)} (Ctrl+B)", .Format(BOLD), f.style & BOLD != 0, source)
+        tool(app, mut v, "italic", .Italic, "${app.t(.Italic)} (Ctrl+I)", .Format(ITALIC), f.style & ITALIC != 0, source)
+        tool(app, mut v, "under", .Underline, "${app.t(.Underline)} (Ctrl+U)", .Format(UNDER), f.style & UNDER != 0, source)
+        tool(app, mut v, "strike", .Strikethrough, app.t(.Strikethrough), .Format(STRIKE), f.style & STRIKE != 0, source)
+        tool(app, mut v, "code", .Code, app.t(.InlineCode), .Format(CODE), f.style & CODE != 0, source)
+        divider(app, mut v, "d4")
+        tool(app, mut v, "bullets", .List, app.t(.BulletList), .List(0), f.list == 1, source)
+        tool(app, mut v, "numbers", .ListOrdered, app.t(.OrderedList), .List(1), f.list == 2, source)
+        tool(app, mut v, "tasks", .ListChecks, app.t(.TaskList), .List(2), f.list == 3, source)
+        tool(app, mut v, "quote", .Quote, app.t(.Quote), .Quote, f.quote, source)
+        tool(app, mut v, "block", .SquareCode, app.t(.CodeBlock), .CodeBlock, f.code, source)
+        divider(app, mut v, "d5")
+        tool(app, mut v, "link", .Link, "${app.t(.Link)} (Ctrl+K)", .Link, f.link, source)
+        tool(app, mut v, "image", .Image, app.t(.Image), .Picture)
+        tool(app, mut v, "table", .Table, app.t(.Table), .InsertTable, false, source || f.table)
+        tool(app, mut v, "rule", .Minus, app.t(.Divider), .Rule, false, source)
+        divider(app, mut v, "d6")
+        tool(app, mut v, "toc", .TableOfContents, app.t(.Toc), .Toc, false, false, words)
+        tool(app, mut v, "import", .FileInput, app.t(.ImportChapter), .Import, false, false, words)
+        v.space()
+        v.row("views", ui.Box { w: .Hug, h: .Fixed { pt: 32.0 }, align: .Center, pad: ui.Insets.all(2.0), style: v.style(ui.Style { bg: .Some(app.ink(.Hover)), radius: 7.0 }) }) { mut v =>
+            for k in 0..2u64 {
+                let on = source == (k == 1)
+                let style = v.style(ui.Style { radius: 5.0, bg: if on { .Some(app.ink(.Raised)) } else { .None }, shadow_blur: if on { 2.0 } else { 0.0 }, shadow_dy: 1.0, shadow_alpha: if on { 0.16 } else { 0.0 } })
+                v.row_ix(k, ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, pad: ui.Insets.xy(9.0, 0.0), style }) { mut v =>
+                    v.on_click(.Do(.ShowSource(k == 1)))
+                    write_text(app, mut v, "name", app.t(if k == 1 { .ViewSource } else { .ViewDocument }), 14.0, UI_REGULAR, .Text)
+                }
+            }
+        }
+        tool(app, mut v, "find", .Search, "${app.t(.Find)} (Ctrl+F)", .Find)
+        tool(app, mut v, "settings", .Settings, "${app.t(.Settings)} (Ctrl+,)", .Settings)
+    }
+}
+
+/// A box that opens a list.
+pub fn select(app: App, mut v: ui.View<Msg>, key: str, label: str, menu: Menu, w: f32, h: f32, off: bool = false) {
+    let style = v.style(ui.Style { radius: 5.0, bg: .Some(app.ink(.Paper)), border_w: 1.0, border: .Some(app.ink(.Line)), opacity: if off { 0.38 } else { 1.0 }, clip_children: true })
+    v.row(key, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, align: .Center, gap: 4.0, pad: ui.Insets.xy(9.0, 0.0), style }) { mut v =>
+        if !off { v.on_click(.Do(.OpenMenu(menu))) }
+        write_text(app, mut v, "label", label.clone(), 14.0, UI_REGULAR, .Text, .Fill)
+        show_icon(app, mut v, .ChevronDown, .Muted, 14.0)
+    }
+}
+
+priv fn panel_head(app: App, mut v: ui.View<Msg>, title: Say, icon: Icon, hint: Say, command: Command) {
+    v.row("head", ui.Box { h: .Fixed { pt: 44.0 }, align: .Center, pad: ui.Insets { left: 16.0, top: 0.0, right: 6.0, bottom: 0.0 } }) { mut v =>
+        write_text(app, mut v, "title", app.t(title), 14.0, UI_SEMIBOLD, .Text, .Fill)
+        tool(app, mut v, "close", icon, app.t(hint), command.clone())
+    }
+}
+
+priv fn draw_contents(app: App, mut v: ui.View<Msg>) {
+    let w = app.left_w()
+    v.col("contents", ui.Box { w: .Fixed { pt: w }, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: w - 1.0, y: 0.0, w: 1.0, h: app.area_h() }, fill: app.ink(.Line) })
+        if !app.session.contents_open {
+            v.row("shut", ui.Box { pad: ui.Insets.xy(4.0, 6.0) }) { mut v => tool(app, mut v, "open", .PanelLeftOpen, app.t(.TocShow), .ToggleContents) }
+            return
+        }
+        panel_head(app, mut v, .Toc, .PanelLeftClose, .TocHide, .ToggleContents)
+        let entries = app.editor().whole.entries
+        let list = list_entries(entries, app.editor().whole.settings.toc)
+        if list.is_empty() {
+            v.col("none", ui.Box { pad: ui.Insets.xy(16.0, 8.0) }) { mut v => write_text(app, mut v, "text", app.t(.TocEmpty), 14.0, UI_REGULAR, .Muted, .Fill) }
+            return
+        }
+        let least: u64 = 6
+        for item in list { least = std.num.min(least, item.depth) }
+        v.scroll("list", ui.Box { h: .Fixed { pt: app.area_h() - 44.0 }, pad: ui.Insets { left: 8.0, top: 4.0, right: 8.0, bottom: 24.0 } }) { mut v =>
+            for item in list {
+                let e = entries[item.entry]
+                let glow = app.glow == .Some(item.entry)
+                let style = v.style(ui.Style { radius: 5.0, bg: if glow { .Some(app.ink(.AccentSoft)) } else { .None }, hover_bg: .Some(app.ink(.Hover)), clip_children: true })
+                v.row_ix(item.entry, ui.Box { h: .Fixed { pt: 28.3 }, align: .Center, gap: 5.0, pad: ui.Insets { left: 8.0 + (item.depth - least).to_f32() * 14.0, top: 0.0, right: 8.0, bottom: 0.0 }, style }) { mut v =>
+                    if e.kind == .Figure { show_icon(app, mut v, .Image, .Muted, 14.0) }
+                    if !e.number.is_empty() { write_text(app, mut v, "number", e.number, 14.0, UI_REGULAR, .Muted) }
+                    write_text(app, mut v, "text", if e.kind == .Contents { app.t(.Toc) } else { e.text.clone() }, 14.0, UI_REGULAR, .Text, .Fill)
+                }
+                v.on_input_masked(ui.InputMask.of(.Down)) { move event =>
+                    match event.kind {
+                        .Down { button: .Right, .. } => .Send(.EntryMenu { x: event.rect.x + event.x, y: event.rect.y + event.y, entry: item.entry })
+                        .Down { button: .Left, .. } => .Send(.Do(.GoEntry(item.entry)))
+                        _ => .Pass
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_imports(app: App, mut v: ui.View<Msg>) {
+    let w = app.right_w()
+    let open = app.session.imports_open && !app.narrow()
+    v.col("imports", ui.Box { w: .Fixed { pt: w }, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: 0.0, w: 1.0, h: app.area_h() }, fill: app.ink(.Line) })
+        if !open {
+            v.row("shut", ui.Box { pad: ui.Insets.xy(4.0, 6.0) }) { mut v => tool(app, mut v, "open", .PanelRightOpen, app.t(.ImportsShow), .ToggleImports) }
+            return
+        }
+        panel_head(app, mut v, .Imports, .PanelRightClose, .ImportsHide, .ToggleImports)
+        if app.editor().whole.parts.len() < 2 {
+            v.col("none", ui.Box { pad: ui.Insets.xy(16.0, 8.0) }) { mut v => write_text(app, mut v, "text", app.t(.ImportsEmpty), 14.0, UI_REGULAR, .Muted, .Fill) }
+            return
+        }
+        v.scroll("tree", ui.Box { h: .Fixed { pt: app.area_h() - 44.0 }, pad: ui.Insets { left: 8.0, top: 4.0, right: 8.0, bottom: 24.0 } }) { mut v =>
+            branch(app, mut v, 0, 0)
+        }
+    }
+}
+
+priv fn branch(app: App, mut v: ui.View<Msg>, parent: u64, depth: u64) {
+    let parts = app.editor().whole.parts
+    for part in parts[parent].children {
+        let p = parts[part]
+        let bad = p.problem != .None
+        let shut = app.folded.contains("${app.tab().id} ${p.path} ${p.parent}")
+        let left = depth.to_f32() * 16.0
+        v.row_ix(part, ui.Box { h: .Fixed { pt: 28.3 }, align: .Center, gap: 0.0, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            if depth > 0 { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: left - 8.0, y: 0.0, w: 1.0, h: 28.3 }, fill: app.ink(.Line) }) }
+            v.rect("space", ui.Box { w: .Fixed { pt: left }, h: .Fixed { pt: 1.0 } })
+            v.row("fold", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center }) { mut v =>
+                if p.children.len() > 0 {
+                    v.on_click(.Do(.Fold(part)))
+                    show_icon(app, mut v, if shut { .ChevronRight } else { .ChevronDown }, .Muted, 15.0)
+                }
+            }
+            v.row("open", ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 6.0, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { radius: 5.0, hover_bg: .Some(app.ink(.Hover)), clip_children: true }) }) { mut v =>
+                v.on_click(.Do(.OpenPart(part)))
+                show_icon(app, mut v, if bad { .FileX } else { .FileText }, if bad { .Error } else { .Muted }, 15.0)
+                write_text(app, mut v, "name", if p.label.is_empty() { base_name(p.url) } else { p.label.clone() }, 14.0, UI_REGULAR, if bad { .Error } else { .Text }, .Fill)
+            }
+        }
+        if !shut { branch(app, mut v, part, depth + 1) }
+    }
+}
+
+/// Everything that is over the rest of the window.
+pub fn cover(app: App, mut v: ui.View<Msg>, key: str, x: f32, y: f32, dim: bool, close: Command, body: |mut ui.View<Msg>| -> ()) {
+    let style = v.style(ui.Style { overlay: true, bg: .Some(if dim { app.ink(.Shade) } else { app.ink(.None) }) })
+    v.col(key, ui.Box { h: .Fill, pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 }, style }) { mut v =>
+        v.on_click(.Do(close.clone()))
+        body(mut v)
+    }
+}
+
+priv fn draw_menu(app: App, mut v: ui.View<Msg>, menu: OpenMenu) {
+    let keys = false
+    let longest: u64 = 0
+    let height: f32 = 10.0
+    for i in menu.items {
+        if !i.key.is_empty() { keys = true }
+        longest = std.num.max(longest, i.label.char_count() + i.key.char_count())
+        height += if i.line { 9.0 } else { 28.0 }
+    }
+    let w = std.num.max(menu.width, std.num.clamp(longest.to_f32() * 7.4 + (if keys { 74.0 } else { 52.0 }), 150.0, 440.0))
+    let tall = std.num.min(height, app.height - 24.0)
+    // Settings open theirs from where they are.
+    let (at_x, at_y) = if menu.x > 0.0 || menu.y > 0.0 { (menu.x, menu.y) } else { (app.setting_x(), app.setting_y(menu.menu)) }
+    let x = std.num.max(4.0, std.num.min(at_x, app.width - w - 8.0))
+    let y = std.num.max(4.0, std.num.min(at_y, app.height - tall - 8.0))
+    cover(app, mut v, "popup", x, y, false, .CloseMenu) { mut v =>
+        let style = v.style(ui.Style { bg: .Some(app.ink(.Paper)), border_w: 1.0, border: .Some(app.ink(.Line)), radius: 8.0, shadow_blur: 18.0, shadow_dy: 4.0, shadow_alpha: 0.2, clip_children: true })
+        v.scroll("menu", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: tall }, pad: ui.Insets.all(5.0), style }) { mut v =>
+            for i in 0..menu.items.len() {
+                let it = menu.items[i]
+                if it.line {
+                    v.col_ix(i, ui.Box { h: .Fixed { pt: 9.0 }, pad: ui.Insets.xy(6.0, 4.0) }) { mut v => v.rect("line", ui.Box { h: .Fixed { pt: 1.0 }, style: v.style(ui.Style { bg: .Some(app.ink(.Line)) }) }) }
+                    continue
+                }
+                let style = v.style(ui.Style { radius: 5.0, hover_bg: if it.off { .None } else { .Some(app.ink(.Hover)) }, clip_children: true })
+                v.row_ix(i, ui.Box { h: .Fixed { pt: 28.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0), style }) { mut v =>
+                    if !it.off { v.on_click(.Do(it.command.clone())) } else { v.on_click(.Do(.None)) }
+                    v.row("mark", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 } }) { mut v => if it.checked { show_icon(app, mut v, .Check, .Accent, 15.0) } }
+                    write_text(app, mut v, "label", it.label, 14.0, UI_REGULAR, if it.off { .Muted } else { .Text }, .Fill)
+                    if !it.key.is_empty() { write_text(app, mut v, "key", it.key, 13.0, UI_REGULAR, .Muted) }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_notice(app: App, mut v: ui.View<Msg>) {
+    let style = v.style(ui.Style { overlay: true, blocks_input: false })
+    v.col("notice", ui.Box { h: .Fill, justify: .End, align: .Center, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 24.0 }, style }) { mut v =>
+        v.col("box", ui.Box { w: .Hug, h: .Hug, max_w: 560.0, pad: ui.Insets.xy(16.0, 10.0), style: v.style(ui.Style { bg: .Some(app.ink(.Text)), radius: 7.0 }) }) { mut v =>
+            write_text(app, mut v, "text", app.notice, 14.0, UI_REGULAR, .Paper)
+        }
+    }
+}
+
+/// Keys that work wherever the keyboard is.
+priv fn shortcuts(app: App, mut v: ui.View<Msg>) {
+    let ctrl = ui.Mods { cmd: true }
+    let both = ui.Mods { cmd: true, shift: true }
+    if app.menu.is_some() { v.key(.Escape, ui.Mods {}, .Do(.CloseMenu)); return }
+    if app.dialog != .None {
+        v.key(.Escape, ui.Mods {}, .Do(.CloseDialog))
+        if app.dialog is .Message { .. } { v.key(.Enter, ui.Mods {}, .Do(.Answer(0))) } else if app.dialog != .Settings { v.key(.Enter, ui.Mods {}, .Do(.Submit)) }
+        return
+    }
+    if app.finding {
+        v.key(.Escape, ui.Mods {}, .Do(.FindClose))
+        v.key(.Enter, ui.Mods {}, .Do(.FindNext))
+        v.key(.Enter, ui.Mods { shift: true }, .Do(.FindPrevious))
+    }
+    let plain: [(u32, Command); 25] = [
+        ('n', .NewWindow), ('o', .Open), ('s', .Save), ('z', .Undo), ('y', .Redo), ('x', .Cut), ('c', .Copy), ('v', .Paste), ('a', .SelectAll)
+        ('f', .Find), ('k', .Link), ('b', .Format(BOLD)), ('i', .Format(ITALIC)), ('u', .Format(UNDER)), (',', .Settings), ('/', .ToggleSource)
+        ('+', .ZoomIn), ('=', .ZoomIn), ('-', .ZoomOut), ('0', .ZoomReset), ('9', .LastTab), ('t', .NewTab), ('w', .CloseActive), ('\u{f2}', .Terminal), ('`', .Terminal)
+    ]
+    for k in plain { v.key(.Char { ch: k.0 }, ctrl, .Do(k.1.clone())) }
+    for n in 1..9u64 { v.key(.Char { ch: 48 + n.to_u32() }, ctrl, .Do(.TabNumber(n))) }
+    let shifted: [(u32, Command); 12] = [
+        ('s', .SaveAs), ('e', .Export), ('t', .Reopen), ('w', .CloseWindow), ('l', .ToggleContents), ('d', .ToggleImports), ('z', .Redo), ('v', .PastePlain)
+        ('+', .ZoomIn), ('=', .ZoomIn), ('7', .ToggleSource), ('/', .ToggleSource)
+    ]
+    for k in shifted {
+        v.key(.Char { ch: k.0 }, both, .Do(k.1.clone()))
+        // Some systems tell the capital letter.
+        if k.0 >= 'a' && k.0 <= 'z' { v.key(.Char { ch: k.0 - 32 }, both, .Do(k.1.clone())) }
+    }
+    v.key(.Char { ch: 'f' }, ui.Mods { cmd: true, opt: true }, .Do(.NoteAdd))
+    v.key(.Tab, ctrl, .Do(.NextTab))
+    v.key(.Tab, both, .Do(.PreviousTab))
+    v.key(.PageDown, ctrl, .Do(.NextTab))
+    v.key(.PageUp, ctrl, .Do(.PreviousTab))
+    v.key(.PageDown, both, .Do(.MoveTab(true)))
+    v.key(.PageUp, both, .Do(.MoveTab(false)))
+    v.key(.F { n: 4 }, ctrl, .Do(.CloseActive))
+}

@@ -257,9 +257,10 @@ priv fn read_line(mut p: Parser, s: str, start: u64, end: u64, hole: Option<u64>
 
     if b == '#' && heading_depth(s, text, end) is .Some(depth) {
         let first = skip_blanks(s, text + depth, end)
-        let last = content
+        // An empty title ends where its text would begin, after the space.
+        let last = std.num.max(content, first)
         while last > first && s.byte(last - 1) == '#' { last -= 1 }
-        if last > first && !is_blank_byte(s.byte(last - 1)) { last = content }
+        if last > first && !is_blank_byte(s.byte(last - 1)) { last = std.num.max(content, first) }
         last = trim_blanks_end(s, first, last)
         p.blocks.push(Block { kind: .Heading, span: whole, lines: [Span { from: first, to: last }], path: p.stack.clone(), depth })
         p.leaf = .None

@@ -1,0 +1,85 @@
+/// What is worked out once after each change, for the page to be drawn many times.
+namespace momark
+
+pub fn App.prepare(mut app: App) needs { Metrics } {
+    app.refresh()
+    let i = app.active
+    let caret: Option<Mark> = .None
+    let chosen: Vec<Mark> = []
+    let ghosts: Vec<Ghost> = []
+    let e = app.tabs[i].editor
+    if e.picked.is_none() {
+        let s = e.selection()
+        if e.line_of(e.head) is .Some(f) {
+            let l = e.page.laids[f.0]
+            let line = l.lines[f.1]
+            let size = if line.last > line.first { l.frags[line.first].size } else { e.look.size }
+            let (up, down) = (size * 1.0, size * 0.28)
+            caret = .Some(Mark { laid: f.0, x: x_of(e, l, line, e.head, mut app.set), y: std.num.max(line.base - up, line.y), w: 1.5, h: up + down })
+        }
+        if s.from < s.to {
+            for n in 0..e.page.laids.len() {
+                let l = e.page.laids[n]
+                if !e.is_own(l) { continue }
+                for line in l.lines {
+                    if line.to < s.from || line.from > s.to || (line.to == s.from && line.from < line.to) { continue }
+                    let a = if s.from <= line.from { line.x } else { x_of(e, l, line, s.from, mut app.set) }
+                    let b = if s.to >= line.to { line.x + line.w } else { x_of(e, l, line, s.to, mut app.set) }
+                    let more: f32 = if s.to > line.to { 6.0 } else { 0.0 }
+                    chosen.push(Mark { laid: n, x: a, y: line.y, w: std.num.max(b - a, 0.0) + more, h: line.h })
+                }
+            }
+        } else if !e.source && app.page_focus { make_ghosts(e, mut app.set, mut ghosts) }
+    }
+    app.caret = move caret
+    app.chosen_in = move chosen
+    app.ghosts = move ghosts
+}
+
+priv fn make_ghosts(e: Editor, mut set: Setter, mut out: Vec<Ghost>) needs { Metrics } {
+    let .Some(f) = e.line_of(e.head) else { return }
+    let l = e.page.laids[f.0]
+    if l.kind != .Block { return }
+    let b = e.main().blocks[l.block]
+    if b.kind == .Heading {
+        let size = l.frags_size(e.look.size * 1.5)
+        let text = "${std.text.repeat("#", b.depth)} "
+        let w = set.fonts.width(text, size, DOC + 1)
+        out.push(Ghost { laid: f.0, x: 0.0 - w, y: l.lines[0].base, w, text, face: DOC + 1, size })
+    }
+    if b.kind == .Code && b.fenced {
+        let x = l.lines[0].x
+        let w = set.fonts.width("```", 12.0, MONO)
+        out.push(Ghost { laid: f.0, x, y: 13.0, w: 300.0, text: "```${e.text[b.info.from..b.info.to]}", face: MONO, size: 12.0 })
+        out.push(Ghost { laid: f.0, x, y: l.h - 5.0, w, text: "```", face: MONO, size: 12.0 })
+    }
+    let .Some(area) = e.inline_at(l.block, e.head) else { return }
+    for pair in e.main().inlines[l.block][area.0].pairs {
+        if e.head < pair.open.from || e.head > pair.close.to { continue }
+        let is_link = pair.style == LINK
+        let size: f32 = if is_link { 11.0 } else if pair.style == CODE { 17.0 } else { 14.0 }
+        let open = e.text[pair.open.from..pair.open.to].trim().clone()
+        let close = shorten(mut set, e.text[pair.close.from..pair.close.to].trim().clone(), size, MONO, 300.0)
+        // Just above the line: on it they would cover the words next to them.
+        if e.line_of(pair.open.to) is .Some(at) {
+            let own = e.page.laids[at.0]
+            let line = own.lines[at.1]
+            let w = set.fonts.width(open, size, MONO)
+            let x = x_of(e, own, line, pair.open.to, mut set)
+            out.push(Ghost { laid: at.0, x: x - w, y: line.base - line.h * 0.38, w, text: move open, face: MONO, size })
+        }
+        if e.line_of(pair.close.from) is .Some(at) {
+            let own = e.page.laids[at.0]
+            let line = own.lines[at.1]
+            let w = set.fonts.width(close, size, MONO)
+            let x = x_of(e, own, line, pair.close.from, mut set)
+            out.push(Ghost { laid: at.0, x, y: line.base - line.h * 0.38, w, text: move close, face: MONO, size })
+        }
+    }
+}
+
+/// The size of the text of a block.
+priv fn Laid.frags_size(l: Laid, otherwise: f32) -> f32 {
+    for f in l.frags { if f.kind != .Note { return f.size } }
+    otherwise
+}

@@ -49,6 +49,7 @@ async function shapes(name) {
 let icons = `${NOTE}// From Lucide (ISC licence, (c) Lucide Icons and Contributors).\nnamespace momark\n\n`
 const names = [...ICONS, ...Object.keys(OWN)]
 icons += `@derive(Copy, Eq, Hash)\npub enum Icon {\n${names.map((n) => `    ${pascal(n)}`).join('\n')}\n}\n\n`
+icons += `pub const ICONS: [Icon; ${names.length}] = [\n${names.map((n) => `    .${pascal(n)}`).join('\n')}\n]\n\n`
 icons += 'pub fn Icon.shapes(icon: Icon) -> str {\n    match icon {\n'
 for (const name of names) {
   const tags = (await shapes(name)).map(([tag, { key, ...attributes }]) =>
@@ -60,3 +61,19 @@ writeFileSync(new URL('icons.blood', out), icons)
 function pascal(name) {
   return name.split('-').map((part) => part[0].toUpperCase() + part.slice(1)).join('')
 }
+
+// The words of the interface, from the other version.
+const { translator } = await import(new URL('src/shared/i18n.ts', root))
+const source = readFileSync(new URL('src/shared/i18n.ts', root), 'utf8')
+const english = source.slice(source.indexOf('const en = {'), source.indexOf('export type Messages'))
+const keys = [...english.matchAll(/^  (\w+):/gm)].map((match) => match[1])
+const enumName = (key) => key.split('_').map((part) => part[0].toUpperCase() + part.slice(1)).join('')
+const quote = (text) => `"${text.replace(/[\\"]/g, '\\$&').replace(/\$/g, '$$$$')}"`
+let messages = `${NOTE}namespace momark\n\n@derive(Copy, Eq, Hash)\npub enum Say {\n${keys.map((k) => `    ${enumName(k)}`).join('\n')}\n}\n`
+for (const locale of ['en', 'it']) {
+  // Names that are not given stay in the text, to be filled in later.
+  const t = translator(locale)
+  const text = (key) => t(key, new Proxy({}, { get: (_, name) => `{${String(name)}}` }))
+  messages += `\npub fn say_${locale}(what: Say) -> str {\n    match what {\n${keys.map((k) => `        .${enumName(k)} => ${quote(text(k))}`).join('\n')}\n    }\n}\n`
+}
+writeFileSync(new URL('messages.blood', out), messages)

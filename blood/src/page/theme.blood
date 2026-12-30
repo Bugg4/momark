@@ -6,8 +6,8 @@ pub enum Ink {
     None, Paper, Desk, Text, Muted, Line, Hover, Accent, AccentSoft, Error, Selection, Found, FoundNow, Flash, Raised, Shade
 }
 
-pub fn Ink.color(ink: Ink, dark: bool) -> ui.Color {
-    let (light, night, alpha): (u32, u32, f32) = match ink {
+priv fn Ink.pair(ink: Ink) -> (u32, u32, f32) {
+    match ink {
         .None => (0, 0, 0.0)
         .Paper => (0xffffff, 0x1f2023, 1.0)
         .Desk => (0xf3f3f1, 0x17181a, 1.0)
@@ -25,5 +25,16 @@ pub fn Ink.color(ink: Ink, dark: bool) -> ui.Color {
         .Raised => (0xffffff, 0x3a3c42, 1.0)
         .Shade => (0x000000, 0x000000, 0.3)
     }
+}
+
+pub fn Ink.color(ink: Ink, dark: bool) -> ui.Color {
+    let (light, night, alpha) = ink.pair()
     ui.Color.from_rgb(if dark { night } else { light }, alpha)
+}
+
+/// As in "1f6f63".
+pub fn Ink.rgb(ink: Ink, dark: bool) -> str {
+    let (light, night, _) = ink.pair()
+    let n = if dark { night } else { light }
+    std.enc.hex_str([(n >> 16).to_u8(), (n >> 8).to_u8(), n.to_u8()])
 }

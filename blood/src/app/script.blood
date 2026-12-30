@@ -1,0 +1,65 @@
+/// Plays the mouse and the keys from a file, for the tests: `momark --headless-daemon --script FILE`.
+/// Each line is a step: type, key, click, right, drag, move, wheel, do, shot, text, wait.
+namespace momark
+
+pub fn read_script(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in text.split("\n") { if !is_blank(line) && byte_at(line, 0) != '#' { out.push(line.clone()) } }
+    out
+}
+
+priv fn key_named(name: str) -> Option<(ui.KeyIn, ui.Mods)> {
+    let mods = ui.Mods {}
+    let last = ""
+    for part in name.split("+") {
+        match part { "Ctrl" => mods.cmd = true, "Shift" => mods.shift = true, "Alt" => mods.opt = true, _ => last = part.clone() }
+    }
+    let key: ui.KeyIn = match last {
+        "Enter" => .Enter, "Tab" => .Tab, "Escape" => .Escape, "Back" => .Backspace, "Del" => .Delete, "Space" => .Space, "Home" => .Home, "End" => .End
+        "Left" => .Left, "Right" => .Right, "Up" => .Up, "Down" => .Down, "PageUp" => .PageUp, "PageDown" => .PageDown
+        "" => .Char { ch: '+' }
+        _ => .Char { ch: char_at(last, 0) }
+    }
+    .Some((key, mods))
+}
+
+/// False to stop.
+pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) -> bool needs { std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, Chooser, Metrics, ui.WindowHost } {
+    app.scripted = true
+    let cut = line.find(" ") ?? line.len()
+    let rest = if cut < line.len() { line[cut + 1..line.len()].clone() } else { "" }
+    let numbers: Vec<f32> = []
+    for n in rest.split(" ") { numbers.push((std.num.parse_f64(n) ?? 0.0).to_f32()) }
+    let feed: Vec<ui.Input> = []
+    match line[0..cut].clone() {
+        "type" => for c in rest.chars() { let one = ""; one.push_char(c); if one == " " { feed.push(.Key { key: .Space }) } else { feed.push(.Commit { text: move one }) } }
+        "key" => for name in rest.split(" ") { if key_named(name) is .Some(k) { feed.push(.Key { key: k.0, mods: k.1 }) } }
+        "click" => { feed.push(.Move { x: numbers[0], y: numbers[1] }); feed.push(.Down { x: numbers[0], y: numbers[1] }); feed.push(.Up { x: numbers[0], y: numbers[1] }) }
+        "drag" => { feed.push(.Move { x: numbers[0], y: numbers[1] }); feed.push(.Down { x: numbers[0], y: numbers[1] }); feed.push(.Move { x: numbers[2], y: numbers[3] }); feed.push(.Up { x: numbers[2], y: numbers[3] }) }
+        "hold" => { feed.push(.Move { x: numbers[0], y: numbers[1] }); feed.push(.Down { x: numbers[0], y: numbers[1] }); feed.push(.Move { x: numbers[2], y: numbers[3] }) }
+        "move" => feed.push(.Move { x: numbers[0], y: numbers[1] })
+        "wheel" => feed.push(.Wheel { x: numbers[0], y: numbers[1], dy: numbers[2] })
+        "go" => { app.scroll_to(numbers[0]); app.prepare(); w.invalidate() }
+        "wait" => std.sys.Clock.sleep(std.time.millis(numbers[0].to_i64()))
+        "text" => { let _ = try std.sys.Fs.write(rest, std.bytes.of_str(app.editor().text)) }
+        "chosen" => { app.chosen([rest.clone()]); app.prepare(); w.invalidate() }
+        "do" => { app.run(command_named(rest)); app.prepare(); w.invalidate() }
+        "shot" => {
+            // Twice: the first may only have measured.
+            for _ in 0..2 { w.invalidate(); let kind = w.step_host_with(app, mut sh, draw); let _ = sh.present_offscreen(mut w, kind, false) }
+            let _ = sh.screenshot(rest)
+        }
+        _ => { std.sys.Stdio.eprintln("script: $line"); return false }
+    }
+    for input in feed { w.input_with(mut app, input, draw, receive); handle(mut app) }
+    true
+}
+
+priv fn command_named(name: str) -> Command {
+    match name {
+        "source" => .ToggleSource, "settings" => .Settings, "find" => .Find, "terminal" => .Terminal, "link" => .Link, "note" => .NoteAdd, "file" => .OpenMenu(.File)
+        "save" => .Save, "export" => .Export, "picture" => .Picture, "import" => .Import, "new" => .NewTab, "close" => .CloseActive, "english" => .Language(.En), "table" => .InsertTable
+        "numbering" => .Category(2), "all" => .SelectAll, "justify" => .Justify(true), "georgia" => .Font("Liberation Serif"), "fonts" => .OpenMenu(.Fonts), "word" => .ImportWord, "closewindow" => .CloseWindow
+        _ => .None
+    }
+}

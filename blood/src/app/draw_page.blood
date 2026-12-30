@@ -1,0 +1,280 @@
+/// The page: what the layout has decided, at the right height.
+namespace momark
+
+priv fn rect(x: f32, y: f32, w: f32, h: f32) -> ui.Rect { ui.Rect { x, y, w, h } }
+
+/// A word where it belongs: `y` is the line that letters stand on.
+priv fn put(app: App, mut v: ui.View<Msg>, f: Frag, x: f32, y: f32) {
+    if f.text.is_empty() || f.kind == .Space { return }
+    let (up, down) = app.heights_of(f.size, f.face)
+    let _ = v.paint_text(f.text, ui.PaintText { at: rect(x, y - up, f.w + 40.0, up + down), color: app.ink(f.ink), font: ui.Font.sized(f.size, f.face) })
+}
+
+/// Known for each face after the window has opened.
+pub fn App.heights_of(app: App, size: f32, face: u8) -> (f32, f32) {
+    let k = (face - UI_REGULAR).to_u64()
+    if k < app.ascents.len() { (app.ascents[k] * size, app.descents[k] * size) } else { (size * 0.9, size * 0.25) }
+}
+
+pub fn draw_page(app: App, mut v: ui.View<Msg>) {
+    let w = app.area_w()
+    let h = app.area_h()
+    v.stack("page", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(app.ink(.Paper)), clip_children: true }) }) { mut v =>
+        let e = app.editor()
+        let (left, width) = app.column()
+        let up = PAGE_TOP - e.scroll
+        for frame in e.page.frames {
+            let s = frame.shape
+            if up + s.y > h || up + s.y + s.h < 0.0 { continue }
+            let _ = v.paint_rect(ui.PaintRect { at: rect(left + s.x, up + s.y, s.w, s.h), fill: app.ink(.None), radius: s.radius, border_w: 1.0, border_color: app.ink(s.border) })
+        }
+        for i in 0..e.page.laids.len() {
+            let l = e.page.laids[i]
+            if up + l.y > h + 40.0 || up + l.y + l.h < -40.0 || l.wide > 0.0 { continue }
+            paint_block(app, mut v, i, left, up + l.y)
+        }
+        if e.source { let _ = v.paint_rect(ui.PaintRect { at: rect(left - 10.0, 0.0, 1.0, h), fill: app.ink(.Line) }) }
+        if app.scroll_most() > 0.0 {
+            let (top, tall) = app.thumb()
+            let _ = v.paint_rect(ui.PaintRect { at: rect(w - 11.0, top + 2.0, 8.0, tall - 4.0), fill: ui.Color.with_alpha(app.ink(.Muted), if app.drag is .Scroll { .. } { 0.8 } else { 0.45 }), radius: 4.0 })
+        }
+        if app.tab().blank() && !e.source { draw_recent(app, mut v, left) }
+        // What is made of other elements comes after what is painted.
+        for i in 0..e.page.laids.len() {
+            let l = e.page.laids[i]
+            if up + l.y > h + 40.0 || up + l.y + l.h < -40.0 { continue }
+            if l.wide > 0.0 { draw_wide(app, mut v, i, left, width, up + l.y); continue }
+            for k in 0..l.frags.len() { if l.frags[k].kind == .Image { draw_picture(app, mut v, i, k, left + l.frags[k].x, up + l.y + l.frags[k].y) } }
+        }
+        if e.table_block() is .Some(block) { draw_table_tools(app, mut v, block, w, h) }
+        if app.finding { draw_find(app, mut v, w) }
+        if !app.hint.is_empty() && app.menu.is_none() && app.drag == .None { draw_hint(app, mut v, w, h) }
+    }
+    v.on_input { move event =>
+        match event.kind {
+            .Key { key, .. } => if is_page_key(key, event.mods) { .Send(.Page(move event)) } else { .Pass }
+            .KeyUp { .. } | .Mods | .Composing { .. } => .Pass
+            _ => .Send(.Page(move event))
+        }
+    }
+}
+
+/// A block with its top left corner at a place.
+priv fn paint_block(app: App, mut v: ui.View<Msg>, i: u64, x: f32, y: f32) {
+    let e = app.editor()
+    let l = e.page.laids[i]
+    let own = e.is_own(l)
+    if own && !e.source && e.picked == .Some(l.block) {
+        let (_, width) = app.column()
+        let _ = v.paint_rect(ui.PaintRect { at: rect(x - 4.0, y - 4.0, width + 8.0, l.h + 8.0), fill: app.ink(.AccentSoft), radius: 6.0 })
+    }
+    for s in l.shapes {
+        let _ = v.paint_rect(ui.PaintRect { at: rect(x + s.x, y + s.y, s.w, s.h), fill: app.ink(s.fill), radius: s.radius, border_w: if s.border == .None { 0.0 } else { s.width }, border_color: app.ink(s.border) })
+    }
+    if l.kind == .Open && e.picked == .Some(e.whole.steps[l.step].block) && l.part > 0 && e.whole.parts[l.part].parent == 0 {
+        let _ = v.paint_rect(ui.PaintRect { at: rect(x - 12.0, y + 2.0, e.look.width + 24.0, l.h - 4.0), fill: app.ink(.AccentSoft), radius: 6.0 })
+    }
+    if e.source && own && e.head >= l.origin && l.lines.len() > 0 && e.head <= l.lines[l.lines.len() - 1].to && app.page_focus {
+        let _ = v.paint_rect(ui.PaintRect { at: rect(x - 4.0, y, e.look.width + 8.0, l.h), fill: ui.Color.with_alpha(app.ink(.Text), 0.035) })
+    }
+    // Behind code in a line.
+    if !e.source { for line in l.lines {
+        let k = line.first
+        while k < line.last {
+            let f = l.frags[k]
+            if f.style & CODE == 0 || f.kind == .Label || is_code_block(e, l) { k += 1; continue }
+            let end = k
+            while end < line.last && l.frags[end].style & CODE != 0 { end += 1 }
+            // The spaces where the line breaks are not shown.
+            let solid = end
+            if end == line.last && line.last < l.frags.len() { while solid > k + 1 && l.frags[solid - 1].kind == .Space { solid -= 1 } }
+            let last = l.frags[solid - 1]
+            let room = f.size * CODE_ROOM
+            let _ = v.paint_rect(ui.PaintRect { at: rect(x + f.x - room, y + f.y - f.size * 1.05, last.x + last.w - f.x + room * 2.0, f.size * 1.4), fill: app.ink(.Hover), radius: 4.0 })
+            k = end
+        }
+    } }
+    for m in app.flash { if m.laid == i { let _ = v.paint_rect(ui.PaintRect { at: rect(x + m.x, y + m.y, m.w, m.h), fill: app.ink(.Flash), radius: 3.0 }) } }
+    if app.finding { for n in 0..app.marks.len() { for m in app.marks[n] {
+        if m.laid == i { let _ = v.paint_rect(ui.PaintRect { at: rect(x + m.x, y + m.y, m.w, m.h), fill: app.ink(if n == app.mark { .FoundNow } else { .Found }), radius: 2.0 }) }
+    } } }
+    if own { for r in app.chosen_in { if r.laid == i { let _ = v.paint_rect(ui.PaintRect { at: rect(x + r.x, y + r.y, r.w, r.h), fill: app.ink(.Selection) }) } } }
+    for line in l.lines {
+        // Lines under and through the words, in one stroke for those that are alike.
+        let k = line.first
+        while k < line.last {
+            let f = l.frags[k]
+            let mark = f.style & (UNDER | STRIKE | LINK)
+            if mark == 0 || f.kind == .Note || f.kind == .Image { k += 1; continue }
+            let end = k
+            while end < line.last && l.frags[end].style & (UNDER | STRIKE | LINK) == mark && l.frags[end].kind != .Note { end += 1 }
+            let solid = end
+            while solid > k && l.frags[solid - 1].kind == .Space { solid -= 1 }
+            if solid > k {
+                let last = l.frags[solid - 1]
+                let wide = last.x + last.w - f.x
+                let thick = std.num.max(1.0, f.size / 16.0)
+                if mark & (UNDER | LINK) != 0 { let _ = v.paint_rect(ui.PaintRect { at: rect(x + f.x, y + f.y + f.size * 0.13, wide, thick), fill: app.ink(f.ink) }) }
+                if mark & STRIKE != 0 { let _ = v.paint_rect(ui.PaintRect { at: rect(x + f.x, y + f.y - f.size * 0.28, wide, thick), fill: app.ink(f.ink) }) }
+            }
+            k = end
+        }
+    }
+    for f in l.frags {
+        if f.kind == .Image { continue }
+        if f.kind == .Label && f.style & UNDER != 0 { let _ = v.paint_rect(ui.PaintRect { at: rect(x + f.x, y + f.y + f.size * 0.13, f.w, 1.0), fill: app.ink(f.ink) }) }
+        put(app, mut v, f, x + f.x, y + f.y)
+    }
+    for g in app.ghosts { if g.laid == i {
+        let ink = ui.Color.with_alpha(app.ink(.Muted), 0.85)
+        let (up, down) = app.heights_of(g.size, g.face)
+        let _ = v.paint_text(g.text, ui.PaintText { at: rect(x + g.x, y + g.y - up, g.w + 40.0, up + down), color: ink, font: ui.Font.sized(g.size, g.face) })
+    } }
+    if app.caret is .Some(c) && c.laid == i && app.page_focus && blink_half(app.now, app.blink_from) == 0 {
+        let _ = v.paint_rect(ui.PaintRect { at: rect(x + c.x - 0.75, y + c.y, 1.5, c.h), fill: app.ink(.Text) })
+    }
+    if own && l.lines.len() == 1 && l.frags.is_empty() && app.tab().blank() && !e.source && e.text.is_empty() {
+        let f = Frag { x: 0.0, y: 0.0, w: 300.0, text: app.t(.Placeholder), face: DOC, size: 17.0, ink: .Muted }
+        put(app, mut v, f, x, y + l.lines[0].base)
+    }
+}
+
+priv fn is_code_block(e: view Editor, l: view Laid) -> bool {
+    if l.kind == .Open { return false }
+    let kind = e.whole.parts[l.part].blocks[l.block].kind
+    kind == .Code || kind == .Html
+}
+
+/// A table wider than the page, in a window of its own that slides.
+priv fn draw_wide(app: App, mut v: ui.View<Msg>, i: u64, left: f32, width: f32, y: f32) {
+    let e = app.editor()
+    let l = e.page.laids[i]
+    let slide = e.slide_of(l)
+    placed(mut v, i + 1000000, left, y, width, l.h) { mut v =>
+        v.stack("table", ui.Box { w: .Fixed { pt: width }, h: .Fixed { pt: l.h }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            paint_block(app, mut v, i, 0.0 - slide, 0.0)
+            let _ = v.paint_rect(ui.PaintRect { at: rect(0.0, l.h - 8.0, width, 6.0), fill: app.ink(.Hover), radius: 3.0 })
+            let _ = v.paint_rect(ui.PaintRect { at: rect(slide / l.wide * width, l.h - 8.0, width * width / l.wide, 6.0), fill: ui.Color.with_alpha(app.ink(.Muted), 0.6), radius: 3.0 })
+            for k in 0..l.frags.len() { if l.frags[k].kind == .Image { draw_picture(app, mut v, i, k, l.frags[k].x - slide, l.frags[k].y) } }
+        }
+    }
+}
+
+/// Something of a known size at a place of the page. It does not take the mouse away from it.
+/// Margins cannot be negative: what begins outside is pushed out of a box that ends where it ends.
+priv fn placed(mut v: ui.View<Msg>, key: u64, x: f32, y: f32, w: f32, h: f32, body: |mut ui.View<Msg>| -> ()) {
+    if x + w <= 0.0 || y + h <= 0.0 { return }
+    let pad = ui.Insets { left: std.num.max(x, 0.0), top: std.num.max(y, 0.0), right: 0.0, bottom: 0.0 }
+    let wide: ui.Sizing = if x < 0.0 { .Fixed { pt: x + w } } else { .Fill }
+    let tall: ui.Sizing = if y < 0.0 { .Fixed { pt: y + h } } else { .Fill }
+    v.col_ix(key, ui.Box { w: wide, h: tall, align: if x < 0.0 { .End } else { .Start }, justify: if y < 0.0 { .End } else { .Start }, style: v.style(ui.Style { pad }) }) { mut v => body(mut v) }
+}
+
+priv fn draw_picture(app: App, mut v: ui.View<Msg>, i: u64, k: u64, x: f32, y: f32) {
+    let e = app.editor()
+    let l = e.page.laids[i]
+    let f = l.frags[k]
+    let key = picture_key(f.text, e.whole.parts[l.part].path)
+    let resizing = app.drag is .Picture { at, .. } && at == f.from && l.part == 0
+    let w = if resizing { app.resizing } else { f.w }
+    let h = f.height * w / std.num.max(f.w, 1.0)
+    let id = i * 4096 + k + 2000000
+    placed(mut v, id, x, y - f.height, w, h) { mut v =>
+        if app.pictures.get_view(key) is .Some(shown) { v.image("picture", ui.Size { w, h }, shown.id) } else {
+            v.row("missing", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, align: .Center, justify: .Center, gap: 8.0, style: v.style(ui.Style { border_w: 1.0, border: .Some(app.ink(.Line)), radius: 4.0, clip_children: true }) }) { mut v =>
+                show_icon(app, mut v, .Image, .Muted, 18.0)
+                write_text(app, mut v, "name", base_name(decode_url(f.text)), 13.0, UI_REGULAR, .Muted)
+            }
+        }
+    }
+    let s = e.selection()
+    let chosen = l.part == 0 && s.from <= f.from && s.to >= f.to && s.from < s.to
+    if l.part == 0 && (resizing || chosen || app.hint == app.t(.ImageResize) || app.on_picture == .Some((i, k))) {
+        placed(mut v, id + 1000000000, x + w - 8.0, y - f.height + h - 8.0, 16.0, 16.0) { mut v =>
+            v.rect("corner", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 }, style: v.style(ui.Style { bg: .Some(app.ink(.Accent)), radius: 8.0, border_w: 2.0, border: .Some(app.ink(.Paper)) }) })
+        }
+        if resizing {
+            placed(mut v, id + 2000000000, x + 10.0, y - f.height + 10.0, 100.0, 24.0) { mut v =>
+                v.col("size", ui.Box { w: .Hug, pad: ui.Insets.xy(8.0, 3.0), style: v.style(ui.Style { bg: .Some(app.ink(.Text)), radius: 5.0 }) }) { mut v => write_text(app, mut v, "text", "${w.to_u64()} × ${h.to_u64()}", 13.0, UI_REGULAR, .Paper) }
+            }
+        }
+    }
+}
+
+priv fn draw_recent(app: App, mut v: ui.View<Msg>, left: f32) {
+    let list = app.recent_shown()
+    if list.is_empty() { return }
+    let w = std.num.min(560.0, app.area_w() - 48.0)
+    let x = (app.area_w() - w) / 2.0
+    let _ = left
+    let head = Frag { x: 0.0, y: 0.0, w, text: app.t(.Recent), face: UI_SEMIBOLD, size: 13.0, ink: .Muted }
+    put(app, mut v, head, x + 10.0, RECENT_TOP - 12.0)
+    for i in 0..list.len() {
+        let y = RECENT_TOP + i.to_f32() * RECENT_H
+        if app.cursor == .Pointer && app.hint_y >= y && app.hint_y < y + RECENT_H { let _ = v.paint_rect(ui.PaintRect { at: rect(x, y, w, RECENT_H - 2.0), fill: app.ink(.Hover), radius: 7.0 }) }
+        let name = base_name(list[i])
+        let long = name.char_count().to_f32() * 8.0
+        put(app, mut v, Frag { x: 0.0, y: 0.0, w: long, text: name, face: UI_REGULAR, size: 15.0, ink: .Text }, x + 12.0, y + 25.0)
+        put(app, mut v, Frag { x: 0.0, y: 0.0, w: w - long, text: folder_of(list[i]), face: UI_REGULAR, size: 13.0, ink: .Muted }, x + 30.0 + long, y + 25.0)
+    }
+}
+
+priv fn floating(app: App) -> ui.Style {
+    ui.Style { bg: .Some(app.ink(.Desk)), border_w: 1.0, border: .Some(app.ink(.Line)), radius: 9.0, shadow_blur: 18.0, shadow_dy: 4.0, shadow_alpha: 0.18 }
+}
+
+priv fn draw_table_tools(app: App, mut v: ui.View<Msg>, block: u64, w: f32, h: f32) {
+    let e = app.editor()
+    let b = e.main().blocks[block]
+    let (r, c) = cell_at(b, e.head)
+    let align = b.aligns[c]
+    placed(mut v, 1, std.num.max(4.0, (w - 440.0) / 2.0), h - 66.0, 440.0, 45.0) { mut v =>
+        v.row("tools", ui.Box { w: .Hug, h: .Fixed { pt: 45.0 }, align: .Center, gap: 1.0, pad: ui.Insets.xy(8.0, 0.0), style: v.style(floating(app)) }) { mut v =>
+            v.row("name", ui.Box { w: .Hug, pad: ui.Insets.xy(7.0, 0.0) }) { mut v => write_text(app, mut v, "text", app.t(.TableLabel), 14.0, UI_SEMIBOLD, .Accent) }
+            tool(app, mut v, "left", .TextAlignStart, app.t(.AlignLeft), .Table(.Align(.Left)), align == .Left || align == .None, false, false, true)
+            tool(app, mut v, "center", .TextAlignCenter, app.t(.AlignCenter), .Table(.Align(.Center)), align == .Center, false, false, true)
+            tool(app, mut v, "right", .TextAlignEnd, app.t(.AlignRight), .Table(.Align(.Right)), align == .Right, false, false, true)
+            divider(app, mut v, "d1")
+            tool(app, mut v, "scroll", .MoveHorizontal, app.t(.TableScroll), .Table(.Fit(false)), !b.fit, false, false, true)
+            tool(app, mut v, "fit", .WrapText, app.t(.TableFit), .Table(.Fit(true)), b.fit, false, false, true)
+            divider(app, mut v, "d2")
+            tool(app, mut v, "addrow", .AddRow, app.t(.AddRow), .Table(.AddRow), false, false, false, true)
+            tool(app, mut v, "addcol", .AddColumn, app.t(.AddColumn), .Table(.AddColumn), false, false, false, true)
+            divider(app, mut v, "d3")
+            tool(app, mut v, "delrow", .DeleteRow, app.t(.DeleteRow), .Table(.DeleteRow), false, r == 0, false, true)
+            tool(app, mut v, "delcol", .DeleteColumn, app.t(.DeleteColumn), .Table(.DeleteColumn), false, false, false, true)
+            tool(app, mut v, "delete", .Trash2, app.t(.DeleteTable), .Table(.Delete), false, false, false, true)
+        }
+    }
+}
+
+/// A box to write in.
+pub fn entry_box(app: App, mut v: ui.View<Msg>, key: str, label: str, value: str, field: FieldId, w: ui.Sizing) {
+    let style = v.style(ui.Style { bg: .Some(app.ink(.Paper)), border_w: 1.0, border: .Some(app.ink(.Line)), radius: 6.0, color: .Some(app.ink(if value.is_empty() { .Muted } else { .Text })), caret_ink: .Some(app.ink(.Text)), font: ui.Font.sized(14.0, UI_REGULAR), pad: ui.Insets.xy(10.0, 0.0) })
+    v.field(key, label, value, ui.FieldSpec { w, h: .Fixed { pt: 34.0 }, style }) { move text => .Typed { field, text: move text } }
+}
+
+priv fn draw_find(app: App, mut v: ui.View<Msg>, w: f32) {
+    let shown = std.num.min(430.0, w - 34.0)
+    v.col("find", ui.Box { w: .Fill, h: .Hug, style: v.style(ui.Style { pad: ui.Insets { left: std.num.max(4.0, w - shown - 24.0), top: 10.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+        v.row("bar", ui.Box { w: .Fixed { pt: shown }, h: .Fixed { pt: 44.0 }, align: .Center, gap: 2.0, pad: ui.Insets.xy(5.0, 0.0), style: v.style(floating(app)) }) { mut v =>
+            entry_box(app, mut v, "query", app.t(.Find), app.query, .Find, .Fill)
+            let none = app.marks.is_empty()
+            let text = if app.query.is_empty() { "" } else if none { app.t(.FindNone) } else { app.with(.FindCount, "current", "${app.mark + 1}").clone().replace("{count}", "${app.marks.len()}").clone() }
+            v.row("count", ui.Box { w: .Fixed { pt: 92.0 }, justify: .Center }) { mut v => write_text(app, mut v, "text", text, 14.0, UI_REGULAR, if none { .Error } else { .Muted }) }
+            tool(app, mut v, "up", .ChevronUp, "${app.t(.FindPrevious)} (Shift+Enter)", .FindPrevious, false, none)
+            tool(app, mut v, "down", .ChevronDown, "${app.t(.FindNext)} (Enter)", .FindNext, false, none)
+            tool(app, mut v, "close", .X, app.t(.FindClose), .FindClose)
+        }
+    }
+}
+
+priv fn draw_hint(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let wide = std.num.min(app.hint.char_count().to_f32() * 6.6 + 18.0, 420.0)
+    let x = std.num.clamp(app.hint_x + 10.0, 4.0, std.num.max(4.0, w - wide - 14.0))
+    let y = if app.hint_y > h - 70.0 { app.hint_y - 44.0 } else { app.hint_y + 22.0 }
+    let style = v.style(ui.Style { pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 }, overlay: true, blocks_input: false })
+    v.col("hint", ui.Box { h: .Hug, style }) { mut v =>
+        v.col("box", ui.Box { w: .Hug, max_w: 420.0, pad: ui.Insets.xy(8.0, 5.0), style: v.style(ui.Style { bg: .Some(app.ink(.Text)), radius: 5.0 }) }) { mut v => write_text(app, mut v, "text", app.hint, 12.5, UI_REGULAR, .Paper) }
+    }
+}

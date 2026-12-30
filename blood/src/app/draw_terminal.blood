@@ -1,0 +1,74 @@
+namespace momark
+
+const TERM_PAPER: u32 = 0x1b1c1f
+const TERM_TEXT: u32 = 0xe4e4e2
+
+priv fn term_color(c: vt.Color, screen: vt.Terminal, otherwise: u32) -> ui.Color {
+    match c {
+        .Default => ui.Color.from_rgb(otherwise, 1.0)
+        .Rgb { r, g, b } => ui.Color.srgb(r, g, b, 1.0)
+        .Indexed(n) => { let own = screen.palette_color(.Palette(n)); ui.Color.srgb(own.r, own.g, own.b, 1.0) }
+    }
+}
+
+/// Always dark: most command-line programs choose their colours for it.
+pub fn draw_terminal(app: App, mut v: ui.View<Msg>) {
+    let t = app.terminal
+    let paper = ui.Color.from_rgb(TERM_PAPER, 1.0)
+    let text = ui.Color.from_rgb(TERM_TEXT, 1.0)
+    v.col("term", ui.Box { h: .Fixed { pt: t.height }, style: v.style(ui.Style { bg: .Some(paper), clip_children: true }) }) { mut v =>
+        v.row("head", ui.Box { h: .Fixed { pt: TERM_HEAD }, align: .Center, gap: 4.0, pad: ui.Insets { left: 14.0, top: 0.0, right: 6.0, bottom: 0.0 } }) { mut v =>
+            let bright = v.style(ui.Style { font: ui.Font.sized(13.0, UI_SEMIBOLD), color: .Some(text) })
+            v.text("title", app.t(.Terminal), bright)
+            for i in 0..t.list.len() {
+                let on = i == t.active
+                v.row_at("t", t.list[i].id, ui.Box { w: .Hug, h: .Fixed { pt: 25.0 }, align: .Center, gap: 6.0, pad: ui.Insets.xy(9.0, 0.0), style: v.style(ui.Style { radius: 5.0, bg: if on { .Some(ui.Color.from_rgb(0x303238, 1.0)) } else { .None } }) }) { mut v =>
+                    v.on_click(.Do(.TerminalShow(i)))
+                    v.text("name", t.list[i].name, v.style(ui.Style { font: ui.Font.sized(13.0, UI_REGULAR), color: .Some(text) }))
+                    v.row("x", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 20.0 }, align: .Center }) { mut v => v.on_click(.Do(.TerminalClose(t.list[i].id))); v.text("x", "×", v.style(ui.Style { font: ui.Font.sized(15.0, UI_REGULAR), color: .Some(text) })) }
+                }
+            }
+            for k in 0..2u64 {
+                if k == 1 { v.space() }
+                v.row_ix(k, ui.Box { w: .Fixed { pt: 28.0 }, h: .Fixed { pt: 27.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 5.0, hover_bg: .Some(ui.Color.from_rgb(0x303238, 1.0)) }) }) { mut v =>
+                    v.on_click(.Do(if k == 0 { .TerminalNew } else { .Terminal }))
+                    v.describe_label(app.t(if k == 0 { .TerminalNew } else { .TerminalHide }))
+                    v.text("sign", if k == 0 { "+" } else { "⌄" }, v.style(ui.Style { font: ui.Font.sized(17.0, UI_REGULAR), color: .Some(text) }))
+                }
+            }
+        }
+        v.stack("screen", ui.Box { h: .Fixed { pt: t.height - TERM_HEAD }, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            if t.active >= t.list.len() { return }
+            let screen = t.list[t.active].screen
+            let snap = screen.snapshot()
+            for r in 0..snap.rows.len() {
+                let y = r.to_f32() * t.cell_h
+                for run in snap.rows[r].runs {
+                    let x = 14.0 + run.start_col.to_f32() * t.cell_w
+                    let w = (run.end_col - run.start_col).to_f32() * t.cell_w
+                    let inverse = run.style.has_attr(vt.ATTR_REVERSE)
+                    let front = term_color(run.style.fg(), screen, TERM_TEXT)
+                    let back = term_color(run.style.bg(), screen, TERM_PAPER)
+                    if inverse || run.style.bg() != .Default { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x, y, w, h: t.cell_h }, fill: if inverse { front } else { back } }) }
+                    let _ = v.paint_text(run.text, ui.PaintText { at: ui.Rect { x, y, w: w + 40.0, h: t.cell_h }, color: if inverse { back } else { front }, font: ui.Font.sized(TERM_SIZE, MONO) })
+                }
+            }
+            let c = screen.cursor()
+            if c.visible && screen.viewport_offset() == 0 {
+                let at = ui.Rect { x: 14.0 + c.col.to_f32() * t.cell_w, y: c.row.to_f32() * t.cell_h, w: t.cell_w, h: t.cell_h }
+                let _ = v.paint_rect(ui.PaintRect { at, fill: ui.Color.with_alpha(text, if t.focused { 0.55 } else { 0.0 }), border_w: 1.0, border_color: text })
+            }
+        }
+        v.on_input { move event =>
+            match event.kind {
+                // Those of the tabs are more useful to the programs here.
+                .Key { key, .. } => {
+                    let own = key is .Char { ch } && event.mods.cmd && (ch == 0xf2 || ch == '`' || ch == '+' || ch == '-' || ch == '=' || ch == ',')
+                    if own || (key == .Tab && event.mods.cmd) { .Pass } else { .Send(.Term(move event)) }
+                }
+                .Down { .. } | .Text { .. } | .Wheel { .. } | .Focus | .Blur => .Send(.Term(move event))
+                _ => .Pass
+            }
+        }
+    }
+}

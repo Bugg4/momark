@@ -1,0 +1,161 @@
+/// Dialogs over the window.
+namespace momark
+
+priv const BOX_W: f32 = 760.0
+priv const BOX_H: f32 = 480.0
+priv const SIDE_W: f32 = 220.0
+priv const SETTING_H: f32 = 78.0
+priv const SECTION_H: f32 = 70.0
+
+/// A setting, and what changes it.
+priv struct Setting { category: u64, label: Say, hint: Say, menu: Option<Menu> = .None, value: str = "", on: bool = false, toggle: Command = .None, off: bool = false }
+
+priv const CATEGORIES: [(Say, Icon); 4] = [(.SettingsAppearance, .Bold), (.Toc, .TableOfContents), (.SettingsNumbering, .ListOrdered), (.SettingsGeneral, .Settings)]
+
+priv fn App.settings_shown(app: App) -> Vec<Setting> {
+    let s = app.editor().whole.settings
+    let heading = app.with(.Heading, "level", "${s.toc.depth}")
+    let from = app.with(.Heading, "level", "${app.number_from()}")
+    let all: Vec<Setting> = [
+        Setting { category: 0, label: .Font, hint: .FontHint, menu: .Some(.Fonts), value: if s.font.is_empty() { app.t(.FontDefault) } else { s.font.clone() } }
+        Setting { category: 0, label: .Justify, hint: .JustifyHint, on: s.justify, toggle: .Justify(!s.justify) }
+        Setting { category: 1, label: .TocDepth, hint: .TocDepthHint, menu: .Some(.TocDepth), value: move heading }
+        Setting { category: 1, label: .TocSelf, hint: .TocSelfHint, on: s.toc.own, toggle: .TocOwn(!s.toc.own) }
+        Setting { category: 1, label: .TocFigures, hint: .TocFiguresHint, on: s.toc.pictures, toggle: .TocPictures(!s.toc.pictures) }
+        Setting { category: 2, label: .Numbering, hint: .NumberingHint, menu: .Some(.Numbering), value: match s.numbering { .Some(n) => pattern_sample(n.pattern), .None => app.t(.NumberingOff) } }
+        Setting { category: 2, label: .NumberingFrom, hint: .NumberingFromHint, menu: .Some(.NumberFrom), value: move from, off: s.numbering.is_none() }
+        Setting { category: 3, label: .Autosave, hint: .AutosaveHint, menu: .Some(.Autosave), value: app.minutes(app.session.autosave) }
+        Setting { category: 3, label: .Language, hint: .LanguageHint, menu: .Some(.Language), value: if app.locale == .It { "Italiano" } else { "English" } }
+        Setting { category: 3, label: .TocPanelShow, hint: .TocPanelHint, on: app.session.contents_open, toggle: .ToggleContents }
+        Setting { category: 3, label: .ImportsPanelShow, hint: .ImportsPanelHint, on: app.session.imports_open, toggle: .ToggleImports }
+    ]
+    let words = fold(app.search).split_whitespace()
+    let out: Vec<Setting> = []
+    for x in all {
+        if words.is_empty() { if x.category == app.category { out.push(x.clone()) }; continue }
+        let text = fold("${app.t(x.label)} ${app.t(x.hint)} ${app.t(CATEGORIES[x.category].0)}")
+        let good = true
+        for w in words { if !text.contains(w) { good = false } }
+        if good { out.push(x.clone()) }
+    }
+    out
+}
+
+pub fn App.setting_x(app: App) -> f32 { (app.width + BOX_W) / 2.0 - 24.0 - 190.0 }
+/// Below the box of a setting, where its list opens.
+pub fn App.setting_y(app: App, menu: Menu) -> f32 {
+    let y = (app.height - BOX_H) / 2.0 + 16.0
+    let last: u64 = 100
+    for s in app.settings_shown() {
+        if s.category != last { y += SECTION_H; last = s.category }
+        if s.menu == .Some(menu) { return y + 42.0 }
+        y += SETTING_H
+    }
+    y
+}
+
+priv fn button(app: App, mut v: ui.View<Msg>, key: str, label: str, command: Command, main: bool) {
+    let style = v.style(ui.Style { radius: 6.0, bg: .Some(app.ink(if main { .Accent } else { .Hover })), hover_bg: .Some(ui.Color.over_srgb(app.ink(if main { .Accent } else { .Hover }), app.ink(.Text), 0.12)) })
+    v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 34.0 }, align: .Center, pad: ui.Insets.xy(16.0, 0.0), style }) { mut v =>
+        v.on_click(.Do(command.clone()))
+        write_text(app, mut v, "text", label.clone(), 14.0, UI_REGULAR, if main { .Paper } else { .Text })
+    }
+}
+
+pub fn draw_dialog(app: App, mut v: ui.View<Msg>) {
+    let is_settings = app.dialog == .Settings
+    let w: f32 = if is_settings { BOX_W } else { 440.0 }
+    let x = (app.width - w) / 2.0
+    let y = if is_settings { std.num.max(8.0, (app.height - BOX_H) / 2.0) } else { std.num.max(20.0, app.height * 0.26) }
+    cover(app, mut v, "dialog", x, y, true, if app.dialog is .Message { .. } { .None } else { .CloseDialog }) { mut v =>
+        let style = v.style(ui.Style { bg: .Some(app.ink(.Paper)), radius: 10.0, border_w: 1.0, border: .Some(app.ink(.Line)), shadow_blur: 40.0, shadow_dy: 12.0, shadow_alpha: 0.25, clip_children: true })
+        if is_settings { draw_settings(app, mut v, style); return }
+        v.col("box", ui.Box { w: .Fixed { pt: w }, h: .Hug, gap: 12.0, pad: ui.Insets.all(20.0), style }) { mut v =>
+            v.on_click(.Do(.None))
+            match app.dialog {
+                .Message { title, detail, buttons } => {
+                    write_text(app, mut v, "title", title, 17.0, UI_SEMIBOLD, .Text, .Fill)
+                    write_text(app, mut v, "detail", detail, 14.0, UI_REGULAR, .Muted, .Fill)
+                    v.row("buttons", ui.Box { justify: .End, gap: 8.0 }) { mut v =>
+                        for n in 0..buttons.len() { button(app, mut v, "b$n", buttons[n], .Answer(n), n == 0) }
+                    }
+                }
+                .Link { existing } => {
+                    write_text(app, mut v, "title", app.t(.Link), 18.0, UI_SEMIBOLD, .Text, .Fill)
+                    write_text(app, mut v, "la", app.t(.LinkText), 14.0, UI_REGULAR, .Muted)
+                    entry_box(app, mut v, "a", app.t(.LinkText), app.field_a, .LinkText, .Fill)
+                    write_text(app, mut v, "lb", app.t(.LinkAddress), 14.0, UI_REGULAR, .Muted)
+                    entry_box(app, mut v, "b", app.t(.LinkAddress), app.field_b, .LinkAddress, .Fill)
+                    if app.wrong { write_text(app, mut v, "wrong", app.t(.LinkInvalid), 14.0, UI_REGULAR, .Error) }
+                    v.row("buttons", ui.Box { justify: .End, gap: 8.0 }) { mut v =>
+                        if existing { button(app, mut v, "remove", app.t(.RemoveLink), .RemoveLink, false); v.space() }
+                        button(app, mut v, "cancel", app.t(.Cancel), .CloseDialog, false)
+                        button(app, mut v, "ok", app.t(.Ok), .Submit, true)
+                    }
+                }
+                _ => {
+                    let title: Say = if app.dialog is .Note { .. } { .Note } else { .ImageLabel }
+                    write_text(app, mut v, "title", app.t(title), 18.0, UI_SEMIBOLD, .Text, .Fill)
+                    entry_box(app, mut v, "a", app.t(title), app.field_a, .LinkText, .Fill)
+                    v.row("buttons", ui.Box { justify: .End, gap: 8.0 }) { mut v =>
+                        button(app, mut v, "cancel", app.t(.Cancel), .CloseDialog, false)
+                        button(app, mut v, "ok", app.t(.Ok), .Submit, true)
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_settings(app: App, mut v: ui.View<Msg>, style: ui.StyleId) {
+    v.row("box", ui.Box { w: .Fixed { pt: BOX_W }, h: .Fixed { pt: BOX_H }, style }) { mut v =>
+        v.on_click(.Do(.None))
+        v.col("side", ui.Box { w: .Fixed { pt: SIDE_W }, h: .Fill, gap: 2.0, pad: ui.Insets { left: 14.0, top: 18.0, right: 14.0, bottom: 14.0 }, style: v.style(ui.Style { bg: .Some(app.ink(.Desk)) }) }) { mut v =>
+            write_text(app, mut v, "title", app.t(.Settings), 18.0, UI_SEMIBOLD, .Text, .Fill)
+            v.rect("gap", ui.Box { h: .Fixed { pt: 8.0 } })
+            entry_box(app, mut v, "search", app.t(.SettingsSearch), app.search, .Search, .Fill)
+            for n in 0..4u64 {
+                if n == 0 || n == 3 {
+                    v.col("g$n", ui.Box { pad: ui.Insets { left: 8.0, top: 14.0, right: 0.0, bottom: 4.0 } }) { mut v => write_text(app, mut v, "text", app.t(if n == 0 { .SettingsDocument } else { .SettingsProgram }), 12.5, UI_SEMIBOLD, .Muted, .Fill) }
+                }
+                let on = app.search.is_empty() && app.category == n
+                v.row_ix(n, ui.Box { h: .Fixed { pt: 33.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(8.0, 0.0), style: v.style(ui.Style { radius: 6.0, bg: if on { .Some(app.ink(.AccentSoft)) } else { .None }, hover_bg: .Some(app.ink(if on { .AccentSoft } else { .Hover })) }) }) { mut v =>
+                    v.on_click(.Do(.Category(n)))
+                    show_icon(app, mut v, CATEGORIES[n].1, if on { .Accent } else { .Text }, 17.0)
+                    write_text(app, mut v, "name", app.t(CATEGORIES[n].0), 14.0, UI_REGULAR, if on { .Accent } else { .Text }, .Fill)
+                }
+            }
+        }
+        v.scroll("content", ui.Box { h: .Fixed { pt: BOX_H }, pad: ui.Insets { left: 24.0, top: 16.0, right: 24.0, bottom: 16.0 } }) { mut v =>
+            let list = app.settings_shown()
+            if list.is_empty() { write_text(app, mut v, "none", app.with(.SettingsNone, "text", app.search.trim().clone()), 14.0, UI_REGULAR, .Muted, .Fill) }
+            let last: u64 = 100
+            for i in 0..list.len() {
+                let s = list[i]
+                if s.category != last {
+                    last = s.category
+                    v.row("h$last", ui.Box { h: .Fixed { pt: SECTION_H } }) { mut v =>
+                        v.col("words", ui.Box { gap: 3.0, pad: ui.Insets.xy(0.0, 8.0) }) { mut v =>
+                            write_text(app, mut v, "title", app.t(CATEGORIES[last].0), 17.0, UI_SEMIBOLD, .Text, .Fill)
+                            write_text(app, mut v, "note", app.t(if last == 3 { .SettingsProgramNote } else { .SettingsDocumentNote }), 13.0, UI_REGULAR, .Muted, .Fill)
+                        }
+                        if i == 0 { tool(app, mut v, "close", .X, app.t(.CloseSettings), .CloseDialog) }
+                    }
+                }
+                v.row_ix(i, ui.Box { h: .Fixed { pt: SETTING_H }, gap: 18.0, pad: ui.Insets.xy(0.0, 8.0), style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+                    v.col("words", ui.Box { gap: 3.0 }) { mut v =>
+                        write_text(app, mut v, "label", app.t(s.label), 14.0, UI_REGULAR, .Text, .Fill)
+                        write_text(app, mut v, "hint", app.t(s.hint), 12.5, UI_REGULAR, .Muted, .Fill)
+                    }
+                    if s.menu is .Some(menu) { select(app, mut v, "value", s.value, menu, 190.0, 34.0, s.off) } else {
+                        v.row("check", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 5.0, bg: .Some(app.ink(if s.on { .Accent } else { .Paper })), border_w: 1.5, border: .Some(app.ink(if s.on { .Accent } else { .Muted })) }) }) { mut v =>
+                            v.on_click(.Do(s.toggle.clone()))
+                            v.describe_switch(s.on)
+                            if s.on { write_text(app, mut v, "mark", "✓", 14.0, UI_SEMIBOLD, .Paper) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

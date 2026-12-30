@@ -1,0 +1,97 @@
+/// Choosing files. The question goes to another program, so that the window goes on working: the
+/// answer is asked for from time to time.
+namespace momark
+
+@derive(Copy, Eq)
+pub enum FileKind { Documents, Markdown, Word, Pictures }
+
+pub struct FileQuestion {
+    pub title: str
+    pub start: str
+    pub kind: FileKind
+    pub save: bool = false
+    pub many: bool = false
+}
+
+pub service Chooser {
+    /// False if nothing can ask.
+    fn ask(q: FileQuestion) -> bool
+    /// None while there is no answer; an empty list if there was none.
+    fn answer() -> Option<Vec<str>>
+    fn open_url(url: str)
+    fn show_file(path: str)
+    /// The picture that was copied, as a PNG.
+    fn copied_picture() -> Option<Vec<u8>>
+}
+
+priv fn patterns(kind: FileKind) -> Vec<str> {
+    match kind {
+        .Documents => ["md", "markdown", "mdown", "txt", "docx"], .Markdown => ["md", "markdown", "mdown", "txt"]
+        .Word => ["docx"], .Pictures => ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"]
+    }
+}
+
+/// On Linux, with zenity: Blood has no dialogs there. `folder` is where the answer is written.
+pub layer Chooser.Linux(move folder: str): Chooser needs { std.sys.Process, std.sys.Fs } {
+    fn ask(q: FileQuestion) -> bool {
+        let args: Vec<str> = ["-c", "f=\"$$1\"; shift; rm -f \"$$f\" \"$$f.done\"; (\"$$@\" >\"$$f\" 2>/dev/null; : >\"$$f.done\") >/dev/null 2>&1 &", "sh", "$folder/answer", "zenity", "--file-selection", "--title=${q.title}", "--filename=${q.start}"]
+        if q.save { args.push("--save") }
+        if q.many { args.push("--multiple"); args.push("--separator=\n") }
+        let filter = "--file-filter=${match q.kind { .Pictures => "png jpg", .Word => "Word", _ => "Markdown" }} |"
+        for p in patterns(q.kind) { filter.push(" *.$p") }
+        args.push(move filter)
+        run_quietly("/bin/sh", args)
+    }
+    fn answer() -> Option<Vec<str>> {
+        if !(std.sys.Fs.exists("$folder/answer.done") ?? false) { return .None }
+        let text = std.sys.Fs.read_text("$folder/answer") ?? ""
+        let _ = try std.sys.Fs.remove("$folder/answer.done")
+        let _ = try std.sys.Fs.remove("$folder/answer")
+        let out: Vec<str> = []
+        for line in text.split("\n") { if !line.is_empty() { out.push(line.clone()) } }
+        .Some(out)
+    }
+    fn open_url(url: str) { let _ = run_quietly("xdg-open", [url.clone()]) }
+    fn show_file(path: str) { let _ = run_quietly("xdg-open", [folder_of(path)]) }
+    fn copied_picture() -> Option<Vec<u8>> {
+        let file = "$folder/copied.png"
+        let script = "if [ -n \"$$WAYLAND_DISPLAY\" ]; then wl-paste -t image/png >\"$$1\"; else xclip -selection clipboard -t image/png -o >\"$$1\"; fi"
+        if !run_quietly("/bin/sh", ["-c", script, "sh", file.clone()]) { return .None }
+        let bytes = std.sys.Fs.read(file) ?? []
+        let _ = try std.sys.Fs.remove(file)
+        if bytes.len() > 8 && bytes[1] == 'P' { .Some(move bytes) } else { .None }
+    }
+}
+
+priv fn run_quietly(program: str, args: Vec<str>) -> bool needs { std.sys.Process } {
+    let command = std.sys.command(program)
+    command.args = args.clone()
+    command.stdout = .Null
+    command.stderr = .Null
+    command.timeout_ns = 4000000000
+    let done = try std.sys.Process.run_status(command)
+    done is .Ok(out) && !out.timed_out && out.status is .Code(0)
+}
+
+/// On Windows, those of the system; they answer at once.
+pub layer Chooser.Desktop(move answers: std.sync.Shared<std.sync.Mutex<Vec<Vec<str>>>>): Chooser needs { ui.desktop.Host } {
+    fn ask(q: FileQuestion) -> bool {
+        let found: Vec<str> = []
+        let good = true
+        try {
+            if q.save {
+                let options = ui.desktop.SaveFileOptions { title: .Some(q.title.clone()), directory: .Some(folder_of(q.start)), default_name: .Some(base_name(q.start)), allowed_extensions: patterns(q.kind) }
+                if ui.desktop.save_file(options)? is .Some(path) { found.push(path.clone()) }
+            } else {
+                let options = ui.desktop.OpenFileOptions { title: .Some(q.title.clone()), directory: .Some(folder_of(q.start)), allowed_extensions: patterns(q.kind), allows_multiple: q.many }
+                if ui.desktop.open_files(options)? is .Some(paths) { for p in paths { found.push(p.clone()) } }
+            }
+        } catch { _ => good = false }
+        answers.with_mutex() { mut list => list.push(move found) }
+        good
+    }
+    fn answer() -> Option<Vec<str>> { answers.with_mutex() { mut list => (try list.pop()).ok() } }
+    fn open_url(url: str) { let _ = try ui.desktop.open_url(url) }
+    fn show_file(path: str) { let _ = try ui.desktop.reveal_file(path) }
+    fn copied_picture() -> Option<Vec<u8>> { ui.desktop.clipboard_read_png() ?? .None }
+}

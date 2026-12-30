@@ -207,27 +207,37 @@ priv fn lay_source(mut set: Setter, mut out: Laid, s: str, parts: Vec<(Span, Ink
     let y: f32 = 0.0
     let first: u64 = 0
     let line_from = from
+    // The piece where the word that is being written begins: a word can have several colours.
+    let word: u64 = 0
     for part in parts {
         let i = part.0.from
         while i < part.0.to {
-            // Words go to the next line whole, unless they are longer than one.
-            let end = i
+            // Words go to the next line whole, unless they are longer than one. Spaces stay with what is before them.
+            let solid = i
+            while solid < part.0.to && s.byte(solid) != ' ' { solid += 1 }
+            let end = solid
             while end < part.0.to && s.byte(end) == ' ' { end += 1 }
-            while end < part.0.to && s.byte(end) != ' ' { end += 1 }
-            let w = set.fonts.width(s[i..end], size, MONO)
-            if x + w > width && w > width {
+            let tight = set.fonts.width(s[i..solid], size, MONO)
+            if x + tight > width && tight > width {
                 let k = i
-                while k < end && x + set.fonts.width(s[i..k], size, MONO) < width - size { k = next_place(s, k) }
-                if k > i { end = k; w = set.fonts.width(s[i..end], size, MONO) }
+                while k < solid && x + set.fonts.width(s[i..k], size, MONO) < width - size { k = next_place(s, k) }
+                if k > i { solid = k; end = k; tight = set.fonts.width(s[i..k], size, MONO) }
             }
-            if x + w > width && x > 0.0 {
-                out.lines.push(Line { x: 0.0, y, w: x, h: height, base: y + base, from: line_from, to: i, first, last: out.frags.len() })
-                first = out.frags.len()
+            if x + tight > width && x > 0.0 {
+                let cut = if word > first && word < out.frags.len() { word } else { out.frags.len() }
+                let place = if cut < out.frags.len() { out.frags[cut].from } else { i }
+                let shift = if cut < out.frags.len() { out.frags[cut].x } else { x }
+                out.lines.push(Line { x: 0.0, y, w: shift, h: height, base: y + base, from: line_from, to: place, first, last: cut })
                 y += height
-                x = 0.0
-                line_from = i
+                for k in cut..out.frags.len() { out.frags[k].x -= shift; out.frags[k].y = y + base }
+                first = cut
+                word = cut
+                x -= shift
+                line_from = place
             }
+            let w = set.fonts.width(s[i..end], size, MONO)
             out.frags.push(Frag { x, y: y + base, w, from: i, to: end, text: s[i..end].clone(), style: CODE, face: MONO, size, ink: part.1, exact: true })
+            if end > solid { word = out.frags.len() }
             x += w
             i = end
         }

@@ -1,0 +1,616 @@
+// Written by tools/generate.mjs: do not edit.
+namespace momark
+
+@derive(Copy, Eq, Hash)
+pub enum Say {
+    Untitled
+    File
+    Edit
+    View
+    New
+    Open
+    Save
+    SaveAs
+    Export
+    Terminal
+    TerminalKey
+    TerminalNew
+    TerminalClose
+    TerminalHide
+    TerminalResize
+    TerminalFailed
+    NewTab
+    NewWindow
+    ReopenTab
+    CloseTab
+    CloseWindow
+    NextTab
+    PreviousTab
+    Unsaved
+    Saved
+    SavedNot
+    SavedSoon
+    SavedNever
+    Autosave
+    AutosaveHint
+    AutosaveOff
+    AutosaveMinute
+    AutosaveMinutes
+    AutosaveFailed
+    Recent
+    RecentClear
+    Find
+    FindMenu
+    FindCount
+    FindNone
+    FindNext
+    FindPrevious
+    FindClose
+    DropFailed
+    Undo
+    Redo
+    Cut
+    Copy
+    Paste
+    PastePlain
+    SelectAll
+    ZoomIn
+    ZoomOut
+    ZoomReset
+    Language
+    LanguageChanged
+    AddToDictionary
+    DocumentFiles
+    MarkdownFiles
+    FormatWord
+    ImportMenu
+    ImportSaveAs
+    ImportFailed
+    ImportFailedDetail
+    ImportDone
+    ImportCheck
+    NoteGuessedHeadings
+    NoteMergedCells
+    NoteDiagrams
+    NoteCharts
+    NoteEquations
+    NotePictureFormat
+    NoteNumbering
+    Images
+    AllFiles
+    Cancel
+    Ok
+    DontSave
+    UnsavedTitle
+    UnsavedDetail
+    SaveFirstTitle
+    SaveFirstDetail
+    ChangedTitle
+    ChangedDetail
+    Overwrite
+    OpenFailed
+    SaveFailed
+    ExportSuffix
+    ExportProblems
+    ProblemMissing
+    ProblemLoop
+    TextStyle
+    Normal
+    Heading
+    Bold
+    Italic
+    Underline
+    Note
+    NoteAdd
+    NoteEdit
+    NoteRemove
+    Strikethrough
+    InlineCode
+    BulletList
+    OrderedList
+    TaskList
+    Quote
+    CodeBlock
+    Divider
+    Link
+    Image
+    Table
+    Toc
+    TocHint
+    ImportChapter
+    ImportHint
+    ViewSource
+    ViewDocument
+    ViewHint
+    TableLabel
+    AlignLeft
+    AlignCenter
+    AlignRight
+    TableScroll
+    TableFit
+    AddRow
+    AddColumn
+    DeleteRow
+    DeleteColumn
+    DeleteTable
+    LinkOpen
+    LinkHint
+    NoteHint
+    LinkText
+    LinkAddress
+    LinkInvalid
+    RemoveLink
+    Placeholder
+    TocEmpty
+    TocPanel
+    TocShow
+    TocHide
+    Settings
+    SettingsMenu
+    CloseSettings
+    SettingsSearch
+    SettingsNone
+    SettingsDocument
+    SettingsDocumentNote
+    SettingsProgram
+    SettingsProgramNote
+    SettingsAppearance
+    SettingsNumbering
+    SettingsGeneral
+    Justify
+    JustifyHint
+    FontHint
+    TocDepthHint
+    TocSelfHint
+    TocFiguresHint
+    NumberingHint
+    NumberingFromHint
+    LanguageHint
+    TocPanelShow
+    Imports
+    ImportsShow
+    ImportsHide
+    ImportsEmpty
+    ImportsPanelShow
+    ImportsPanelHint
+    Expand
+    Collapse
+    TocPanelHint
+    Font
+    FontDefault
+    FontMissing
+    TocDepth
+    TocSelf
+    TocFigures
+    Numbering
+    NumberingOff
+    NumberingFrom
+    TocExclude
+    TocInclude
+    NumberRemove
+    NumberAdd
+    TocExcluded
+    ImageLabel
+    ImageLabelEdit
+    ImageOriginalSize
+    ImageResize
+    EditChapter
+    ChapterHint
+    RemoveChapter
+    ChapterMissing
+    ChapterLoop
+    ChapterEmpty
+    Loading
+    ImportSelf
+    SourceOnly
+}
+
+pub fn say_en(what: Say) -> str {
+    match what {
+        .Untitled => "Untitled"
+        .File => "File"
+        .Edit => "Edit"
+        .View => "View"
+        .New => "New"
+        .Open => "Open…"
+        .Save => "Save"
+        .SaveAs => "Save as…"
+        .Export => "Export as single file…"
+        .Terminal => "Terminal"
+        .TerminalKey => "Ctrl+`"
+        .TerminalNew => "New terminal in the folder of this document"
+        .TerminalClose => "Close this terminal"
+        .TerminalHide => "Hide the terminal"
+        .TerminalResize => "Drag to resize"
+        .TerminalFailed => "The terminal could not be started"
+        .NewTab => "New tab"
+        .NewWindow => "New window"
+        .ReopenTab => "Reopen closed tab"
+        .CloseTab => "Close tab"
+        .CloseWindow => "Close window"
+        .NextTab => "Next tab"
+        .PreviousTab => "Previous tab"
+        .Unsaved => "Not saved yet"
+        .Saved => "Saved"
+        .SavedNot => "Not saved"
+        .SavedSoon => "It will be saved by itself in a moment. To do it now: Ctrl+S"
+        .SavedNever => "This document has no file yet. Press Ctrl+S to give it a name"
+        .Autosave => "Save by itself"
+        .AutosaveHint => "Documents that already have a name are saved while you write."
+        .AutosaveOff => "No"
+        .AutosaveMinute => "Every minute"
+        .AutosaveMinutes => "Every {minutes} minutes"
+        .AutosaveFailed => "This document could not be saved by itself. Press Ctrl+S to save it."
+        .Recent => "Recent documents"
+        .RecentClear => "Clear the list"
+        .Find => "Find in the document"
+        .FindMenu => "Find…"
+        .FindCount => "{current} of {count}"
+        .FindNone => "Not found"
+        .FindNext => "Next"
+        .FindPrevious => "Previous"
+        .FindClose => "Close"
+        .DropFailed => "Only pictures can be dropped here, such as JPG or PNG."
+        .Undo => "Undo"
+        .Redo => "Redo"
+        .Cut => "Cut"
+        .Copy => "Copy"
+        .Paste => "Paste"
+        .PastePlain => "Paste as plain text"
+        .SelectAll => "Select all"
+        .ZoomIn => "Zoom in"
+        .ZoomOut => "Zoom out"
+        .ZoomReset => "Normal size"
+        .Language => "Language"
+        .LanguageChanged => "The language will change the next time you open MoMark."
+        .AddToDictionary => "Add to dictionary"
+        .DocumentFiles => "Documents"
+        .MarkdownFiles => "Markdown documents"
+        .FormatWord => "Word documents"
+        .ImportMenu => "Convert from Word…"
+        .ImportSaveAs => "Save the converted document"
+        .ImportFailed => "“{name}” could not be converted"
+        .ImportFailedDetail => "The file may be damaged, protected by a password, or in an older format. In that case open it in Word and save it as .docx."
+        .ImportDone => "“{name}” was converted"
+        .ImportCheck => "Some things have no exact equivalent. You may want to check:"
+        .NoteGuessedHeadings => "the headings: they were recognised by their look ({count})"
+        .NoteMergedCells => "tables with merged cells, now separate ({count})"
+        .NoteDiagrams => "diagrams, now lists with their text ({count})"
+        .NoteCharts => "charts, left out ({count})"
+        .NoteEquations => "equations, left out ({count})"
+        .NotePictureFormat => "pictures in a format that cannot be shown here ({count})"
+        .NoteNumbering => "the numbers of the headings: the most similar style was chosen"
+        .Images => "Images"
+        .AllFiles => "All files"
+        .Cancel => "Cancel"
+        .Ok => "OK"
+        .DontSave => "Don't save"
+        .UnsavedTitle => "Save the changes to “{name}”?"
+        .UnsavedDetail => "If you don’t save, your changes will be lost."
+        .SaveFirstTitle => "Save this document first"
+        .SaveFirstDetail => "MoMark needs to know which folder it is in to find the files you add."
+        .ChangedTitle => "“{name}” was changed by another program"
+        .ChangedDetail => "Saving now will replace those changes with yours."
+        .Overwrite => "Replace"
+        .OpenFailed => "This file could not be opened"
+        .SaveFailed => "This file could not be saved"
+        .ExportSuffix => "complete"
+        .ExportProblems => "Exported, but some chapters could not be added"
+        .ProblemMissing => "{url}: file not found"
+        .ProblemLoop => "{url}: it imports itself"
+        .TextStyle => "Text style"
+        .Normal => "Normal text"
+        .Heading => "Heading {level}"
+        .Bold => "Bold"
+        .Italic => "Italic"
+        .Underline => "Underline"
+        .Note => "Note"
+        .NoteAdd => "Add a note…"
+        .NoteEdit => "Edit the note…"
+        .NoteRemove => "Remove the note"
+        .Strikethrough => "Strikethrough"
+        .InlineCode => "Code"
+        .BulletList => "Bulleted list"
+        .OrderedList => "Numbered list"
+        .TaskList => "Checklist"
+        .Quote => "Quote"
+        .CodeBlock => "Code block"
+        .Divider => "Divider line"
+        .Link => "Link"
+        .Image => "Image"
+        .Table => "Table"
+        .Toc => "Contents"
+        .TocHint => "Insert a table of contents that updates itself"
+        .ImportChapter => "Import"
+        .ImportHint => "Import chapters from other files"
+        .ViewSource => "Source"
+        .ViewDocument => "Document"
+        .ViewHint => "Switch between the document and its Markdown source"
+        .TableLabel => "Table"
+        .AlignLeft => "Align column left"
+        .AlignCenter => "Center column"
+        .AlignRight => "Align column right"
+        .TableScroll => "If too wide, scroll sideways"
+        .TableFit => "If too wide, wrap the text to fit the page"
+        .AddRow => "Add row"
+        .AddColumn => "Add column"
+        .DeleteRow => "Delete row"
+        .DeleteColumn => "Delete column"
+        .DeleteTable => "Delete table"
+        .LinkOpen => "Open the link"
+        .LinkHint => "Ctrl+click to open"
+        .NoteHint => "Click to go to the text"
+        .LinkText => "Text"
+        .LinkAddress => "Address"
+        .LinkInvalid => "This address cannot be used"
+        .RemoveLink => "Remove link"
+        .Placeholder => "Start writing…"
+        .TocEmpty => "Headings will be listed here."
+        .TocPanel => "Contents panel"
+        .TocShow => "Show the contents panel"
+        .TocHide => "Hide the contents panel"
+        .Settings => "Settings"
+        .SettingsMenu => "Settings…"
+        .CloseSettings => "Close settings"
+        .SettingsSearch => "Search settings"
+        .SettingsNone => "No setting matches “{text}”."
+        .SettingsDocument => "This document"
+        .SettingsDocumentNote => "Saved in this document."
+        .SettingsProgram => "MoMark"
+        .SettingsProgramNote => "For all documents."
+        .SettingsAppearance => "Appearance"
+        .SettingsNumbering => "Numbering"
+        .SettingsGeneral => "General"
+        .Justify => "Justified text"
+        .JustifyHint => "Both sides of the text are straight. Long words are hyphenated, to keep the spaces even."
+        .FontHint => "The typeface of the text and headings, among those of this computer."
+        .TocDepthHint => "The deepest headings to list in the contents."
+        .TocSelfHint => "Adds an entry for the contents, where the document has one."
+        .TocFiguresHint => "Lists pictures under the heading they belong to."
+        .NumberingHint => "Automatic numbers before headings, chapters included. They are not part of the text."
+        .NumberingFromHint => "Headings above this level have no number, such as the title of the document."
+        .LanguageHint => "The language of menus and buttons."
+        .TocPanelShow => "Show the contents panel"
+        .Imports => "Imported documents"
+        .ImportsShow => "Show the imported documents"
+        .ImportsHide => "Hide the imported documents"
+        .ImportsEmpty => "This document does not import others."
+        .ImportsPanelShow => "Show the panel of imported documents"
+        .ImportsPanelHint => "The tree of the chapters, on the right."
+        .Expand => "Expand {name}"
+        .Collapse => "Collapse {name}"
+        .TocPanelHint => "The table of contents beside the document."
+        .Font => "Font"
+        .FontDefault => "Default"
+        .FontMissing => "{font} (not installed)"
+        .TocDepth => "Show headings down to"
+        .TocSelf => "Include the table of contents itself"
+        .TocFigures => "Include image labels"
+        .Numbering => "Number headings"
+        .NumberingOff => "No"
+        .NumberingFrom => "Start numbering from"
+        .TocExclude => "Exclude from contents"
+        .TocInclude => "Include in contents"
+        .NumberRemove => "Without a number"
+        .NumberAdd => "With a number"
+        .TocExcluded => "Not in the contents"
+        .ImageLabel => "Image label"
+        .ImageLabelEdit => "Image label…"
+        .ImageOriginalSize => "Original size"
+        .ImageResize => "Drag to resize, double-click for the original size"
+        .EditChapter => "Edit chapter"
+        .ChapterHint => "Click to open this chapter in a tab"
+        .RemoveChapter => "Remove from this document"
+        .ChapterMissing => "File not found: {url}"
+        .ChapterLoop => "This file imports itself, so it is not shown again: {url}"
+        .ChapterEmpty => "This chapter is empty."
+        .Loading => "Loading…"
+        .ImportSelf => "A document cannot import itself."
+        .SourceOnly => "This document cannot be shown formatted, so its source is shown instead."
+    }
+}
+
+pub fn say_it(what: Say) -> str {
+    match what {
+        .Untitled => "Senza titolo"
+        .File => "File"
+        .Edit => "Modifica"
+        .View => "Visualizza"
+        .New => "Nuovo"
+        .Open => "Apri…"
+        .Save => "Salva"
+        .SaveAs => "Salva con nome…"
+        .Export => "Esporta come file unico…"
+        .Terminal => "Terminale"
+        .TerminalKey => "Ctrl+ò"
+        .TerminalNew => "Nuovo terminale nella cartella di questo documento"
+        .TerminalClose => "Chiudi questo terminale"
+        .TerminalHide => "Nascondi il terminale"
+        .TerminalResize => "Trascina per ridimensionare"
+        .TerminalFailed => "Non è stato possibile avviare il terminale"
+        .NewTab => "Nuova scheda"
+        .NewWindow => "Nuova finestra"
+        .ReopenTab => "Riapri scheda chiusa"
+        .CloseTab => "Chiudi scheda"
+        .CloseWindow => "Chiudi finestra"
+        .NextTab => "Scheda successiva"
+        .PreviousTab => "Scheda precedente"
+        .Unsaved => "Non ancora salvato"
+        .Saved => "Salvato"
+        .SavedNot => "Non salvato"
+        .SavedSoon => "Si salverà da solo tra poco. Per farlo subito: Ctrl+S"
+        .SavedNever => "Questo documento non ha ancora un file. Premi Ctrl+S per dargli un nome"
+        .Autosave => "Salvataggio automatico"
+        .AutosaveHint => "I documenti che hanno già un nome si salvano da soli mentre scrivi."
+        .AutosaveOff => "No"
+        .AutosaveMinute => "Ogni minuto"
+        .AutosaveMinutes => "Ogni {minutes} minuti"
+        .AutosaveFailed => "Il salvataggio automatico non è riuscito. Premi Ctrl+S per salvare."
+        .Recent => "Documenti recenti"
+        .RecentClear => "Svuota l’elenco"
+        .Find => "Trova nel documento"
+        .FindMenu => "Trova…"
+        .FindCount => "{current} di {count}"
+        .FindNone => "Non trovato"
+        .FindNext => "Successivo"
+        .FindPrevious => "Precedente"
+        .FindClose => "Chiudi"
+        .DropFailed => "Qui si possono trascinare solo immagini, per esempio JPG o PNG."
+        .Undo => "Annulla"
+        .Redo => "Ripeti"
+        .Cut => "Taglia"
+        .Copy => "Copia"
+        .Paste => "Incolla"
+        .PastePlain => "Incolla solo testo"
+        .SelectAll => "Seleziona tutto"
+        .ZoomIn => "Ingrandisci"
+        .ZoomOut => "Riduci"
+        .ZoomReset => "Dimensione normale"
+        .Language => "Lingua"
+        .LanguageChanged => "La lingua cambierà alla prossima apertura di MoMark."
+        .AddToDictionary => "Aggiungi al dizionario"
+        .DocumentFiles => "Documenti"
+        .MarkdownFiles => "Documenti Markdown"
+        .FormatWord => "Documenti Word"
+        .ImportMenu => "Converti da Word…"
+        .ImportSaveAs => "Salva il documento convertito"
+        .ImportFailed => "Impossibile convertire “{name}”"
+        .ImportFailedDetail => "Il file potrebbe essere danneggiato, protetto da password o in un formato più vecchio. In questo caso aprilo in Word e salvalo come .docx."
+        .ImportDone => "“{name}” è stato convertito"
+        .ImportCheck => "Alcune cose non hanno un equivalente esatto. Conviene controllare:"
+        .NoteGuessedHeadings => "i titoli: sono stati riconosciuti dal loro aspetto ({count})"
+        .NoteMergedCells => "le tabelle con celle unite, ora separate ({count})"
+        .NoteDiagrams => "i diagrammi, ora elenchi con il loro testo ({count})"
+        .NoteCharts => "i grafici, esclusi ({count})"
+        .NoteEquations => "le equazioni, escluse ({count})"
+        .NotePictureFormat => "le immagini in un formato che qui non si vede ({count})"
+        .NoteNumbering => "i numeri dei titoli: è stato scelto lo stile più simile"
+        .Images => "Immagini"
+        .AllFiles => "Tutti i file"
+        .Cancel => "Annulla"
+        .Ok => "OK"
+        .DontSave => "Non salvare"
+        .UnsavedTitle => "Salvare le modifiche a “{name}”?"
+        .UnsavedDetail => "Se non salvi, le modifiche andranno perse."
+        .SaveFirstTitle => "Prima salva questo documento"
+        .SaveFirstDetail => "MoMark deve sapere in quale cartella si trova per ritrovare i file che aggiungi."
+        .ChangedTitle => "“{name}” è stato modificato da un altro programma"
+        .ChangedDetail => "Salvando ora, quelle modifiche verranno sostituite dalle tue."
+        .Overwrite => "Sostituisci"
+        .OpenFailed => "Impossibile aprire questo file"
+        .SaveFailed => "Impossibile salvare questo file"
+        .ExportSuffix => "completo"
+        .ExportProblems => "Esportato, ma alcuni capitoli non sono stati aggiunti"
+        .ProblemMissing => "{url}: file non trovato"
+        .ProblemLoop => "{url}: importa se stesso"
+        .TextStyle => "Stile del testo"
+        .Normal => "Testo normale"
+        .Heading => "Titolo {level}"
+        .Bold => "Grassetto"
+        .Italic => "Corsivo"
+        .Underline => "Sottolineato"
+        .Note => "Nota"
+        .NoteAdd => "Aggiungi una nota…"
+        .NoteEdit => "Modifica la nota…"
+        .NoteRemove => "Togli la nota"
+        .Strikethrough => "Barrato"
+        .InlineCode => "Codice"
+        .BulletList => "Elenco puntato"
+        .OrderedList => "Elenco numerato"
+        .TaskList => "Lista di controllo"
+        .Quote => "Citazione"
+        .CodeBlock => "Blocco di codice"
+        .Divider => "Linea divisoria"
+        .Link => "Collegamento"
+        .Image => "Immagine"
+        .Table => "Tabella"
+        .Toc => "Indice"
+        .TocHint => "Inserisci un indice che si aggiorna da solo"
+        .ImportChapter => "Importa"
+        .ImportHint => "Importa capitoli da altri file"
+        .ViewSource => "Sorgente"
+        .ViewDocument => "Documento"
+        .ViewHint => "Passa dal documento al suo sorgente Markdown e viceversa"
+        .TableLabel => "Tabella"
+        .AlignLeft => "Allinea la colonna a sinistra"
+        .AlignCenter => "Centra la colonna"
+        .AlignRight => "Allinea la colonna a destra"
+        .TableScroll => "Se è troppo larga, scorri di lato"
+        .TableFit => "Se è troppo larga, manda a capo il testo per farla stare nella pagina"
+        .AddRow => "Aggiungi riga"
+        .AddColumn => "Aggiungi colonna"
+        .DeleteRow => "Elimina riga"
+        .DeleteColumn => "Elimina colonna"
+        .DeleteTable => "Elimina tabella"
+        .LinkOpen => "Apri il collegamento"
+        .LinkHint => "Ctrl+clic per aprire"
+        .NoteHint => "Clicca per andare al testo"
+        .LinkText => "Testo"
+        .LinkAddress => "Indirizzo"
+        .LinkInvalid => "Questo indirizzo non può essere usato"
+        .RemoveLink => "Rimuovi collegamento"
+        .Placeholder => "Inizia a scrivere…"
+        .TocEmpty => "Qui compariranno i titoli."
+        .TocPanel => "Pannello indice"
+        .TocShow => "Mostra il pannello dell'indice"
+        .TocHide => "Nascondi il pannello dell'indice"
+        .Settings => "Impostazioni"
+        .SettingsMenu => "Impostazioni…"
+        .CloseSettings => "Chiudi le impostazioni"
+        .SettingsSearch => "Cerca"
+        .SettingsNone => "Nessuna impostazione corrisponde a “{text}”."
+        .SettingsDocument => "Questo documento"
+        .SettingsDocumentNote => "Salvate in questo documento."
+        .SettingsProgram => "MoMark"
+        .SettingsProgramNote => "Per tutti i documenti."
+        .SettingsAppearance => "Aspetto"
+        .SettingsNumbering => "Numerazione"
+        .SettingsGeneral => "Generale"
+        .Justify => "Testo giustificato"
+        .JustifyHint => "Il testo è allineato a sinistra e a destra. Le parole lunghe vanno a capo con il trattino, per spazi regolari."
+        .FontHint => "Il font del testo e dei titoli, fra quelli di questo computer."
+        .TocDepthHint => "I titoli più piccoli da elencare nell'indice."
+        .TocSelfHint => "Aggiunge una voce per l'indice, se il documento ne ha uno."
+        .TocFiguresHint => "Elenca le immagini sotto il titolo a cui appartengono."
+        .NumberingHint => "Numeri automatici davanti ai titoli, capitoli compresi. Non fanno parte del testo."
+        .NumberingFromHint => "I titoli sopra questo livello non hanno numero, come il titolo del documento."
+        .LanguageHint => "La lingua di menu e pulsanti."
+        .TocPanelShow => "Mostra il pannello dell'indice"
+        .Imports => "Documenti importati"
+        .ImportsShow => "Mostra i documenti importati"
+        .ImportsHide => "Nascondi i documenti importati"
+        .ImportsEmpty => "Questo documento non ne importa altri."
+        .ImportsPanelShow => "Mostra il pannello dei documenti importati"
+        .ImportsPanelHint => "L'albero dei capitoli, a destra."
+        .Expand => "Espandi {name}"
+        .Collapse => "Comprimi {name}"
+        .TocPanelHint => "L'indice accanto al documento."
+        .Font => "Carattere"
+        .FontDefault => "Predefinito"
+        .FontMissing => "{font} (non installato)"
+        .TocDepth => "Mostra i titoli fino a"
+        .TocSelf => "Includi l'indice stesso"
+        .TocFigures => "Includi le etichette delle immagini"
+        .Numbering => "Numera i titoli"
+        .NumberingOff => "No"
+        .NumberingFrom => "Numera a partire da"
+        .TocExclude => "Escludi dall'indice"
+        .TocInclude => "Includi nell'indice"
+        .NumberRemove => "Senza numero"
+        .NumberAdd => "Con il numero"
+        .TocExcluded => "Non compare nell'indice"
+        .ImageLabel => "Etichetta dell'immagine"
+        .ImageLabelEdit => "Etichetta dell'immagine…"
+        .ImageOriginalSize => "Dimensione originale"
+        .ImageResize => "Trascina per ridimensionare, doppio clic per la dimensione originale"
+        .EditChapter => "Modifica capitolo"
+        .ChapterHint => "Clicca per aprire questo capitolo in una scheda"
+        .RemoveChapter => "Togli da questo documento"
+        .ChapterMissing => "File non trovato: {url}"
+        .ChapterLoop => "Questo file importa se stesso, quindi non viene mostrato di nuovo: {url}"
+        .ChapterEmpty => "Questo capitolo è vuoto."
+        .Loading => "Caricamento…"
+        .ImportSelf => "Un documento non può importare se stesso."
+        .SourceOnly => "Questo documento non può essere mostrato formattato: ecco il sorgente."
+    }
+}

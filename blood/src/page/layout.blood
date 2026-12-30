@@ -100,11 +100,15 @@ priv struct Unit {
     style: u16, link: u32 = 0, picture: u32 = 0, face: u8, size: f32, height: f32 = 0.0, exact: bool = true
     /// The line ends here.
     ends: bool = false
+    /// Room at the two sides, already in `w`: code in a line has a box around it.
+    before: f32 = 0.0, behind: f32 = 0.0
 }
 
 /// Sizes of the pictures, in points, known when they have been read.
 pub struct Sizes { pub known: Map<str, (f32, f32)> = Map.new() }
 
+/// The room at the sides of code in a line, in ems.
+pub const CODE_ROOM: f32 = 0.35
 const WORD_SPACING: f32 = -0.04
 /// A line whose spaces would grow by more than this, in ems, is better left alone.
 const MAX_GROWTH: f32 = 0.8
@@ -123,6 +127,7 @@ pub fn lay_text(mut set: Setter, mut out: Laid, s: str, line: Inline, at: u64, y
         let face = doc_face(style)
         let size = if style & CODE != 0 { flow.size * 0.88 } else { flow.size }
         let link = if piece.style & LINK != 0 { piece.index } else { 0 }
+        let count = units.len()
         match piece.kind {
             .Mark => {}
             .Text => {
@@ -151,6 +156,12 @@ pub fn lay_text(mut set: Setter, mut out: Laid, s: str, line: Inline, at: u64, y
                 let w = set.fonts.width(s[piece.span.from..piece.span.to], flow.size * 0.85, MONO)
                 units.push(Unit { kind: .Html, text: s[piece.span.from..piece.span.to].clone().replace("\n", " ").clone(), from: piece.span.from, to: piece.span.to, w, style, face: MONO, size: flow.size * 0.85, exact: false, after: .Cut })
             }
+        }
+        if piece.style & CODE != 0 && flow.style & CODE == 0 && units.len() > count {
+            let room = size * CODE_ROOM
+            let last = units.len() - 1
+            units[count].before = room; units[count].w += room
+            units[last].behind = room; units[last].w += room
         }
     }
     let top = y
@@ -241,7 +252,7 @@ priv fn lay_lines(mut set: Setter, mut out: Laid, units: Vec<Unit>, start: u64, 
                 let text = u.text[k..next].clone()
                 let w = set.fonts.width(text, u.size, u.face)
                 let part = u.clone()
-                part.from = u.from + k; part.to = u.from + next; part.w = w; part.text = move text
+                part.from = u.from + k; part.to = u.from + next; part.before = if k == 0 { u.before } else { 0.0 }; part.behind = if next == u.text.len() { u.behind } else { 0.0 }; part.w = w + part.before + part.behind; part.text = move text
                 part.after = if next < u.text.len() { .Cut } else { u.after }
                 pieces.push(move part)
                 k = next
@@ -312,7 +323,7 @@ priv fn lay_lines(mut set: Setter, mut out: Laid, units: Vec<Unit>, start: u64, 
             let ink: Ink = if u.kind == .Note || u.style & LINK != 0 { .Accent } else if u.kind == .Html { .Muted } else { flow.ink }
             let own_base = if u.kind == .Note { base - flow.size * 0.36 } else { base }
             out.frags.push(Frag {
-                kind: u.kind, x, y: own_base, w, from: u.from, to: u.to, text: move text, style: u.style, face: u.face, size: u.size, ink
+                kind: u.kind, x: x + u.before, y: own_base, w: w - u.before - u.behind, from: u.from, to: u.to, text: move text, style: u.style, face: u.face, size: u.size, ink
                 exact: u.exact && u.kind == .Text, link: u.link, picture: u.picture, height: u.height
             })
             if k < solid { x += w }

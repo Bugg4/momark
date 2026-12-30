@@ -349,7 +349,7 @@ pub fn Editor.leave_level(mut e: Editor, block: u64) {
     let outer = continuation(b.path[0..depth])
     // An item inside another becomes the next of its list.
     let parent: Option<Level> = .None
-    for i in 0..depth { if b.path[i].kind == .Bullet || b.path[i].kind == .Ordered { parent = .Some(b.path[i]) } }
+    if depth > 0 && (b.path[depth - 1].kind == .Bullet || b.path[depth - 1].kind == .Ordered) { parent = .Some(b.path[depth - 1]) }
     let lead = outer.clone()
     if parent is .Some(p) && level.kind != .Quote { lead = "${continuation(b.path[0..depth - 1])}${marker_of(p, true)}" }
     let since = e.undo.len()
@@ -358,7 +358,7 @@ pub fn Editor.leave_level(mut e: Editor, block: u64) {
     let is_item = parent.is_some() && level.kind != .Quote
     if !blank_above && !is_item { text.push("${outer.trim_end()}\n") }
     text.push(lead)
-    let caret = start + text.len() + (e.head - b.lines[0].from)
+    let caret = start + text.len() + e.head.saturating_sub(b.lines[0].from)
     let end = b.lines[b.lines.len() - 1].to
     let rest = continuation(b.path[0..depth])
     for i in 0..b.lines.len() {

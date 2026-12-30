@@ -1,0 +1,243 @@
+/// All that the program knows while it runs, and what can be asked of it.
+namespace momark
+
+@derive(Copy, Eq) pub enum Locale { It, En }
+
+pub struct Tab {
+    pub id: u64
+    pub editor: Editor
+    /// As it is in the file.
+    pub saved: str = ""
+    pub crlf: bool = false
+    pub bom: bool = false
+    pub modified: i64 = 0
+    /// The tab this one was opened from, to go back to.
+    pub opener: u64 = 0
+    /// When it will save itself.
+    pub due: u64 = 0
+    pub settled: bool = false
+}
+pub fn Tab.dirty(t: Tab) -> bool { t.editor.text != t.saved }
+pub fn Tab.blank(t: Tab) -> bool { t.editor.path.is_empty() && !t.dirty() }
+
+@derive(Eq)
+pub enum Command {
+    NewTab, NewWindow, Open, OpenFile(str), ClearRecent, ImportWord, Reopen
+    Save, SaveAs, Export, CloseTab(u64), CloseActive, CloseWindow
+    SelectTab(u64), NextTab, PreviousTab, TabNumber(u64), LastTab, MoveTab(bool)
+    Undo, Redo, Cut, Copy, Paste, PastePlain, SelectAll
+    Find, FindNext, FindPrevious, FindClose
+    Settings, Category(u64), CloseDialog, Submit
+    ToggleSource, ShowSource(bool), ToggleContents, ToggleImports, Terminal, TerminalNew, TerminalShow(u64), TerminalClose(u64)
+    ZoomIn, ZoomOut, ZoomReset, Language(Locale)
+    Format(u16), Heading(u64), List(u64), Quote, CodeBlock, Rule, Table(TableEdit), InsertTable
+    Link, RemoveLink, OpenLinkAt, Picture, Toc, Import
+    NoteAdd, NoteEdit(str), NoteRemove(str)
+    GoEntry(u64), OpenPart(u64), RemoveChapter(u64), Omit(u64), Unnumber(u64)
+    PictureLabel(u64), PictureOriginal(u64)
+    Justify(bool), Font(str), TocDepth(u64), TocOwn(bool), TocPictures(bool), NumberWith(Option<Pattern>), NumberFrom(u64), Autosave(u64)
+    Fold(u64)
+    OpenMenu(Menu), CloseMenu
+    /// The buttons of a question.
+    Answer(u64)
+    None
+}
+
+@derive(Copy, Eq)
+pub enum Menu { File, Edit, View, Style, Fonts, TocDepth, Numbering, NumberFrom, Autosave, Language, Context }
+
+pub struct MenuItem { pub label: str, pub key: str = "", pub command: Command = .None, pub checked: bool = false, pub off: bool = false, pub line: bool = false, pub face_of: str = "" }
+pub struct OpenMenu { pub menu: Menu, pub x: f32, pub y: f32, pub width: f32 = 0.0, pub items: Vec<MenuItem> }
+
+@derive(Copy, Eq) pub enum FieldId { Find, LinkText, LinkAddress, Answer, Search }
+
+@derive(Eq)
+pub enum Dialog {
+    None
+    Settings
+    Link { existing: bool }
+    Note { label: str }
+    Label { at: u64 }
+    /// A message, or a question with some buttons; the answer goes to `asking`.
+    Message { title: str, detail: str, buttons: Vec<str> }
+}
+
+/// What is being done while a question is open.
+@derive(Eq)
+pub enum Asking {
+    None, OpenFiles, SaveTo { tab: u64, then: Then }, ExportTo, PickChapters, PickPicture, PickWord, WordTo { source: str }
+    CloseTabs { tabs: Vec<u64>, all: bool }, Overwrite { tab: u64, then: Then }, SaveFirst { then: Then }
+}
+/// What was wanted when saving had to come first.
+@derive(Eq)
+pub enum Then { Nothing, Export, Chapters, Picture, PastePicture, Close { tabs: Vec<u64>, all: bool } }
+
+pub struct Mark { pub laid: u64, pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+
+@derive(Copy, Eq) pub enum Drag { None, Text, Scroll { grab: f32 }, Slide { block: u64, grab: f32 }, Picture { at: u64, x: f32, w: f32 }, Panel { grab: f32 } }
+
+@derive(Copy, Eq, Hash) pub struct IconKey { pub icon: Icon, pub ink: Ink }
+
+pub struct Shown { pub id: ui.ImageId, pub w: f32, pub h: f32 }
+
+pub struct App {
+    pub handle: u64 = 0
+    pub width: f32 = 1240.0
+    pub height: f32 = 800.0
+    pub dark: bool = false
+    pub locale: Locale = .It
+    pub folder: str = ""
+    pub session: Session = Session {}
+    pub tabs: Vec<Tab> = []
+    pub active: u64 = 0
+    pub next_id: u64 = 1
+    pub closed: Vec<str> = []
+    pub set: Setter = Setter {}
+    pub icons: Map<IconKey, ui.ImageId> = Map.new()
+    pub pictures: Map<str, Shown> = Map.new()
+    pub failed: Set<str> = Set.new()
+    /// The font that the document faces have now.
+    pub font: str = "?"
+    pub fonts: Vec<str> = []
+    pub look_version: u64 = 1
+    pub menu: Option<OpenMenu> = .None
+    pub dialog: Dialog = .None
+    pub category: u64 = 0
+    pub asking: Asking = .None
+    pub waiting: bool = false
+    pub field_a: str = ""
+    pub field_b: str = ""
+    pub search: str = ""
+    pub wrong: bool = false
+    pub finding: bool = false
+    pub query: str = ""
+    pub marks: Vec<Vec<Mark>> = []
+    pub mark: u64 = 0
+    pub marks_for: str = ""
+    pub notice: str = ""
+    pub notice_until: u64 = 0
+    pub flash: Vec<Mark> = []
+    pub flash_until: u64 = 0
+    pub drag: Drag = .None
+    /// New width of the picture whose corner is being dragged.
+    pub resizing: f32 = 0.0
+    pub cursor: ui.PointerCursor = .Default
+    /// Entry of the contents that the pointer is on, in the page.
+    pub glow: Option<u64> = .None
+    pub hint: str = ""
+    pub hint_x: f32 = 0.0
+    pub hint_y: f32 = 0.0
+    pub ctrl: bool = false
+    pub folded: Set<str> = Set.new()
+    pub page_focus: bool = true
+    pub blink_from: u64 = 0
+    pub autosave_failed: bool = false
+    pub session_due: u64 = 0
+    pub checked: u64 = 0
+    pub checked_blink: u64 = 0
+    pub remembered: u64 = 0
+    /// What happened in the window and was not dealt with yet.
+    pub inbox: Vec<Msg> = []
+    /// Played from a script, for the tests: nothing is remembered.
+    pub scripted: bool = false
+    pub terminal: Terminals = Terminals {}
+    pub ended: bool = false
+    /// Where the keyboard should go next.
+    pub focus: Option<ui.Id> = .None
+    pub now: u64 = 0
+    /// Heights of each face above and below the line, as parts of its size.
+    pub ascents: Vec<f32> = []
+    pub descents: Vec<f32> = []
+    // What the page shows about the cursor: see `App.prepare`.
+    pub caret: Option<Mark> = .None
+    pub chosen_in: Vec<Mark> = []
+    pub ghosts: Vec<Ghost> = []
+    pub on_picture: Option<(u64, u64)> = .None
+}
+
+/// Characters of the formatting at the cursor, shown without moving the text.
+pub struct Ghost { pub laid: u64, pub x: f32, pub y: f32, pub w: f32, pub text: str, pub face: u8, pub size: f32 }
+
+pub fn App.t(app: App, what: Say) -> str { if app.locale == .It { say_it(what) } else { say_en(what) } }
+pub fn App.with(app: App, what: Say, name: str, value: str) -> str { app.t(what).clone().replace("{$name}", value).clone() }
+pub fn App.tab(app: App) -> view Tab from { app } { app.tabs[app.active] }
+pub fn App.editor(app: App) -> view Editor from { app } { app.tabs[app.active].editor }
+
+pub fn App.words(app: App) -> Words {
+    Words { contents: app.t(.Toc), empty: app.t(.TocEmpty), missing: app.t(.ChapterMissing), loops: app.t(.ChapterLoop), edit: app.t(.EditChapter), blank: app.t(.ChapterEmpty) }
+}
+
+pub fn App.name_of(app: App, t: Tab) -> str { if t.editor.path.is_empty() { app.t(.Untitled) } else { base_name(t.editor.path) } }
+
+// Sizes of the parts of the window, in one place: the page is measured before it is drawn.
+pub const MENU_H: f32 = 28.0
+pub const TABS_H: f32 = 38.0
+pub const BAR_H: f32 = 45.0
+pub const TOP: f32 = 111.0
+
+pub fn App.narrow(app: App) -> bool { app.width < 900.0 }
+pub fn App.left_w(app: App) -> f32 { if app.session.contents_open { std.num.clamp(app.width * 0.22, 190.0, 280.0) } else { 41.0 } }
+pub fn App.right_w(app: App) -> f32 { if app.session.imports_open && !app.narrow() { std.num.clamp(app.width * 0.18, 170.0, 230.0) } else { 41.0 } }
+pub fn App.area_w(app: App) -> f32 { std.num.max(app.width - app.left_w() - app.right_w(), 200.0) }
+pub fn App.area_h(app: App) -> f32 { std.num.max(app.height - TOP - app.terminal.height_now(), 80.0) }
+
+/// Where the text starts in the page area, and how wide it is.
+pub fn App.column(app: App) -> (f32, f32) {
+    let area = app.area_w()
+    if app.editor().source { return (64.0, area - 64.0 - 30.0) }
+    let pad = std.num.clamp(app.width * 0.07, 48.0, 72.0)
+    let whole = std.num.min(area - 14.0, 848.0)
+    ((area - 14.0 - whole) / 2.0 + pad, std.num.max(whole - pad * 2.0, 120.0))
+}
+pub const PAGE_TOP: f32 = 40.0
+
+pub fn App.page_h(app: App) -> f32 {
+    let e = app.editor()
+    PAGE_TOP + e.page.height + (if e.source { 40.0 } else { app.area_h() * 0.35 })
+}
+pub fn App.scroll_most(app: App) -> f32 { std.num.max(0.0, app.page_h() - app.area_h()) }
+
+/// Bring the page up to date with the text, the window and the settings.
+pub fn App.refresh(mut app: App) needs { Metrics } {
+    let (_, width) = app.column()
+    let words = app.words()
+    let look = Look { width, version: app.look_version }
+    app.tabs[app.active].editor.refresh(mut app.set, look, words)
+    let most = app.scroll_most()
+    let scroll = app.tabs[app.active].editor.scroll
+    app.tabs[app.active].editor.scroll = std.num.clamp(scroll, 0.0, most)
+}
+
+/// Scroll as little as needed for the cursor to be seen.
+pub fn App.show_cursor(mut app: App) needs { Metrics } {
+    app.refresh()
+    let height = app.area_h()
+    let (_, width) = app.column()
+    let i = app.active
+    let ed = app.tabs[i].editor
+    let .Some(found) = ed.line_of(ed.head) else { return }
+    let laid = ed.page.laids[found.0]
+    let line = laid.lines[found.1]
+    let top = PAGE_TOP + laid.y + line.y
+    let bottom = top + line.h
+    let scroll = ed.scroll
+    if top - 24.0 < scroll { scroll = top - 24.0 }
+    if bottom + 24.0 > scroll + height { scroll = bottom + 24.0 - height }
+    // Along a table that is wider than the page.
+    let slide: Option<(u64, f32)> = .None
+    if laid.wide > 0.0 {
+        let x = x_of(ed, laid, line, ed.head, mut app.set)
+        let own = ed.slides.lookup(laid.block) ?? 0.0
+        if x - 20.0 < own { own = x - 20.0 }
+        if x + 20.0 > own + width { own = x + 20.0 - width }
+        slide = .Some((laid.block, std.num.clamp(own, 0.0, std.num.max(0.0, laid.wide - width))))
+    }
+    if slide is .Some(s) { app.tabs[i].editor.slides.insert(s.0, s.1) }
+    app.tabs[i].editor.scroll = std.num.clamp(scroll, 0.0, app.scroll_most())
+}
+
+pub fn App.say(mut app: App, text: str) { app.notice = text.clone(); app.notice_until = app.now + 6000000000 }
+pub fn App.tell(mut app: App, title: str, detail: str) { app.dialog = .Message { title: title.clone(), detail: detail.clone(), buttons: [app.t(.Ok)] } }
+
+pub const ROOT: str = "root"
+pub fn page_id() -> ui.Id { ui.key(ROOT).child("app").child("body").child("page") }

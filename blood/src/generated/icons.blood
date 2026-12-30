@@ -52,6 +52,55 @@ pub enum Icon {
     DeleteColumn
 }
 
+pub const ICONS: [Icon; 46] = [
+    .FilePlus
+    .FolderOpen
+    .Save
+    .Undo2
+    .Redo2
+    .Bold
+    .Italic
+    .Underline
+    .Strikethrough
+    .Code
+    .List
+    .ListOrdered
+    .ListChecks
+    .Quote
+    .SquareCode
+    .Link
+    .Image
+    .Table
+    .Minus
+    .TableOfContents
+    .FileInput
+    .Search
+    .Settings
+    .TextAlignStart
+    .TextAlignCenter
+    .TextAlignEnd
+    .MoveHorizontal
+    .WrapText
+    .Trash2
+    .X
+    .Plus
+    .Check
+    .ChevronDown
+    .ChevronRight
+    .ChevronUp
+    .FileText
+    .FileX
+    .PanelLeftClose
+    .PanelLeftOpen
+    .PanelRightClose
+    .PanelRightOpen
+    .SquareTerminal
+    .AddRow
+    .DeleteRow
+    .AddColumn
+    .DeleteColumn
+]
+
 pub fn Icon.shapes(icon: Icon) -> str {
     match icon {
         .FilePlus => r#"<path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M9 15h6"/><path d="M12 18v-6"/>"#
