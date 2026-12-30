@@ -18,6 +18,8 @@ pub enum Command {
     SelectTab(u64), NextTab, PreviousTab, TabNumber(u64), LastTab, MoveTab(bool)
     Undo, Redo, Cut, Copy, Paste, PastePlain, SelectAll
     Find, FindNext, FindPrevious, FindClose
+    /// The command bar; with true, only the fonts.
+    Palette(bool), PaletteMove(i64), PaletteScroll(bool), PaletteRun(u64)
     Settings, Category(u64), CloseDialog, Submit
     ToggleSource, ShowSource(bool), ToggleContents, ToggleImports, Terminal, TerminalNew, TerminalShow(u64), TerminalClose(u64)
     ZoomIn, ZoomOut, ZoomReset, Language(Locale)
@@ -42,12 +44,13 @@ pub enum Menu { File, Edit, View, Style, Quote, Fonts, TocDepth, Numbering, Numb
 pub struct MenuItem { pub label: str, pub key: str = "", pub command: Command = .None, pub checked: bool = false, pub off: bool = false, pub line: bool = false, pub face_of: str = "", pub icon: Option<IconKey> = .None }
 pub struct OpenMenu { pub menu: Menu, pub x: f32, pub y: f32, pub width: f32 = 0.0, pub items: Vec<MenuItem> }
 
-@derive(Copy, Eq) pub enum FieldId { Find, LinkText, LinkAddress, Answer, Search, Drawn }
+@derive(Copy, Eq) pub enum FieldId { Find, LinkText, LinkAddress, Answer, Search, Drawn, Command }
 
 @derive(Eq)
 pub enum Dialog {
     None
     Settings
+    Palette
     Link { existing: bool }
     Note { label: str }
     Label { at: u64 }
@@ -108,6 +111,7 @@ pub struct App {
     pub field_a: str = ""
     pub field_b: str = ""
     pub search: str = ""
+    pub palette: Palette = Palette {}
     pub wrong: bool = false
     pub finding: bool = false
     pub query: str = ""

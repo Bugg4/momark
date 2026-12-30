@@ -63,6 +63,7 @@ priv fn button(app: App, mut v: ui.View<Msg>, key: str, label: str, command: Com
 }
 
 pub fn draw_dialog(app: App, mut v: ui.View<Msg>) {
+    if app.dialog == .Palette { draw_palette(app, mut v); return }
     let is_settings = app.dialog == .Settings
     let w: f32 = if is_settings { BOX_W } else { 440.0 }
     let x = (app.width - w) / 2.0

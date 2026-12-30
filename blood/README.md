@@ -50,6 +50,9 @@ SVG takes the new one (`src/core/drawing.blood`).
 The menu of a title, on the page or in the contents, moves it with all that is under it to a new file, which is
 imported in its place; the notes and the addresses that it needs go with it (`src/page/splitting.blood`).
 
+Ctrl+Space opens the command bar: all commands with their group and keys, found by some of their letters, in
+Italian or in English; those that cannot be used now are grey (`src/app/palette.blood`, `src/core/fuzzy.blood`).
+
 ## Compared
 
 | | Electron | Blood |

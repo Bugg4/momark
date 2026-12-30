@@ -1,0 +1,65 @@
+/// Finding a name from some of its letters, in their order: "grs" finds "Grassetto".
+namespace momark
+
+/// The letters of a name, without accents and capitals: one for each of its own.
+pub fn letters_of(s: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in s.chars() { let one = ""; one.push_char(c); out.push(char_at(fold(one), 0)) }
+    out
+}
+
+/// How well they are found, more for the starts of words and for letters next to each other, and where.
+/// None if they are not there, or only scattered.
+pub fn fuzzy(wanted: Vec<u32>, name: Vec<u32>) -> Option<(i64, Vec<u64>)> {
+    let (n, m) = (wanted.len(), name.len())
+    if n == 0 { return .Some((0, [])) }
+    if n > m { return .None }
+    // Most are left out here.
+    let k: u64 = 0
+    for c in name { if k < n && c == wanted[k] { k += 1 } }
+    if k < n { return .None }
+    let none: i64 = -1000000
+    // For each letter, the best if it is found at each place, and where the one before it was.
+    let best: Vec<i64> = Vec.filled(n * m, none)
+    let from: Vec<u64> = Vec.filled(n * m, 0u64)
+    for i in 0..n {
+        // The best of those before, less one for each letter that is skipped.
+        let far: i64 = none
+        let far_at: u64 = 0
+        for j in i..m {
+            if i > 0 && j >= 2 {
+                far -= 1
+                if best[(i - 1) * m + j - 2] - 2 > far { far = best[(i - 1) * m + j - 2] - 2; far_at = j - 2 }
+            }
+            if name[j] != wanted[i] { continue }
+            let own: i64 = if j == 0 { 28 } else if !is_word_char(name[j - 1]) { 22 } else { 10 }
+            if i == 0 { best[j] = own - std.num.min(j, 8).to_i64(); continue }
+            let near = if best[(i - 1) * m + j - 1] > none { best[(i - 1) * m + j - 1] + 15 } else { none }
+            let base = std.num.max(near, far)
+            if base <= none / 2 { continue }
+            best[i * m + j] = base + own
+            from[i * m + j] = if near >= far { j - 1 } else { far_at }
+        }
+    }
+    let at: u64 = 0
+    let top = none
+    for j in 0..m { if best[(n - 1) * m + j] > top { top = best[(n - 1) * m + j]; at = j } }
+    if top < n.to_i64() * 11 { return .None }
+    let places: Vec<u64> = Vec.filled(n, 0u64)
+    let i = n
+    while i > 0 { i -= 1; places[i] = at; at = from[i * m + at] }
+    // Of two that are as good, the shorter.
+    .Some((top - (m / 6).to_i64(), move places))
+}
+
+/// The same with one letter wrong, too many, or exchanged with the next.
+pub fn fuzzy_forgiving(wanted: Vec<u32>, name: Vec<u32>) -> Option<(i64, Vec<u64>)> {
+    if wanted.len() < 4 { return .None }
+    let out: Option<(i64, Vec<u64>)> = .None
+    let top: i64 = 0
+    for skip in 0..wanted.len() {
+        let some: Vec<u32> = [wanted[i] for i in 0..wanted.len() if i != skip]
+        if fuzzy(some, name) is .Some(found) && found.0 - 20 > top { top = found.0 - 20; out = .Some((top, found.1.clone())) }
+    }
+    out
+}

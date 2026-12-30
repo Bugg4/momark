@@ -170,6 +170,17 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
             app.select_mark()
             app.finding = false; app.marks.clear(); app.marks_for = ""; app.focus = .Some(page_id()); follow = false
         }
+        .Palette(fonts) => { if fonts && app.fonts.is_empty() { app.fonts = system_fonts() }; app.open_palette(fonts) }
+        .PaletteMove(by) => app.palette.step(by)
+        .PaletteScroll(down) => app.palette.scroll(down)
+        .PaletteRun(n) => {
+            app.palette.chosen = n
+            let .Some(wanted) = app.palette.wanted() else { return }
+            app.dialog = .None
+            app.focus = .Some(page_id())
+            app.run(wanted)
+            return
+        }
         .Settings => { app.dialog = .Settings; app.search = ""; if app.fonts.is_empty() { app.fonts = system_fonts() }; app.focus = .Some(ui.key(ROOT).child("dialog").child("box").child("side").child("search")) }
         .Category(n) => { app.category = n; app.search = "" }
         .CloseDialog => {
@@ -178,7 +189,7 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
             app.wrong = false
             app.focus = .Some(page_id())
         }
-        .Submit => app.submit()
+        .Submit => if app.dialog == .Palette { let n = app.palette.chosen; app.run(.PaletteRun(n)); return } else { app.submit() }
         .Answer(n) => app.answer(n)
         .ToggleSource => app.show_source(!app.tabs[i].editor.source)
         .ShowSource(on) => app.show_source(on)

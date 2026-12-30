@@ -162,6 +162,7 @@ fn on(mut app: App, msg: Msg) needs { std.sys.Fs, std.sys.Env, std.sys.Process, 
             .LinkAddress => { app.field_b = text.clone(); app.wrong = false }
             .Search => app.search = text.clone()
             .Drawn => app.type_words(text)
+            .Command => app.palette.look_for(text)
         }
         .PartMenu { x, y, part } => app.menu = .Some(OpenMenu { menu: .Context, x, y, items: app.part_items(part) })
         .EntryMenu { x, y, entry } => app.entry_menu(x, y, entry)

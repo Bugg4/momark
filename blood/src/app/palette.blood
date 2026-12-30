@@ -1,0 +1,250 @@
+/// The command bar: everything the program can do, found by writing some letters of its name. What cannot be
+/// done now is there too, grey.
+namespace momark
+
+pub struct Doable {
+    pub group: Say, pub item: MenuItem
+    /// Its name, in the language of the interface and in the other one, and that of its group.
+    priv name: Vec<u32> = [], priv other: Vec<u32> = [], priv under: Vec<u32> = []
+}
+/// A command that was found, and which of its letters were written.
+pub struct Found { pub action: u64, pub hits: Vec<u64> = [], priv score: i64 = 0 }
+
+pub struct Palette {
+    pub actions: Vec<Doable> = []
+    pub found: Vec<Found> = []
+    pub query: str = ""
+    pub chosen: u64 = 0
+    /// The first that is seen.
+    pub first: u64 = 0
+    pub fonts: bool = false
+}
+pub const PALETTE_ROWS: u64 = 11
+
+pub fn App.open_palette(mut app: App, fonts: bool) {
+    let actions = app.all_actions(fonts)
+    // Who knows a command by its name in the other language finds it too.
+    let own = app.locale
+    app.locale = if own == .It { .En } else { .It }
+    let others = app.all_actions(fonts)
+    app.locale = own
+    for i in 0..actions.len() {
+        actions[i].name = letters_of(actions[i].item.label)
+        actions[i].under = letters_of(app.t(actions[i].group))
+        if i < others.len() { actions[i].other = letters_of(others[i].item.label) }
+    }
+    app.palette = Palette { actions: move actions, fonts }
+    app.palette.look_for("")
+    app.dialog = .Palette
+    app.menu = .None
+    app.hint = ""
+    app.focus = .Some(ui.key(ROOT).child("dialog").child("box").child("query"))
+}
+
+/// Whether a command does something now.
+priv fn App.can(app: App, command: Command) -> bool {
+    let e = app.editor()
+    match command {
+        .None => false
+        .Undo => !e.undo.is_empty()
+        .Redo => !e.redo.is_empty()
+        .Reopen => !app.closed.is_empty()
+        .NextTab | .PreviousTab => app.tabs.len() > 1
+        .MoveTab(right) => if right { app.active + 1 < app.tabs.len() } else { app.active > 0 }
+        // Of what is selected.
+        .Format(_) => !e.source && e.has_selection()
+        .Heading(_) | .List(_) | .Callout(_) | .CodeBlock | .Rule | .Link | .NoteAdd => !e.source
+        .InsertTable => !e.source && e.table_block().is_none()
+        .Table(edit) => match e.table_block() { .Some(b) => edit != .DeleteRow || cell_at(e.main().blocks[b], e.head).0 > 0, .None => false }
+        .OpenLinkAt => !e.source && e.link_at(e.head).is_some()
+        _ => true
+    }
+}
+
+/// All of them, always in the same order: only the names change with the language.
+priv fn App.all_actions(app: App, fonts: bool) -> Vec<Doable> {
+    let out: Vec<Doable> = []
+    if fonts { for x in app.menu_items(.Fonts) { app.add(mut out, .Font, x) }; return out }
+    let e = app.editor()
+    let s = e.whole.settings.clone()
+    let set = e.whole.settings.clone()
+    for x in app.menu_items(.File) { app.add(mut out, if x.command is .OpenFile(_) || x.command == .ClearRecent { .GroupRecent } else { .File }, x) }
+    app.add(mut out, .File, item(app.t(.ImageShow), "", if e.path.is_empty() { .None } else { .ShowPart(0) }))
+    for x in app.menu_items(.Edit) { if x.command != .NoteAdd && x.command != .Settings { app.add(mut out, .Edit, x) } }
+    app.add(mut out, .Edit, item(app.t(.PastePlain), "Ctrl+Shift+V", .PastePlain))
+    let style = if e.source || !e.has_selection() { 0u16 } else { e.current_style() }
+    let formats: [(Say, str, u16); 5] = [(.Bold, "Ctrl+B", BOLD), (.Italic, "Ctrl+I", ITALIC), (.Underline, "Ctrl+U", UNDER), (.Strikethrough, "", STRIKE), (.InlineCode, "", CODE)]
+    for f in formats { app.add(mut out, .GroupText, MenuItem { label: app.t(f.0), key: f.1.clone(), command: .Format(f.2), checked: style & f.2 != 0 }) }
+    for x in app.menu_items(.Style) { app.add(mut out, .GroupParagraph, x) }
+    let lists = [app.t(.BulletList), app.t(.OrderedList), app.t(.TaskList)]
+    for n in 0..3u64 { app.add(mut out, .GroupParagraph, item(lists[n], "", .List(n))) }
+    for x in app.menu_items(.Quote) { app.add(mut out, .GroupParagraph, x, if x.command == .Callout(.None) { "" } else { app.t(.CalloutOf) }) }
+    app.add(mut out, .GroupParagraph, item(app.t(.CodeBlock), "", .CodeBlock))
+    // Of the title that the cursor is in.
+    let title: Option<u64> = if e.source { .None } else { e.block_at(e.head) }
+    if title is .Some(b) && e.main().blocks[b].kind != .Heading { title = .None }
+    let (omitted, plain) = if title is .Some(b) { (e.main().blocks[b].omitted, e.main().blocks[b].unnumbered) } else { (false, false) }
+    app.add(mut out, .GroupParagraph, item(app.t(if omitted { .TocInclude } else { .TocExclude }), "", if title is .Some(b) { .Omit(b) } else { .None }))
+    app.add(mut out, .GroupParagraph, item(app.t(if plain { .NumberAdd } else { .NumberRemove }), "", if title is .Some(b) && s.numbering.is_some() { .Unnumber(b) } else { .None }))
+    app.add(mut out, .GroupParagraph, item(app.t(.Split), "", if title is .Some(b) && e.section_of(b).is_some() { .Split(b) } else { .None }))
+    app.add(mut out, .GroupInsert, item(app.t(.Link), "Ctrl+K", .Link))
+    app.add(mut out, .GroupInsert, item(app.t(.LinkOpen), "", .OpenLinkAt))
+    app.add(mut out, .GroupInsert, item(app.t(.Image), "", .Picture))
+    app.add(mut out, .GroupInsert, item(app.t(.Table), "", .InsertTable))
+    app.add(mut out, .GroupInsert, item(app.t(.Divider), "", .Rule))
+    app.add(mut out, .GroupInsert, item(app.t(.Toc), "", .Toc))
+    app.add(mut out, .GroupInsert, item("${app.t(.ImportChapter)}…", "", .Import))
+    app.add(mut out, .GroupInsert, item(app.t(.NoteAdd), "Ctrl+Alt+F", .NoteAdd))
+    let note: Option<str> = if e.source { .None } else { e.note_at(e.head) }
+    app.add(mut out, .GroupInsert, item(app.t(.NoteEdit), "", if note is .Some(n) { .NoteEdit(n.clone()) } else { .None }))
+    app.add(mut out, .GroupInsert, item(app.t(.NoteRemove), "", if note is .Some(n) { .NoteRemove(n.clone()) } else { .None }))
+    let tables: [(Say, TableEdit); 10] = [
+        (.AddRow, .AddRow), (.AddColumn, .AddColumn), (.DeleteRow, .DeleteRow), (.DeleteColumn, .DeleteColumn), (.DeleteTable, .Delete)
+        (.AlignLeft, .Align(.Left)), (.AlignCenter, .Align(.Center)), (.AlignRight, .Align(.Right)), (.TableScroll, .Fit(false)), (.TableFit, .Fit(true))
+    ]
+    for t in tables { app.add(mut out, .TableLabel, item(app.t(t.0), "", .Table(t.1))) }
+    let picture: Option<u64> = e.chosen_picture()
+    let resized = picture is .Some(at) && app.picture_from(at) is .Some(p) && p.width > 0
+    app.add(mut out, .Image, item(app.t(.DrawOn), "", if picture is .Some(at) { .DrawOn(at) } else { .None }))
+    app.add(mut out, .Image, item(app.t(.ImageShow), "", if picture is .Some(at) { .ShowPicture(at) } else { .None }))
+    app.add(mut out, .Image, item(app.t(.ImageLabelEdit), "", if picture is .Some(at) { .PictureLabel(at) } else { .None }))
+    app.add(mut out, .Image, item(app.t(.ImageOriginalSize), "", if picture is .Some(at) && resized { .PictureOriginal(at) } else { .None }))
+    // Of the chapter that is written in, or selected.
+    let part: u64 = e.at
+    if e.picked is .Some(b) { for x in e.whole.steps { if x.kind == .Open && e.whole.parts[x.part].parent == e.at && x.block == b { part = x.part } } }
+    let known: Vec<MenuItem> = if part > 0 { app.part_items(part) } else { [] }
+    for what in [Say.EditChapter, Say.ImageShow, Say.RemoveChapter] {
+        let command = Command.None
+        for k in known { if k.label == app.t(what) { command = k.command.clone() } }
+        app.add(mut out, .GroupChapter, MenuItem { label: app.t(what), command })
+    }
+    app.add(mut out, .ViewDocument, choice(app.t(.Justify), s.justify, .Set(DocSettings { justify: !s.justify, ..set.clone() })))
+    app.add(mut out, .ViewDocument, item(app.t(.FontMenu), "", .Palette(true)))
+    for x in app.menu_items(.Numbering) { app.add(mut out, .ViewDocument, x, app.t(.Numbering)) }
+    for n in 1..7u64 { app.add(mut out, .ViewDocument, choice(app.with(.Heading, "level", "$n"), app.number_from() == n, if s.numbering is .Some(own) { .Set(DocSettings { numbering: .Some(Numbering { from: n, ..own }), ..set.clone() }) } else { .None }), app.t(.NumberingFrom)) }
+    for x in app.menu_items(.TocDepth) { app.add(mut out, .ViewDocument, x, app.t(.TocDepth)) }
+    app.add(mut out, .ViewDocument, choice(app.t(.TocSelf), s.toc.own, .Set(DocSettings { toc: TocOptions { own: !s.toc.own, ..s.toc }, ..set.clone() })))
+    app.add(mut out, .ViewDocument, choice(app.t(.TocFigures), s.toc.pictures, .Set(DocSettings { toc: TocOptions { pictures: !s.toc.pictures, ..s.toc }, ..set.clone() })))
+    for x in app.menu_items(.View) { if !(x.command is .Language(_)) { app.add(mut out, .View, x) } }
+    app.add(mut out, .View, item(app.t(.TabRight), "Ctrl+Shift+PgDn", .MoveTab(true)))
+    app.add(mut out, .View, item(app.t(.TabLeft), "Ctrl+Shift+PgUp", .MoveTab(false)))
+    app.add(mut out, .SettingsProgram, item(app.t(.SettingsMenu), "Ctrl+,", .Settings))
+    for x in app.menu_items(.Language) { app.add(mut out, .SettingsProgram, x, app.t(.Language)) }
+    for x in app.menu_items(.Autosave) { app.add(mut out, .SettingsProgram, x, app.t(.Autosave)) }
+    out
+}
+
+priv fn App.add(app: App, mut out: Vec<Doable>, group: Say, item: MenuItem, of: str = "") {
+    if item.line || (item.off && item.command == .None && group == .File) || item.command == .Palette(false) { return }
+    let own = item.clone()
+    if !of.is_empty() { own.label = "$of: ${item.label}" }
+    own.off = item.off || !app.can(item.command)
+    out.push(Doable { group, item: move own })
+}
+
+/// Each word is looked for in the name, in that in the other language, in the group and in the keys.
+priv fn Doable.score(a: Doable, words: Vec<Vec<u32>>, keys: Vec<str>, forgiving: bool, mut hits: Vec<u64>) -> Option<i64> {
+    let sum: i64 = 0
+    for w in 0..words.len() {
+        let word = words[w]
+        let found = if forgiving { fuzzy_forgiving(word, a.name) } else { fuzzy(word, a.name) }
+        let top: i64 = -1
+        if found is .Some(f) { top = f.0; for at in f.1 { hits.push(at) } }
+        if fuzzy(word, a.other) is .Some(f) && f.0 - 8 > top { top = f.0 - 8 }
+        if fuzzy(word, a.under) is .Some(f) && f.0 / 2 > top { top = f.0 / 2 }
+        if keys[w].len() > 1 && lower(a.item.key).contains(keys[w]) { top = std.num.max(top, 60) }
+        if top < 0 { return .None }
+        sum += top
+    }
+    .Some(if a.item.off { sum - 12 } else { sum })
+}
+
+pub fn Palette.look_for(mut p: Palette, text: str) {
+    p.query = text.clone()
+    p.chosen = 0
+    p.first = 0
+    p.found.clear()
+    let words: Vec<Vec<u32>> = []
+    let keys: Vec<str> = []
+    for w in text.split_whitespace() { words.push(letters_of(w)); keys.push(lower(w)) }
+    for forgiving in [false, true] {
+        if p.found.len() > 0 { break }
+        for i in 0..p.actions.len() {
+            let hits: Vec<u64> = []
+            if p.actions[i].score(words, keys, forgiving, mut hits) is .Some(score) { p.found.push(Found { action: i, hits: move hits, score }) }
+        }
+    }
+    // The best first; as they were, those that are as good.
+    if words.len() > 0 { p.found.sort_by { a, b => if a.score == b.score { a.action.cmp(b.action) } else { b.score.cmp(a.score) } } }
+}
+
+pub fn Palette.step(mut p: Palette, by: i64) {
+    let n = p.found.len().to_i64()
+    if n == 0 { return }
+    let to = p.chosen.to_i64() + by
+    // One at a time it goes round.
+    p.chosen = (if to < 0 { if by == -1 { n - 1 } else { 0 } } else if to >= n { if by == 1 { 0 } else { n - 1 } } else { to }).to_u64()
+    if p.chosen < p.first { p.first = p.chosen }
+    if p.chosen >= p.first + PALETTE_ROWS { p.first = p.chosen + 1 - PALETTE_ROWS }
+}
+pub fn Palette.scroll(mut p: Palette, down: bool) { p.first = if down { std.num.min(p.first + 3, p.found.len().saturating_sub(PALETTE_ROWS)) } else { p.first.saturating_sub(3) } }
+
+/// The command that is chosen, if it can be done.
+pub fn Palette.wanted(p: Palette) -> Option<Command> {
+    if p.chosen >= p.found.len() { return .None }
+    let i = p.actions[p.found[p.chosen].action].item
+    if i.off { .None } else { .Some(i.command.clone()) }
+}
+
+pub fn draw_palette(app: App, mut v: ui.View<Msg>) {
+    let p = app.palette
+    let w = std.num.min(640.0, app.width - 24.0)
+    cover(app, mut v, "dialog", (app.width - w) / 2.0, std.num.max(12.0, app.height * 0.1), true, .CloseDialog) { mut v =>
+        v.key(.Space, ui.Mods { cmd: true }, .Do(.CloseDialog))
+        v.key(.Down, ui.Mods {}, .Do(.PaletteMove(1)))
+        v.key(.Up, ui.Mods {}, .Do(.PaletteMove(-1)))
+        v.key(.PageDown, ui.Mods {}, .Do(.PaletteMove(10)))
+        v.key(.PageUp, ui.Mods {}, .Do(.PaletteMove(-10)))
+        let style = v.style(ui.Style { bg: .Some(app.ink(.Paper)), radius: 10.0, border_w: 1.0, border: .Some(app.ink(.Line)), shadow_blur: 40.0, shadow_dy: 12.0, shadow_alpha: 0.25, clip_children: true })
+        v.col("box", ui.Box { w: .Fixed { pt: w }, h: .Hug, gap: 8.0, pad: ui.Insets.all(10.0), style }) { mut v =>
+            v.on_click(.Do(.None))
+            entry_box(app, mut v, "query", app.t(if p.fonts { .PaletteFont } else { .PaletteHint }), p.query, .Command, .Fill)
+            v.col("list", ui.Box { h: .Fixed { pt: PALETTE_ROWS.to_f32() * 32.0 } }) { mut v =>
+                if p.found.is_empty() { v.col("none", ui.Box { pad: ui.Insets.xy(10.0, 12.0) }) { mut v => write_text(app, mut v, "text", app.t(.PaletteNone), 14.0, UI_REGULAR, .Muted) } }
+                for n in p.first..std.num.min(p.found.len(), p.first + PALETTE_ROWS) { draw_found(app, mut v, n) }
+                v.on_input_masked(ui.InputMask.of(.Wheel)) { move event =>
+                    match event.kind { .Wheel { dy, .. } => .Send(.Do(.PaletteScroll(dy > 0.0))), _ => .Pass }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_found(app: App, mut v: ui.View<Msg>, n: u64) {
+    let p = app.palette
+    let a = p.actions[p.found[n].action]
+    let on = n == p.chosen
+    let i = a.item
+    v.row_ix(n, ui.Box { h: .Fixed { pt: 32.0 }, align: .Center, gap: 8.0, pad: ui.Insets.xy(10.0, 0.0), style: v.style(ui.Style { radius: 6.0, bg: if on { .Some(app.ink(.AccentSoft)) } else { .None }, hover_bg: if on { .Some(app.ink(.AccentSoft)) } else { .Some(app.ink(.Hover)) }, opacity: if i.off { 0.42 } else { 1.0 }, clip_children: true }) }) { mut v =>
+        v.on_click(.Do(if i.off { .None } else { .PaletteRun(n) }))
+        v.row("group", ui.Box { w: .Fixed { pt: 88.0 } }) { mut v => write_text(app, mut v, "text", app.t(a.group), 12.5, UI_SEMIBOLD, .Muted) }
+        v.row("mark", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 } }) { mut v => if i.checked { show_icon(app, mut v, .Check, .Accent, 15.0) } }
+        v.row("name", ui.Box { h: .Fixed { pt: 32.0 }, align: .Center, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+            // The letters that were written, in another colour.
+            let run = ""
+            let lit = false
+            let k: u64 = 0
+            for c in i.label.chars() {
+                let hit = p.found[n].hits.contains(k)
+                if hit != lit && !run.is_empty() { write_text(app, mut v, "r$k", run, 14.0, if lit { UI_SEMIBOLD } else { UI_REGULAR }, if lit { .Accent } else { .Text }); run = "" }
+                lit = hit
+                run.push_char(c)
+                k += 1
+            }
+            write_text(app, mut v, "last", run, 14.0, if lit { UI_SEMIBOLD } else { UI_REGULAR }, if lit { .Accent } else { .Text })
+        }
+        if !i.key.is_empty() {
+            v.row("key", ui.Box { w: .Hug, h: .Fixed { pt: 22.0 }, align: .Center, pad: ui.Insets.xy(7.0, 0.0), style: v.style(ui.Style { radius: 5.0, border_w: 1.0, border: .Some(app.ink(.Line)), bg: .Some(app.ink(.Desk)) }) }) { mut v => write_text(app, mut v, "text", i.key, 12.5, UI_REGULAR, .Muted) }
+        }
+    }
+}

@@ -394,6 +394,7 @@ priv fn shortcuts(app: App, mut v: ui.View<Msg>) {
         if k.0 >= 'a' && k.0 <= 'z' { v.key(.Char { ch: k.0 - 32 }, both, .Do(k.1.clone())) }
     }
     v.key(.Char { ch: 'f' }, ui.Mods { cmd: true, opt: true }, .Do(.NoteAdd))
+    v.key(.Space, ctrl, .Do(.Palette(false)))
     v.key(.Tab, ctrl, .Do(.NextTab))
     v.key(.Tab, both, .Do(.PreviousTab))
     v.key(.PageDown, ctrl, .Do(.NextTab))

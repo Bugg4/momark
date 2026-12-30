@@ -250,6 +250,17 @@ const cases = {
     start: { 'a.md': '!include [C](c.md)\n', 'c.md': '!include [D](d.md)\n', 'd.md': 'd\n' }, steps: 'wait 30\nclick 1042 177\nwait 30\ntext {}/one\nclick 1100 177\nwait 30\ntext {}/two',
     files: { one: '!include [C](c.md)\n', two: '!include [D](d.md)\n' },
   },
+  'commands from the bar, on what is selected': {
+    start: { 'a.md': 'uno due\n' }, steps: 'key Ctrl+Shift+Right\nkey Ctrl+Space\nwait 20\ntype grs\nkey Enter\nwait 20\nkey Ctrl+Space\nwait 20\ntype salva\nkey Enter\nwait 20',
+    files: { 'a.md': (text) => /^\*\*uno\*\* ?due\n$/.test(text) },
+  },
+  'with nothing selected there is nothing to make bold': {
+    start: { 'a.md': 'uno due\n' }, steps: 'key Ctrl+Space\nwait 20\ntype grs\nkey Enter\nwait 20\nkey Escape\nwait 20\ntype x', text: 'xuno due\n',
+  },
+  'the bar goes with the arrows, and forgives a mistake': {
+    start: { 'a.md': 'uno\n' }, steps: 'key Ctrl+Space\nwait 20\ntype gusttificato\nkey Enter\nwait 20\nkey Ctrl+Space\nwait 20\ntype titolo\nkey Down Up\nwait 20\nkey Enter\nwait 20',
+    text: '---\nmomark:\n  justify: true\n---\n\n# uno\n',
+  },
   'a title goes in a file of its own': {
     start: { 'a.md': '# A\n\n## B\n\nuno[^1]\n\n### C\n\ndue\n\n## D\n\n[^1]: nota\n' },
     steps: `right 354 250\nwait 30\ndo split\nwait 30\nkey Ctrl+a\ntype parti/bi\nkey Enter\nwait 30\nkey Ctrl+s`,
