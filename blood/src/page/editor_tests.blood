@@ -1,0 +1,297 @@
+/// Writes as a person would. The cases come from ../../tests/e2e.
+namespace momark
+
+priv const LOOK: Look = Look { width: 600.0 }
+priv fn words() -> Words { Words { contents: "Contents", empty: "", missing: "{url}", loops: "{url}", edit: "", blank: "" } }
+
+priv struct Desk { e: Editor, set: Setter = Setter {} }
+/// "|" is the cursor.
+priv fn desk(text: str) -> Desk {
+    let at = text.find("|") ?? text.len()
+    let own = if at < text.len() { splice(text, at, at + 1, "") } else { text.clone() }
+    let e = Editor.open("/d/a.md", own)
+    e.go(at, false)
+    e.read()
+    Desk { e: move e }
+}
+priv fn Desk.key(mut d: Desk, name: str) needs { Metrics } {
+    d.e.refresh(mut d.set, LOOK, words())
+    match name {
+        "Enter" => d.e.enter(false)
+        "ShiftEnter" => d.e.enter(true)
+        "Back" => d.e.erase(false, false, mut d.set)
+        "Del" => d.e.erase(true, false, mut d.set)
+        "Tab" => if !d.e.next_cell(false) { let _ = d.e.indent_item(false) }
+        "ShiftTab" => if !d.e.next_cell(true) { let _ = d.e.indent_item(true) }
+        "Undo" => { let _ = d.e.undo_last() }
+        "Redo" => { let _ = d.e.redo_last() }
+        _ => {
+            let extend = name.starts_with("+")
+            let own = if extend { name[1..name.len()].clone() } else { name.clone() }
+            let way: Way = match own { "Left" => .Left, "Right" => .Right, "Up" => .Up, "Down" => .Down, "Home" => .LineStart, "End" => .LineEnd, "WordRight" => .WordRight, "WordLeft" => .WordLeft, _ => .End }
+            let x = d.e.want_x
+            let anchor = d.e.anchor
+            let at = d.e.target(way, 300.0, mut d.set)
+            let _ = x
+            d.e.go(at, extend)
+            if extend { d.e.anchor = anchor }
+            d.e.read()
+        }
+    }
+}
+priv fn Desk.keys(mut d: Desk, names: str) needs { Metrics } { for n in names.split(" ") { d.key(n) } }
+priv fn Desk.write(mut d: Desk, text: str) { for c in text.chars() { let one = ""; one.push_char(c); d.e.insert(one) } }
+priv fn Desk.shows(d: Desk) -> str {
+    if d.e.anchor == d.e.head { return splice(d.e.text, d.e.head, d.e.head, "|") }
+    let s = d.e.selection()
+    let out = splice(d.e.text, s.to, s.to, "]")
+    splice(out, s.from, s.from, "[")
+}
+
+test "toolbar formatting ends up as clean Markdown" {
+    provide { Metrics.Fixed } {
+        let d = desk("")
+        d.write("Titolo")
+        d.e.set_heading(1)
+        d.key("Enter")
+        d.write("testo ")
+        for f in [(BOLD, "Bold"), (ITALIC, "Italic"), (STRIKE, "Strike"), (CODE, "Code")] {
+            d.e.toggle(f.0)
+            assert d.e.current_style() & f.0 != 0
+            d.write(f.1)
+            d.e.toggle(f.0)
+            d.write(" ")
+        }
+        d.key("Enter")
+        d.e.toggle_list(.Bullet, false)
+        d.write("uno")
+        d.key("Enter")
+        d.write("due")
+        d.keys("Enter Enter")
+        d.e.toggle_list(.Bullet, true)
+        d.write("fatto")
+        assert d.shows() == "# Titolo\n\ntesto **Bold** *Italic* ~~Strike~~ `Code` \n\n- uno\n- due\n\n* [ ] fatto|"
+    }
+}
+test "writing in bold goes on after spaces" {
+    let d = desk("a **bold|** b")
+    d.write(" and on")
+    assert d.shows() == "a **bold and on|** b" || d.shows() == "a **bold and on**| b"
+    let two = desk("**x** |y")
+    two.write("z ")
+    assert two.shows() == "**x** z |y"
+    let typed = desk("|")
+    typed.write("say **parola** ok")
+    assert typed.shows() == "say **parola** ok|"
+}
+test "formats on a selection" {
+    let d = desk("one two three")
+    d.e.anchor = 4; d.e.head = 7
+    d.e.toggle(BOLD)
+    assert d.shows() == "one **[two]** three" || d.shows() == "one [**two]** three" || d.shows() == "one **[two**] three"
+    d.e.toggle(ITALIC)
+    assert d.e.text == "one ***two*** three"
+    d.e.toggle(BOLD)
+    d.e.toggle(ITALIC)
+    assert d.e.text == "one two three"
+    d.e.anchor = 0; d.e.head = 7
+    d.e.toggle(UNDER)
+    assert d.e.text == "<ins>one two</ins> three"
+    let _ = d.e.undo_last()
+    assert d.e.text == "one two three"
+    // Part of a bold stretch.
+    let p = desk("**a b c**")
+    p.e.anchor = 4; p.e.head = 5
+    p.e.toggle(BOLD)
+    assert p.e.text == "**a** b **c**"
+}
+test "enter" {
+    provide { Metrics.Fixed } {
+        let d = desk("a **b|c** d\n\nnext")
+        d.key("Enter")
+        assert d.shows() == "a **b**\n\n**|c** d\n\nnext"
+        let h = desk("# Ti|tle\ntext")
+        h.key("Enter")
+        assert h.shows() == "# Ti\n\n|tle\n\ntext" || h.shows() == "# Ti\n\n|tle\ntext"
+        let q = desk("> a|")
+        q.key("Enter"); q.write("b")
+        assert q.shows() == "> a\n>\n> b|"
+        q.keys("Enter Enter"); q.write("c")
+        assert q.shows() == "> a\n>\n> b\n>\n>\n\nc|" || q.e.main().blocks.len() == 3
+        let l = desk("1. a|\n2. b")
+        l.key("Enter"); l.write("x")
+        assert l.shows() == "1. a\n2. x|\n3. b"
+        let c = desk("```js|")
+        c.key("Enter"); c.write("x"); c.key("Enter"); c.write("y")
+        assert c.shows() == "```js\nx\ny|\n```"
+        let s = desk("a|b")
+        s.key("ShiftEnter")
+        assert s.shows() == "a\\\n|b"
+    }
+}
+test "backspace" {
+    provide { Metrics.Fixed } {
+        let d = desk("one\n\ntwo **b|** x")
+        d.key("Back")
+        assert d.shows() == "one\n\ntwo | x"
+        let m = desk("one\n\n|two")
+        m.key("Back")
+        assert m.shows() == "one|two"
+        let h = desk("## |T")
+        h.key("Back")
+        assert h.shows() == "|T"
+        let l = desk("- a\n- |b")
+        l.key("Back")
+        assert l.shows() == "- a\n\n|b"
+        let r = desk("a\n\n---\n\n|b")
+        r.key("Back")
+        assert r.e.picked == .Some(1)
+        r.key("Back")
+        assert r.shows() == "a\n\n|b"
+        let x = desk("a **b c** d")
+        x.e.anchor = 0; x.e.head = 6
+        x.key("Back")
+        assert x.e.text == "**c** d" || x.e.text == "** c** d"
+        let t = Desk { e: Editor.open("", "| a | b |\n| - | - |\n| c | d |") }
+        t.e.go(26, false)
+        t.key("Back")
+        assert t.e.text == "| a | b |\n| - | - |\n| c | d |"
+    }
+}
+test "moving skips the marks" {
+    provide { Metrics.Fixed } {
+        let d = desk("a|b **cd** e\n\n# T")
+        d.keys("Right Right Right")
+        d.write("X")
+        assert d.e.text == "ab **cXd** e\n\n# T"
+        d.keys("End Right")
+        assert d.shows() == "ab **cXd** e\n\n# |T"
+        d.key("Up")
+        assert d.e.head < 5
+        let w = desk("|uno due.")
+        w.keys("WordRight WordRight")
+        assert w.shows() == "uno due|."
+    }
+}
+test "editing lists" {
+    provide { Metrics.Fixed } {
+        let d = desk("- a\n- b|")
+        d.key("Tab")
+        assert d.shows() == "- a\n  - b|"
+        d.key("Enter"); d.write("c")
+        assert d.shows() == "- a\n  - b\n  - c|"
+        d.key("ShiftTab")
+        assert d.shows() == "- a\n  - b\n- c|"
+        let p = desk("a\n\nb|")
+        p.e.anchor = 0
+        p.e.toggle_list(.Ordered, false)
+        assert p.e.text == "1. a\n2. b"
+        p.e.toggle_list(.Bullet, true)
+        assert p.e.text == "* [ ] a\n* [ ] b"
+        p.e.check(p.e.main().blocks[1].path[0].task_at)
+        assert p.e.text == "* [ ] a\n* [x] b"
+        let q = desk("a\n\nb|")
+        q.e.anchor = 0
+        q.e.toggle_quote()
+        assert q.e.text == "> a\n>\n> b"
+        q.e.toggle_quote()
+        assert q.e.text == "a\n\nb"
+    }
+}
+test "editing tables" {
+    provide { Metrics.Fixed } {
+        let d = desk("")
+        d.e.insert_table()
+        d.write("A"); d.key("Tab"); d.write("B")
+        d.e.edit_table(.AddColumn)
+        assert d.e.main().blocks[0].aligns.len() == 4
+        d.e.edit_table(.DeleteColumn); d.e.edit_table(.DeleteColumn)
+        d.key("Tab"); d.write("x|y")
+        assert d.e.text.starts_with("| A   |") && d.e.text.contains("x\\|y")
+        d.e.edit_table(.Align(.Center))
+        assert d.e.main().blocks[0].aligns[0] == .Center
+        d.write("z")
+        assert d.e.text.contains("x\\|yz")
+        d.e.edit_table(.Fit(true))
+        assert d.e.text.starts_with(FIT_COMMENT) && d.e.main().blocks[1].fit
+        d.e.edit_table(.Fit(false))
+        assert !d.e.text.contains(FIT_COMMENT)
+        d.e.edit_table(.Delete)
+        assert d.e.text == ""
+    }
+}
+test "notes keep themselves in order at the end" {
+    let d = desk("a[^1] b|\n\n[^1]: one\n\nc\n")
+    d.e.add_note("two")
+    assert d.shows() == "a[^1] b[^2]|\n\nc\n\n[^1]: one\n\n[^2]: two\n"
+    d.e.go(1, false)
+    d.e.add_note("zero")
+    assert d.shows() == "a[^1]|[^2] b[^3]\n\nc\n\n[^1]: zero\n\n[^2]: one\n\n[^3]: two\n"
+    d.e.change_note("2", "uno")
+    d.e.remove_note("1")
+    assert d.e.text == "a[^1] b[^2]\n\nc\n\n[^1]: uno\n\n[^2]: two\n"
+    let _ = d.e.undo_last()
+    assert d.e.text.contains("[^1]: zero")
+}
+test "editing links and pictures" {
+    let d = desk("a |b")
+    d.e.set_link("site", "https://x.it")
+    assert d.shows() == "a [site](https://x.it)|b"
+    d.e.go(5, false)
+    d.e.set_link("site", "")
+    assert d.e.text == "a siteb"
+    assert (clean_address("www.example.com") ?? "") == "https://www.example.com" && clean_address("javascript:alert(1)") is .None
+    assert (clean_address("example.org") ?? "") == "https://example.org" && (clean_address("a b.md") ?? "") == "a b.md"
+    let p = desk("![x](a.png)")
+    let picture = p.e.main().inlines[0][0].pictures[0].clone()
+    picture.width = 120
+    p.e.set_picture(0, picture)
+    assert p.e.text == "<img src=\"a.png\" alt=\"x\" width=\"120\">"
+}
+test "blocks go in their place" {
+    let d = desk("a|\n\nb\n")
+    d.e.insert_block("[toc]", 5, true)
+    assert d.e.text == "a\n\n[toc]\n\nb\n"
+    let l = desk("- x|\n- y\n\nz\n")
+    l.e.insert_block("!include [C](c.md)", 0, true)
+    assert l.e.text == "- x\n- y\n\n!include [C](c.md)\n\nz\n"
+    let h = desk("a\n\n## T|\n")
+    h.e.toggle_comment(1, 1)
+    assert h.shows() == "a\n\n<!-- omit from toc -->\n## T|\n"
+    h.e.toggle_comment(2, 1)
+    assert h.shows() == "a\n\n## T|\n"
+}
+test "undo joins what is written together" {
+    let d = desk("|")
+    d.write("ciao")
+    let _ = d.e.undo_last()
+    assert d.e.text == ""
+    let _ = d.e.redo_last()
+    assert d.shows() == "ciao|"
+}
+test "a page of text" {
+    provide { Metrics.Fixed } {
+        let d = desk("# T\n\n${std.text.repeat("parola lunga ", 40)}\n\n| a | b |\n| - | -: |\n| 1 | 2 |\n\n[toc]\n")
+        d.e.refresh(mut d.set, LOOK, words())
+        assert d.e.page.laids.len() == 4
+        let p = d.e.page.laids[1]
+        assert p.lines.len() > 5
+        for l in p.lines { assert l.x + l.w <= 600.5 }
+        // The same blocks are not laid out again, and keep their places.
+        d.e.go(3, false)
+        d.e.insert("itolo")
+        d.e.refresh(mut d.set, LOOK, words())
+        for laid in d.e.page.laids { for f in laid.frags { if f.exact { assert d.e.text[f.from..f.to] == f.text } } }
+    }
+}
+test "the source view" {
+    provide { Metrics.Fixed } {
+        let d = desk("# T\n\n**a|**\n")
+        d.e.source = true
+        d.e.read()
+        d.keys("Right Enter")
+        assert d.shows() == "# T\n\n**a*\n|*\n"
+        d.keys("Up End")
+        assert d.shows() == "# T\n\n**a*|\n*\n"
+    }
+}

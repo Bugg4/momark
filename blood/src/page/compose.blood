@@ -1,0 +1,387 @@
+/// Put the blocks of a document one below the other.
+namespace momark
+
+pub struct Frame { pub part: u64, pub shape: Shape }
+
+pub struct Page {
+    pub laids: Vec<Laid> = []
+    /// Around the chapters.
+    pub frames: Vec<Frame> = []
+    pub height: f32 = 0.0
+}
+
+/// What the look of a page depends on, besides its text.
+@derive(Copy, Eq)
+pub struct Look { pub width: f32, pub size: f32 = 17.0, pub version: u64 = 0 }
+
+const HEADINGS: [f32; 6] = [2.0, 1.5, 1.22, 1.05, 0.95, 0.95]
+const ITEM_INDENT: f32 = 28.0
+const QUOTE_INDENT: f32 = 21.0
+const NOTE_INDENT: f32 = 30.0
+
+pub struct Words { pub contents: str, pub empty: str, pub missing: str, pub loops: str, pub edit: str, pub blank: str }
+
+/// `old` is the page before the last change: blocks that are the same are only moved.
+pub fn compose(mut set: Setter, w: Whole, look: Look, words: Words, move old: Page) -> Page needs { Metrics } {
+    let known: Map<u64, u64> = Map.new()
+    for i in 0..old.laids.len() { known.insert(old.laids[i].key, i) }
+    let page = Page {}
+    let em = look.size
+    let y: f32 = 0.0
+    let margin: f32 = 0.0
+    let language_known = !w.settings.justify
+    let open: Vec<(u64, f32)> = []
+    let had_note = false
+    let prev: Option<(u64, u64)> = .None
+    for index in 0..w.steps.len() {
+        let step = w.steps[index]
+        if step.kind == .Close {
+            let i = open.len() - 1
+            let top = open[i].1
+            let part = open[i].0
+            open.truncate(i)
+            y += margin + 10.0
+            page.frames.push(Frame { part, shape: Shape { x: -14.0, y: top, w: look.width + 28.0, h: y - top, border: .Line, radius: 8.0, action: .OpenPart(part) } })
+            margin = em * 1.2
+            prev = .None
+            continue
+        }
+        if step.kind == .Open {
+            y += margin
+            open.push((step.part, y))
+            let laid = lay_chapter_head(mut set, w, step.part, look, words)
+            laid.step = index
+            laid.y = y
+            y += laid.h
+            page.laids.push(move laid)
+            margin = 0.0
+            prev = .None
+            continue
+        }
+        let p = w.parts[step.part]
+        let b = p.blocks[step.block]
+        if !language_known {
+            language_known = true
+            set.hyphens.choose(guess_language(w.parts[0].text) ?? .It)
+        }
+        let before: Option<u64> = if prev is .Some(x) && x.0 == step.part { .Some(x.1) } else { .None }
+        let together = before is .Some(o) && shares_list(p.blocks[o], b)
+        let over: f32 = if b.kind == .Heading { em * HEADINGS[b.depth - 1] * 1.5 } else if b.kind == .Rule { em * 1.8 } else { 0.0 }
+        let under: f32 = match b.kind {
+            .Heading => em * HEADINGS[b.depth - 1] * 0.5
+            .Rule => em * 1.8
+            .Toc => em * 1.4
+            _ => if in_note(b) { em * 0.45 } else { em * 0.85 }
+        }
+        let gap = if index == 0 || (before.is_none() && margin == 0.0) { 0.0 } else if together { em * 0.2 } else { std.num.max(margin, over) }
+        let is_first_note = in_note(b) && !had_note && (step.kind == .Note || b.kind != .Heading) && !is_after_note(w, index)
+        if in_note(b) || step.kind == .Note { had_note = true }
+        if is_first_note { gap = em * 3.4 }
+        y += gap
+
+        let key = laid_key(w, step, b, p, look, before, gap)
+        let laid = Laid {}
+        let reused = false
+        if known.lookup(key) is .Some(i) && old.laids[i].key == key {
+            // Its place there is left empty, not to be used twice.
+            laid = std.mem.replace(mut old.laids[i], Laid {})
+            shift(mut laid, b.span.from)
+            reused = true
+        }
+        if !reused { laid = lay_block(mut set, w, step, look, words, before, gap, is_first_note) }
+        laid.key = key
+        laid.y = y
+        laid.part = step.part
+        laid.block = step.block
+        laid.step = index
+        laid.kind = step.kind
+        y += laid.h
+        margin = under
+        prev = .Some((step.part, step.block))
+        page.laids.push(move laid)
+    }
+    page.height = y
+    page
+}
+
+priv fn is_after_note(w: Whole, index: u64) -> bool {
+    if index == 0 { return false }
+    let step = w.steps[index - 1]
+    if step.kind == .Note { return true }
+    step.kind == .Block && in_note(w.parts[step.part].blocks[step.block])
+}
+
+/// The block has not changed, but what is above it has.
+priv fn shift(mut laid: Laid, from: u64) {
+    let old = laid.origin
+    if from == old { return }
+    for f in mut laid.frags { if f.kind == .Label { continue }; f.from = f.from + from - old; f.to = f.to + from - old }
+    for l in mut laid.lines { l.from = l.from + from - old; l.to = l.to + from - old }
+    for s in mut laid.shapes { if s.action is .Check(at) { s.action = .Check(at + from - old) } }
+    laid.origin = from
+}
+
+pub fn shares_list(a: Block, b: Block) -> bool {
+    for x in a.path { for y in b.path { if x.kind != .Quote && x.list == y.list { return true } } }
+    false
+}
+
+priv fn laid_key(w: Whole, step: Step, b: Block, p: Part, look: Look, before: Option<u64>, gap: f32) -> u64 {
+    let h = hash_text(p.text[b.span.from..b.span.to])
+    let extra = "${step.number} ${look.width.to_u64()} ${(look.size * 8.0).to_u64()} ${look.version} ${gap.to_u64()} ${w.settings.justify} ${b.omitted} ${b.fit} ${step.part} ${b.kind == .Heading}"
+    for level in b.path {
+        let first = !(before is .Some(o) && has_level(p.blocks[o], level.id))
+        extra.push(" ${level.number} $first ${level.marker.len()}")
+    }
+    for line in p.inlines[step.block] {
+        for piece in line.pieces { if piece.kind == .Note { extra.push(" ${w.notes.lookup(note_key(step.part, piece.shown)) ?? 0}") } }
+        for link in line.links { extra.push(link.url) }
+    }
+    if b.kind == .Toc { for e in w.entries { extra.push("${e.text} ${e.number} ${e.depth} ${e.omitted}") }; extra.push("${w.settings.toc.depth} ${w.settings.toc.own} ${w.settings.toc.pictures}") }
+    hash_text(extra, h)
+}
+
+pub fn has_level(b: Block, id: u64) -> bool {
+    for level in b.path { if level.id == id { return true } }
+    false
+}
+
+priv fn label(mut set: Setter, text: str, x: f32, y: f32, size: f32, face: u8, ink: Ink, action: Action = .None) -> Frag needs { Metrics } {
+    Frag { kind: .Label, x, y, w: set.fonts.width(text, size, face), text: text.clone(), face, size, ink, action }
+}
+
+/// Where letters stand in a line of a height.
+pub fn base_in(size: f32, face: u8, height: f32) -> f32 needs { Metrics } {
+    let (up, down) = Metrics.heights(size, face)
+    (height - up - down) / 2.0 + up
+}
+
+priv fn lay_chapter_head(mut set: Setter, w: Whole, part: u64, look: Look, words: Words) -> Laid needs { Metrics } {
+    let p = w.parts[part]
+    let out = Laid { part, kind: .Open, h: 36.0 }
+    let base = base_in(13.0, UI_REGULAR, 34.0)
+    let name = if p.label.is_empty() { base_name(p.url) } else { p.label.clone() }
+    out.frags.push(label(mut set, name, 0.0, base, 13.0, UI_REGULAR, .Muted, .OpenPart(part)))
+    if p.problem == .None {
+        let edit = label(mut set, words.edit, 0.0, base, 13.0, UI_REGULAR, .Accent, .EditPart(part))
+        edit.x = look.width - edit.w
+        out.frags.push(move edit)
+        if is_blank(p.text[p.from..p.text.len()]) {
+            out.frags.push(label(mut set, words.blank, 0.0, 34.0 + base_in(15.6, DOC, 28.0), 15.6, DOC, .Muted))
+            out.h += 28.0
+        }
+        return out
+    }
+    let message = (if p.problem == .Loop { words.loops } else { words.missing }).clone().replace("{url}", p.url).clone()
+    out.frags.push(label(mut set, message, 0.0, 34.0 + base_in(15.6, DOC, 28.0), 15.6, DOC, .Error))
+    out.h += 28.0
+    out
+}
+
+priv fn lay_block(mut set: Setter, w: Whole, step: Step, look: Look, words: Words, before: Option<u64>, gap: f32, is_first_note: bool) -> Laid needs { Metrics } {
+    let p = w.parts[step.part]
+    let b = p.blocks[step.block]
+    let out = Laid { part: step.part, block: step.block, origin: b.span.from }
+    let em = look.size
+    let ink: Ink = .Text
+    let style: u16 = 0
+    if in_note(b) { em = em * 0.9 }
+    let x: f32 = 0.0
+    let depth: u64 = 0
+    let base = base_in(em, DOC, em * 1.8)
+    if is_first_note { out.shapes.push(Shape { x: 0.0, y: 0.0 - em * 1.0, w: look.width, h: 1.0, fill: .Line }) }
+    let bars: Vec<f32> = []
+    for level in b.path {
+        let first = !(before is .Some(o) && has_level(p.blocks[o], level.id))
+        match level.kind {
+            .Quote => { bars.push(if first { x } else { x + 100000.0 }); x += QUOTE_INDENT; ink = .Muted }
+            .Bullet | .Ordered => {
+                x += ITEM_INDENT
+                if first {
+                    if level.task != .None {
+                        let top = em * 0.4
+                        let done = level.task == .Done
+                        out.shapes.push(Shape { x: x - 26.0, y: top, w: 17.0, h: 17.0, fill: if done { .Accent } else { .Paper }, border: if done { .Accent } else { .Muted }, width: 1.5, radius: 4.0, action: .Check(level.task_at) })
+                        if done { out.frags.push(label(mut set, "✓", x - 23.0, top + 13.0, 13.0, UI_SEMIBOLD, .Paper)) }
+                    } else {
+                        let text = if level.kind == .Ordered { "${level.number}." } else { match depth % 3 { 0 => "•", 1 => "◦", _ => "▪" } }
+                        let mark = label(mut set, text, 0.0, base, em, DOC, ink)
+                        mark.x = x - 8.0 - mark.w
+                        out.frags.push(move mark)
+                    }
+                }
+                if level.task == .Done { ink = .Muted; style = STRIKE }
+                depth += 1
+            }
+            .Note => {
+                if first {
+                    let number = if step.kind == .Note { step.number.clone() } else { "${w.notes.lookup(note_key(step.part, p.text[level.label.from..level.label.to])) ?? 0}" }
+                    let mark = label(mut set, number, x, base, em, DOC, .Accent, .NoteBack)
+                    mark.style = UNDER
+                    out.frags.push(move mark)
+                }
+                x += NOTE_INDENT
+            }
+        }
+    }
+    let width = std.num.max(look.width - x, 60.0)
+    let flow = Flow { x, width, size: em, ink, style, justify: w.settings.justify }
+    match b.kind {
+        .Para => out.h = lay_text(mut set, mut out, p.text, p.inlines[step.block][0], b.lines[0].from, 0.0, flow, w.notes, step.part, p.path)
+        .Heading => {
+            flow.size = em * HEADINGS[b.depth - 1]
+            flow.height = 1.25
+            flow.style = BOLD
+            flow.justify = false
+            if b.depth > 4 { flow.ink = .Muted }
+            if !step.number.is_empty() {
+                let number = label(mut set, step.number, x, base_in(flow.size, DOC + 1, flow.size * 1.25), flow.size, DOC + 1, flow.ink)
+                let taken = number.w + flow.size * 0.45
+                out.frags.push(move number)
+                flow.x += taken
+                flow.width = std.num.max(60.0, flow.width - taken)
+            }
+            out.h = lay_text(mut set, mut out, p.text, p.inlines[step.block][0], b.lines[0].from, 0.0, flow, w.notes, step.part, p.path)
+            if b.omitted {
+                let last = out.lines[out.lines.len() - 1]
+                out.frags.push(label(mut set, "⊘", last.x + last.w + 10.0, last.base - flow.size * 0.12, 15.0, UI_REGULAR, .Muted))
+            }
+        }
+        .Code | .Html => {
+            let is_code = b.kind == .Code
+            let y: f32 = if is_code { 18.0 } else { 0.0 }
+            let code = Flow { x: if is_code { x + 16.0 } else { x }, width: if is_code { width - 32.0 } else { width }, size: em, height: 1.32, ink: if is_code { .Text } else { .Muted } }
+            for line in b.lines {
+                let inline = Inline {}
+                if !line.is_empty() { inline.pieces.push(Piece { kind: .Text, span: line, style: CODE }) }
+                y = lay_text(mut set, mut out, p.text, inline, line.from, y, code, w.notes, step.part, p.path)
+            }
+            if b.lines.is_empty() {
+                // The line after an empty pair of fences is not in it: nothing to write on yet.
+                out.lines.push(Line { x: code.x, y, w: 0.0, h: em * 1.32, base: y + em, from: b.info.to, to: b.info.to, first: out.frags.len(), last: out.frags.len() })
+                y += em * 1.32
+            }
+            out.h = y + (if is_code { 18.0 } else { 0.0 })
+            if is_code { out.shapes.push(Shape { x, y: 0.0, w: width, h: out.h, fill: .Desk, radius: 7.0 }) }
+        }
+        .Rule => {
+            out.shapes.push(Shape { x, y: 0.0, w: width, h: 2.0, fill: .Line })
+            out.h = 2.0
+        }
+        .Table => lay_table(mut set, mut out, w, step, flow)
+        .Toc => lay_toc(mut set, mut out, w, words, x, width, em)
+        _ => {}
+    }
+    for bar in bars {
+        let first = bar < 100000.0
+        let up: f32 = if first { 0.0 } else { gap }
+        out.shapes.push(Shape { x: if first { bar } else { bar - 100000.0 }, y: 0.0 - up, w: 3.0, h: out.h + up, fill: .Line })
+    }
+    out
+}
+
+priv fn lay_toc(mut set: Setter, mut out: Laid, w: Whole, words: Words, x: f32, width: f32, em: f32) needs { Metrics } {
+    let size = em * 0.94
+    let height = size * 1.92
+    let y: f32 = 14.0
+    out.frags.push(label(mut set, words.contents, x + 18.0, y + base_in(size, DOC + 1, height), size, DOC + 1, .Text))
+    y += height + 4.0
+    let listed = list_entries(w.entries, w.settings.toc)
+    let least: u64 = 6
+    for item in listed { least = std.num.min(least, item.depth) }
+    for item in listed {
+        let e = w.entries[item.entry]
+        let text = if e.kind == .Contents { words.contents.clone() } else if e.number.is_empty() { e.text.clone() } else { "${e.number} ${e.text}" }
+        let left = x + 18.0 + (item.depth - least).to_f32() * 20.0
+        let face = if e.kind == .Figure { DOC + 2 } else { DOC }
+        let shown = shorten(mut set, text, size, face, x + width - 18.0 - left)
+        out.frags.push(label(mut set, shown, left, y + base_in(size, DOC, height), size, face, .Accent, .Entry(item.entry)))
+        y += height
+    }
+    if listed.is_empty() {
+        out.frags.push(label(mut set, words.empty, x + 18.0, y + base_in(size, DOC, height), size, DOC, .Muted))
+        y += height
+    }
+    out.h = y + 14.0
+    out.shapes.push(Shape { x, y: 0.0, w: width, h: out.h, border: .Line, radius: 8.0 })
+}
+
+/// As much of a text as there is room for.
+pub fn shorten(mut set: Setter, text: str, size: f32, face: u8, room: f32) -> str needs { Metrics } {
+    if set.fonts.width(text, size, face) <= room { return text.clone() }
+    let low: u64 = 0
+    let high = text.len()
+    while high - low > 1 {
+        let middle = (low + high) / 2
+        let at = std.text.floor_char_boundary(text, middle)
+        if set.fonts.width("${text[0..at]}…", size, face) <= room { low = middle } else { high = middle }
+    }
+    let to = std.text.floor_char_boundary(text, low)
+    "${text[0..to].trim_end()}…"
+}
+
+priv fn lay_table(mut set: Setter, mut out: Laid, w: Whole, step: Step, flow: Flow) needs { Metrics } {
+    let p = w.parts[step.part]
+    let b = p.blocks[step.block]
+    let columns = b.aligns.len()
+    let pad: f32 = if b.fit { 8.0 } else { 12.0 }
+    let most: Vec<f32> = Vec.filled(columns, 0.0f32)
+    let least: Vec<f32> = Vec.filled(columns, 0.0f32)
+    for r in 0..b.rows.len() {
+        for c in 0..columns {
+            if c >= b.rows[r].cells.len() { continue }
+            let trial = Laid {}
+            let own = Flow { width: 1000000.0, size: flow.size, style: flow.style | (if r == 0 { BOLD } else { 0u16 }) }
+            let _ = lay_text(mut set, mut trial, p.text, p.inlines[step.block][r * columns + c], 0, 0.0, own, w.notes, step.part, p.path)
+            for line in trial.lines {
+                most[c] = std.num.max(most[c], line.w)
+                let word: f32 = 0.0
+                for k in line.first..line.last {
+                    if trial.frags[k].kind == .Space { word = 0.0; continue }
+                    word += trial.frags[k].w
+                    least[c] = std.num.max(least[c], std.num.min(word, flow.width))
+                }
+            }
+        }
+    }
+    let sum_most: f32 = 0.0
+    let sum_least: f32 = 0.0
+    for c in 0..columns {
+        most[c] = std.num.max(most[c] + 0.5 + pad * 2.0, if b.fit { 30.0 } else { 70.0 })
+        least[c] = if b.fit { std.num.min(least[c] + pad * 2.0, flow.size * 1.6 + pad * 2.0) } else { std.num.max(least[c] + 0.5 + pad * 2.0, 70.0) }
+        sum_most += most[c]
+        sum_least += least[c]
+    }
+    let widths: Vec<f32> = []
+    for c in 0..columns {
+        widths.push(if sum_most <= flow.width { most[c] } else if sum_least >= flow.width { least[c] } else {
+            least[c] + (most[c] - least[c]) * (flow.width - sum_least) / (sum_most - sum_least)
+        })
+    }
+    let y: f32 = 0.0
+    let total: f32 = 0.0
+    for width in widths { total += width }
+    for r in 0..b.rows.len() {
+        let x = flow.x
+        let tall: f32 = 0.0
+        for c in 0..columns {
+            let own = Flow {
+                x: x + pad, width: widths[c] - pad * 2.0 + 0.6, size: flow.size, ink: flow.ink
+                style: flow.style | (if r == 0 { BOLD } else { 0u16 }), align: b.aligns[c]
+            }
+            let cell = r * columns + c
+            let from = b.rows[r].cells[c].from
+            let bottom = lay_text(mut set, mut out, p.text, p.inlines[step.block][cell], from, y + 7.0, own, w.notes, step.part, p.path, cell + 1)
+            tall = std.num.max(tall, bottom + 7.0 - y)
+            x += widths[c]
+        }
+        x = flow.x
+        for c in 0..columns {
+            out.shapes.push(Shape { x, y, w: widths[c] + 1.0, h: tall + 1.0, fill: if r == 0 { .Desk } else { .None }, border: .Line })
+            x += widths[c]
+        }
+        y += tall
+    }
+    out.h = y + 1.0
+    if total > flow.width + 1.0 { out.wide = total + 1.0; out.h += 12.0 }
+}

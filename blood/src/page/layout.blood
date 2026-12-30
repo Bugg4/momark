@@ -1,0 +1,329 @@
+/// Where each word, line and box of a document goes. Everything is in points from the left of the
+/// text and from the top of its block, and knows its place in the source: that is how the cursor
+/// moves, and how the same code shows both views.
+namespace momark
+
+@derive(Copy, Eq)
+pub enum FragKind {
+    Text
+    Space
+    Image
+    /// The number of a note in the text.
+    Note
+    Html
+    /// Not in the source: bullets, numbers, titles of boxes.
+    Label
+}
+
+/// What a click on something does.
+@derive(Copy, Eq)
+pub enum Action {
+    None
+    /// The mark of a task.
+    Check(u64)
+    /// An entry of the contents.
+    Entry(u64)
+    /// Go from the number of a listed note to the text.
+    NoteBack
+    OpenPart(u64)
+    EditPart(u64)
+}
+
+pub struct Frag {
+    pub kind: FragKind = .Text
+    pub x: f32
+    /// The line that letters stand on.
+    pub y: f32
+    pub w: f32
+    pub from: u64 = 0
+    pub to: u64 = 0
+    pub text: str = ""
+    pub style: u16 = 0
+    pub face: u8
+    pub size: f32
+    pub ink: Ink = .Text
+    /// Its characters are those of the source, one by one.
+    pub exact: bool = false
+    /// Of a link or a picture in the block, plus one.
+    pub link: u32 = 0
+    pub picture: u32 = 0
+    pub height: f32 = 0.0
+    pub action: Action = .None
+}
+
+/// A line of text. Its places in the source go from `from` to `to`.
+@derive(Copy, Eq)
+pub struct Line { pub x: f32, pub y: f32, pub w: f32, pub h: f32, pub base: f32, pub from: u64, pub to: u64, pub first: u64, pub last: u64, pub cell: u64 = 0 }
+
+@derive(Copy)
+pub struct Shape {
+    pub x: f32, pub y: f32, pub w: f32, pub h: f32
+    pub fill: Ink = .None, pub border: Ink = .None, pub radius: f32 = 0.0, pub width: f32 = 1.0
+    pub action: Action = .None
+}
+
+/// A block on the page.
+pub struct Laid {
+    pub y: f32 = 0.0
+    pub h: f32 = 0.0
+    pub part: u64 = 0
+    pub block: u64 = 0
+    pub step: u64 = 0
+    pub kind: StepKind = .Block
+    pub frags: Vec<Frag> = []
+    pub lines: Vec<Line> = []
+    pub shapes: Vec<Shape> = []
+    /// Of a table that is wider than the page.
+    pub wide: f32 = 0.0
+    pub key: u64 = 0
+    /// Where the block started in the source when this was made.
+    pub origin: u64 = 0
+}
+
+/// How a piece of the page is written.
+@derive(Copy)
+pub struct Flow {
+    pub x: f32 = 0.0
+    pub width: f32
+    pub size: f32
+    pub height: f32 = 1.8
+    pub style: u16 = 0
+    pub ink: Ink = .Text
+    pub align: Align = .None
+    pub justify: bool = false
+    /// Break words anywhere, when they are longer than the line.
+    pub cut: bool = true
+}
+
+priv struct Unit {
+    kind: FragKind, text: str, from: u64, to: u64, w: f32, extra: f32 = 0.0, after: After = .None
+    style: u16, link: u32 = 0, picture: u32 = 0, face: u8, size: f32, height: f32 = 0.0, exact: bool = true
+    /// The line ends here.
+    ends: bool = false
+}
+
+/// Sizes of the pictures, in points, known when they have been read.
+pub struct Sizes { pub known: Map<str, (f32, f32)> = Map.new() }
+
+const WORD_SPACING: f32 = -0.04
+/// A line whose spaces would grow by more than this, in ems, is better left alone.
+const MAX_GROWTH: f32 = 0.8
+
+pub struct Setter {
+    pub fonts: Fonts = Fonts {}
+    pub hyphens: Hyphenator = Hyphenator {}
+    pub sizes: Sizes = Sizes {}
+}
+
+/// Write text into a block from a height on. Returns the height below it.
+pub fn lay_text(mut set: Setter, mut out: Laid, s: str, line: Inline, at: u64, y: f32, flow: Flow, notes: Map<str, u64>, part: u64, folder: str, cell: u64 = 0) -> f32 needs { Metrics } {
+    let units: Vec<Unit> = []
+    for piece in line.pieces {
+        let style = piece.style | flow.style
+        let face = doc_face(style)
+        let size = if style & CODE != 0 { flow.size * 0.88 } else { flow.size }
+        let link = if piece.style & LINK != 0 { piece.index } else { 0 }
+        match piece.kind {
+            .Mark => {}
+            .Text => {
+                if !piece.shown.is_empty() {
+                    let w = set.fonts.width(piece.shown, size, face)
+                    units.push(Unit { kind: .Text, text: piece.shown.clone(), from: piece.span.from, to: piece.span.to, w, style, link, face, size, exact: false })
+                } else {
+                    split_words(mut set, mut units, s, piece.span, style, link, face, size, flow.justify)
+                }
+            }
+            .Soft => units.push(space_unit(mut set, piece.span, style, link, face, size, flow.justify))
+            .Break => units.push(Unit { kind: .Space, text: "", from: piece.span.from, to: piece.span.to, w: 0.0, style, face, size, ends: true })
+            .Image => {
+                let picture = line.pictures[piece.index.to_u64()]
+                let (w, h) = picture_size(set.sizes, picture, folder, flow.width)
+                units.push(Unit { kind: .Image, text: picture.url.clone(), from: piece.span.from, to: piece.span.to, w, height: h, style, link, picture: piece.index + 1, face, size, after: .Cut })
+            }
+            .Note => {
+                let n = notes.lookup(note_key(part, piece.shown)) ?? 0
+                let text = "$n"
+                let small = flow.size * 0.82
+                let w = set.fonts.width(text, small, DOC)
+                units.push(Unit { kind: .Note, text: move text, from: piece.span.from, to: piece.span.to, w, style, face: DOC, size: small, exact: false })
+            }
+            .Html => {
+                let w = set.fonts.width(s[piece.span.from..piece.span.to], flow.size * 0.85, MONO)
+                units.push(Unit { kind: .Html, text: s[piece.span.from..piece.span.to].clone().replace("\n", " ").clone(), from: piece.span.from, to: piece.span.to, w, style, face: MONO, size: flow.size * 0.85, exact: false, after: .Cut })
+            }
+        }
+    }
+    let top = y
+    let start: u64 = 0
+    let end_of_text = if line.pieces.len() > 0 { line.pieces[line.pieces.len() - 1].span.to } else { at }
+    while true {
+        let stop = start
+        while stop < units.len() && !units[stop].ends { stop += 1 }
+        top = lay_lines(mut set, mut out, units, start, stop, top, flow, if start == 0 { at } else { units[start - 1].to }, if stop < units.len() { units[stop].from } else { end_of_text }, cell)
+        if stop >= units.len() { break }
+        start = stop + 1
+    }
+    top
+}
+
+priv fn space_unit(mut set: Setter, span: Span, style: u16, link: u32, face: u8, size: f32, justify: bool) -> Unit needs { Metrics } {
+    let w = set.fonts.width(" ", size, face) + (if justify { size * WORD_SPACING } else { 0.0 })
+    Unit { kind: .Space, text: " ", from: span.from, to: span.to, w, style, link, face, size, after: .Space, exact: false }
+}
+
+priv fn split_words(mut set: Setter, mut units: Vec<Unit>, s: str, span: Span, style: u16, link: u32, face: u8, size: f32, justify: bool) needs { Metrics } {
+    let i = span.from
+    while i < span.to {
+        if s.byte(i) == ' ' || s.byte(i) == '\t' {
+            units.push(space_unit(mut set, Span { from: i, to: i + 1 }, style, link, face, size, justify))
+            i += 1
+            continue
+        }
+        let end = i
+        while end < span.to && s.byte(end) != ' ' && s.byte(end) != '\t' { end += 1 }
+        // Places to hyphenate, in words made only of letters.
+        let from = i
+        if justify && style & CODE == 0 {
+            let k = i
+            while k < end {
+                if !is_word_char(char_at(s, k)) { k = next_char(s, k); continue }
+                let stop = k
+                let has_digit = false
+                while stop < end && is_word_char(char_at(s, stop)) { if is_digit(s.byte(stop)) { has_digit = true }; stop = next_char(s, stop) }
+                if !has_digit {
+                    for cut in set.hyphens.breaks(s[k..stop]) {
+                        let text = s[from..k + cut].clone()
+                        let w = set.fonts.width(text, size, face)
+                        let extra = set.fonts.width("-", size, face)
+                        units.push(Unit { kind: .Text, text: move text, from, to: k + cut, w, extra, after: .Hyphen, style, link, face, size })
+                        from = k + cut
+                    }
+                }
+                k = stop
+            }
+        }
+        let text = s[from..end].clone()
+        let w = set.fonts.width(text, size, face)
+        units.push(Unit { kind: .Text, text: move text, from, to: end, w, style, link, face, size })
+        i = end
+    }
+}
+
+pub fn picture_size(sizes: Sizes, picture: Picture, folder: str, width: f32) -> (f32, f32) {
+    let key = picture_key(picture.url, folder)
+    let (w, h) = sizes.known.lookup(key) ?? (0.0, 0.0)
+    if w <= 0.0 { return (if picture.width > 0 { std.num.min(picture.width.to_f32(), width) } else { std.num.min(width, 220.0) }, 90.0) }
+    let wanted = std.num.min(if picture.width > 0 { picture.width.to_f32() } else { w }, width)
+    (wanted, h * wanted / w)
+}
+
+/// The file of a picture.
+pub fn picture_key(url: str, file: str) -> str {
+    if is_external(url) { return url.clone() }
+    let base: Option<str> = if file.is_empty() { .None } else { .Some(file.clone()) }
+    resolve_from(base, url) ?? url.clone()
+}
+
+/// Break some units into lines.
+priv fn lay_lines(mut set: Setter, mut out: Laid, units: Vec<Unit>, start: u64, stop: u64, top: f32, flow: Flow, from: u64, to: u64, cell: u64) -> f32 needs { Metrics } {
+    // What cannot be separated goes together: words made of several formats.
+    let chunks: Vec<Chunk> = []
+    let ends: Vec<u64> = []
+    let pieces: Vec<Unit> = []
+    let i = start
+    while i < stop {
+        let u = units[i]
+        if u.w > flow.width && flow.cut && u.kind == .Text && u.exact {
+            // Longer than the line: anywhere.
+            let k: u64 = 0
+            while k < u.text.len() {
+                let next = next_place(u.text, k)
+                let text = u.text[k..next].clone()
+                let w = set.fonts.width(text, u.size, u.face)
+                let part = u.clone()
+                part.from = u.from + k; part.to = u.from + next; part.w = w; part.text = move text
+                part.after = if next < u.text.len() { .Cut } else { u.after }
+                pieces.push(move part)
+                k = next
+            }
+        } else { pieces.push(u.clone()) }
+        i += 1
+    }
+    let width: f32 = 0.0
+    for k in 0..pieces.len() {
+        let u = pieces[k]
+        if u.kind == .Space {
+            // Spaces belong to what is before them.
+            if chunks.len() > 0 && width == 0.0 && chunks[chunks.len() - 1].after == .Space {
+                let last = chunks.len() - 1
+                chunks[last].extra += u.w
+                ends[last] = k + 1
+            } else {
+                chunks.push(Chunk { width, after: .Space, extra: u.w })
+                ends.push(k + 1)
+            }
+            width = 0.0
+            continue
+        }
+        width += u.w
+        if u.after != .None {
+            chunks.push(Chunk { width, after: u.after, extra: u.extra })
+            ends.push(k + 1)
+            width = 0.0
+        }
+    }
+    if width > 0.0 || chunks.is_empty() { chunks.push(Chunk { width, after: .None }); ends.push(pieces.len()) }
+    let breaks = if flow.justify { break_lines(chunks, flow.width) } else { fill_lines(chunks, flow.width) }
+
+    let y = top
+    let first: u64 = 0
+    let first_chunk: u64 = 0
+    for n in 0..breaks.len() + 1 {
+        let is_last = n == breaks.len()
+        let end_chunk = if is_last { chunks.len() - 1 } else { breaks[n] }
+        let last = ends[end_chunk]
+        // The spaces at the end hang over the margin.
+        let solid = last
+        while solid > first && pieces[solid - 1].kind == .Space { solid -= 1 }
+        let natural: f32 = 0.0
+        let spaces: u64 = 0
+        let tall: f32 = 0.0
+        for k in first..solid {
+            natural += pieces[k].w
+            if pieces[k].kind == .Space { spaces += 1 }
+            tall = std.num.max(tall, pieces[k].height)
+        }
+        let hyphen = !is_last && chunks[end_chunk].after == .Hyphen && solid > first
+        if hyphen { natural += pieces[solid - 1].extra }
+        let slack = std.num.max(0.0, flow.width - natural)
+        let grow: f32 = if flow.justify && !is_last && spaces > 0 && slack <= spaces.to_f32() * MAX_GROWTH * flow.size { slack / spaces.to_f32() } else { 0.0 }
+        let x = flow.x + (match flow.align { .Center => slack / 2.0, .Right => slack, _ => 0.0 })
+        let (up, down) = Metrics.heights(flow.size, DOC)
+        let height = std.num.max(flow.size * flow.height, if tall > 0.0 { tall + down + 6.0 } else { 0.0 })
+        let base = if tall > 0.0 { y + height - down - 3.0 } else { y + (height - up - down) / 2.0 + up }
+        let line_x = x
+        let first_frag = out.frags.len()
+        for k in first..last {
+            let u = pieces[k]
+            let text = u.text.clone()
+            let w = u.w
+            if u.kind == .Space && k < solid { w += grow }
+            if hyphen && k + 1 == solid { text.push("-"); w += u.extra }
+            let ink: Ink = if u.kind == .Note || u.style & LINK != 0 { .Accent } else if u.kind == .Html { .Muted } else { flow.ink }
+            let own_base = if u.kind == .Note { base - flow.size * 0.36 } else { base }
+            out.frags.push(Frag {
+                kind: u.kind, x, y: own_base, w, from: u.from, to: u.to, text: move text, style: u.style, face: u.face, size: u.size, ink
+                exact: u.exact && u.kind == .Text, link: u.link, picture: u.picture, height: u.height
+            })
+            if k < solid { x += w }
+        }
+        let line_from = if n == 0 { from } else { pieces[first].from }
+        let line_to = if is_last { to } else if last > first { if solid < last { pieces[solid].from } else { pieces[last - 1].to } } else { to }
+        out.lines.push(Line { x: line_x, y, w: x - line_x, h: height, base, from: line_from, to: std.num.max(line_from, line_to), first: first_frag, last: out.frags.len(), cell })
+        y += height
+        first = last
+        first_chunk = end_chunk + 1
+    }
+    let _ = first_chunk
+    y
+}

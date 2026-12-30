@@ -1,0 +1,214 @@
+/// Write a line of text again with other formatting. The marks are made anew, as few as possible; the
+/// words, links and pictures are copied as they were.
+namespace momark
+
+/// A stretch of text with the same format.
+@derive(Eq)
+pub struct Bit {
+    pub raw: str
+    pub style: u16 = 0
+    /// How its link ends, as "](address)"; empty without one.
+    pub link: str = ""
+    /// Where it was; the same place twice if it is new.
+    pub from: u64 = 0
+    pub to: u64 = 0
+}
+
+const FORMATS: u16 = 31
+
+pub fn read_bits(s: str, line: Inline) -> Vec<Bit> {
+    let out: Vec<Bit> = []
+    let escape: Option<u64> = .None
+    let done: u64 = 0
+    for piece in line.pieces {
+        if piece.span.from < done { continue }
+        if piece.kind == .Mark {
+            if s[piece.span.from..piece.span.to] == "\\" { escape = .Some(piece.span.from) }
+            continue
+        }
+        let from = escape ?? piece.span.from
+        escape = .None
+        let link = ""
+        let to = piece.span.to
+        if piece.style & LINK != 0 {
+            let l = line.links[piece.index.to_u64() - 1]
+            if byte_at(s, l.span.from) == '[' && l.text.from == l.span.from + 1 {
+                link = s[l.text.to..l.span.to].clone()
+            } else {
+                // An address on its own stays as it is.
+                from = l.span.from
+                to = l.span.to
+                done = to
+            }
+        }
+        out.push(Bit { raw: s[from..to].clone(), style: piece.style & FORMATS, link: move link, from, to })
+    }
+    out
+}
+
+priv fn is_space_bit(b: Bit) -> bool { b.raw == " " || b.raw == "\t" || b.raw.starts_with("\n") || is_blank(b.raw) }
+
+/// Cut a bit in two at a place of the source.
+pub fn cut_bits(mut bits: Vec<Bit>, at: u64) {
+    let out: Vec<Bit> = []
+    for b in move std.mem.take(mut bits) {
+        if at <= b.from || at >= b.to || b.raw.len() != b.to - b.from || !b.raw.is_char_boundary(at - b.from) { out.push(move b); continue }
+        let k = at - b.from
+        out.push(Bit { raw: b.raw[0..k].clone(), style: b.style, link: b.link.clone(), from: b.from, to: at })
+        out.push(Bit { raw: b.raw[k..b.raw.len()].clone(), style: b.style, link: b.link.clone(), from: at, to: b.to })
+    }
+    bits = move out
+}
+
+/// Spaces apart from words, as marks cannot be next to them.
+priv fn split_spaces(bits: Vec<Bit>) -> Vec<Bit> {
+    let out: Vec<Bit> = []
+    for b in bits {
+        if b.style & CODE != 0 || b.raw.starts_with("!") || b.raw.starts_with("<") || b.raw.starts_with("\n") || b.raw.starts_with("\\") || b.raw.starts_with("[") || b.raw.len() != b.to - b.from {
+            out.push(b.clone())
+            continue
+        }
+        let i: u64 = 0
+        while i < b.raw.len() {
+            let blank = is_blank_byte(b.raw.byte(i))
+            let end = i + 1
+            while end < b.raw.len() && is_blank_byte(b.raw.byte(end)) == blank { end += 1 }
+            out.push(Bit { raw: b.raw[i..end].clone(), style: b.style, link: b.link.clone(), from: b.from + i, to: b.from + end })
+            i = end
+        }
+    }
+    out
+}
+
+/// Where the places of the old text are in the new one.
+@derive(Copy)
+pub struct Moved { pub from: u64, pub to: u64, pub at: u64 }
+
+pub fn write_bits(bits: Vec<Bit>, mut moved: Vec<Moved>) -> str {
+    let list = split_spaces(bits)
+    // A space between two words with a format has it too.
+    for i in 1..std.num.max(1, list.len()) {
+        if i + 1 >= list.len() || !is_space_bit(list[i]) { continue }
+        list[i].style = list[i].style | (list[i - 1].style & list[i + 1].style)
+        if list[i - 1].link == list[i + 1].link { list[i].link = list[i - 1].link.clone() }
+    }
+    for format in [BOLD, ITALIC, STRIKE] { trim_format(mut list, format) }
+    let out = ""
+    nest(list, 0, list.len(), 0, mut out, mut moved)
+    out
+}
+
+/// Take a format off the spaces at its ends, and off the punctuation that would break it: "**Note:**text"
+/// is not bold for Markdown.
+priv fn trim_format(mut list: Vec<Bit>, format: u16) {
+    let i: u64 = 0
+    while i < list.len() {
+        if list[i].style & format == 0 { i += 1; continue }
+        let end = i
+        while end < list.len() && list[end].style & format != 0 { end += 1 }
+        let from = i
+        while from < end && is_space_bit(list[from]) { list[from].style = list[from].style ^ format; from += 1 }
+        let to = end
+        while to > from && is_space_bit(list[to - 1]) { list[to - 1].style = list[to - 1].style ^ format; to -= 1 }
+        if to > from && to < list.len() && list[to - 1].link.is_empty() {
+            let last = list[to - 1].clone()
+            let next = char_at(list[to].raw, 0)
+            let k = last.raw.len()
+            while k > 0 && is_mark_char(char_before(last.raw, k)) { k = previous_place(last.raw, k) }
+            if is_word_char(next) && k < last.raw.len() && k > 0 && last.raw.len() == last.to - last.from && last.style & CODE == 0 {
+                list[to - 1].raw = last.raw[0..k].clone()
+                list[to - 1].to = last.from + k
+                let rest = Bit { raw: last.raw[k..last.raw.len()].clone(), style: last.style ^ format, from: last.from + k, to: last.to }
+                let _ = try list.insert(to, move rest)
+                end += 1
+            }
+        }
+        i = end
+    }
+}
+
+priv fn nest(list: Vec<Bit>, from: u64, to: u64, depth: u64, mut out: str, mut moved: Vec<Moved>) {
+    if depth == 6 {
+        for i in from..to {
+            moved.push(Moved { from: list[i].from, to: list[i].to, at: out.len() })
+            out.push(list[i].raw)
+        }
+        return
+    }
+    let i = from
+    while i < to {
+        let end = i + 1
+        if depth == 1 {
+            while end < to && list[end].link == list[i].link { end += 1 }
+            if list[i].link.is_empty() { nest(list, i, end, 2, mut out, mut moved) } else {
+                out.push("[")
+                nest(list, i, end, 2, mut out, mut moved)
+                out.push(list[i].link)
+            }
+            i = end
+            continue
+        }
+        let format: u16 = match depth { 0 => UNDER, 2 => BOLD, 3 => ITALIC, 4 => STRIKE, _ => CODE }
+        let has = list[i].style & format != 0
+        while end < to && (list[end].style & format != 0) == has { end += 1 }
+        if !has { nest(list, i, end, depth + 1, mut out, mut moved); i = end; continue }
+        if format == CODE {
+            let text = ""
+            for k in i..end { text.push(list[k].raw) }
+            let fence = "`"
+            while text.contains(fence) { fence.push("`") }
+            let gap = if text.starts_with("`") || text.ends_with("`") { " " } else { "" }
+            out.push("$fence$gap")
+            nest(list, i, end, depth + 1, mut out, mut moved)
+            out.push("$gap$fence")
+        } else {
+            let (a, b) = match format { 8 => ("<ins>", "</ins>"), 1 => ("**", "**"), 2 => ("*", "*"), _ => ("~~", "~~") }
+            out.push(a)
+            nest(list, i, end, depth + 1, mut out, mut moved)
+            out.push(b)
+        }
+        i = end
+    }
+}
+
+pub fn follow_place(moved: Vec<Moved>, place: u64, otherwise: u64) -> u64 {
+    // Before what follows only if there is nothing before it.
+    for m in moved { if place > m.from && place <= m.to { return m.at + (place - m.from) } }
+    for m in moved { if place <= m.from { return m.at } }
+    otherwise
+}
+
+/// A table, with its columns lined up if they are not too long.
+pub fn write_table(rows: Vec<Vec<str>>, aligns: Vec<Align>, prefix: str) -> str {
+    let widths: Vec<u64> = Vec.filled(aligns.len(), 3)
+    let long = false
+    for row in rows {
+        for c in 0..aligns.len() {
+            let w = if c < row.len() { row[c].str_width() } else { 0 }
+            if w > 80 { long = true }
+            widths[c] = std.num.max(widths[c], w)
+        }
+    }
+    let out = ""
+    for r in 0..rows.len() {
+        if r > 0 { out.push("\n"); out.push(prefix) }
+        out.push("|")
+        for c in 0..aligns.len() {
+            let text = if c < rows[r].len() { rows[r][c].clone() } else { "" }
+            let room = if long { 0 } else { widths[c] - std.num.min(widths[c], text.str_width()) }
+            let left: u64 = match aligns[c] { .Right => room, .Center => room / 2, _ => 0 }
+            out.push(" ${std.text.repeat(" ", left)}$text${std.text.repeat(" ", room - left)} |")
+        }
+        if r > 0 { continue }
+        out.push("\n$prefix|")
+        for c in 0..aligns.len() {
+            let n = if long { 3 } else { widths[c] }
+            let line = match aligns[c] {
+                .Left => ":${std.text.repeat("-", n - 1)}", .Right => "${std.text.repeat("-", n - 1)}:"
+                .Center => ":${std.text.repeat("-", n - 2)}:", .None => std.text.repeat("-", n)
+            }
+            out.push(" $line |")
+        }
+    }
+    out
+}

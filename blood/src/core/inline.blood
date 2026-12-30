@@ -156,7 +156,7 @@ priv fn scan(mut r: Reader, t: str, defs: Definitions) {
         let b = t.byte(i)
         if b == '\\' {
             if byte_at(t, i + 1) == '\n' {
-                r.atom(i, i + 2, Piece { kind: .Break, span: r.span(i, i + 1) })
+                r.atom(i, i + 2, Piece { kind: .Break, span: r.span(i, i + 2) })
                 i += 2
             } else if is_mark(byte_at(t, i + 1)) {
                 r.mark(i, i + 1)
@@ -170,7 +170,7 @@ priv fn scan(mut r: Reader, t: str, defs: Definitions) {
             let from = i
             while from > 0 && t.byte(from - 1) == ' ' { from -= 1 }
             if i - from >= 2 {
-                r.atom(from, i + 1, Piece { kind: .Break, span: r.span(from, i) })
+                r.atom(from, i + 1, Piece { kind: .Break, span: r.span(from, i + 1) })
             } else {
                 r.mark(from, i)
                 r.class[i] = IS_SOFT

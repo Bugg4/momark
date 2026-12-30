@@ -1,0 +1,62 @@
+/// How wide text is, in the fonts of the window.
+namespace momark
+
+/// Tests have letters that are all alike.
+pub service Metrics {
+    fn width(text: str, size: f32, face: u8) -> f32
+    /// Above and below the line that letters stand on.
+    fn heights(size: f32, face: u8) -> (f32, f32)
+}
+
+pub layer Metrics.Live(move window: u64): Metrics needs { ui.WindowHost } {
+    fn width(text: str, size: f32, face: u8) -> f32 {
+        ui.WindowHost.measure_text(window, std.bytes.of_str(text), size, face.to_u64(), b"")
+    }
+    fn heights(size: f32, face: u8) -> (f32, f32) {
+        let slots: [f32; 4] = [0.0; 4]
+        let _ = ui.WindowHost.font_metrics(window, size, face.to_u64(), mut slots)
+        if slots[0] > 0.0 { (slots[0], slots[1]) } else { (size * 0.9, size * 0.25) }
+    }
+}
+
+pub layer Metrics.Fixed: Metrics {
+    fn width(text: str, size: f32, face: u8) -> f32 { let _ = face; text.char_count().to_f32() * size * 0.5 }
+    fn heights(size: f32, face: u8) -> (f32, f32) { let _ = face; (size * 0.8, size * 0.2) }
+}
+
+// The first four are of the interface; those of the document change with it.
+pub const UI_REGULAR: u8 = 16
+pub const UI_SEMIBOLD: u8 = 17
+pub const MONO: u8 = 18
+pub const DOC: u8 = 20
+
+/// The face of the document for bold and italic.
+pub fn doc_face(style: u16) -> u8 {
+    if style & CODE != 0 { return MONO }
+    DOC + (if style & BOLD != 0 { 1u8 } else { 0u8 }) + (if style & ITALIC != 0 { 2u8 } else { 0u8 })
+}
+
+@derive(Copy, Eq, Hash)
+priv struct WidthKey { hash: u64, len: u64, size: u32, face: u8 }
+
+/// Measuring is slow, and words come back all the time.
+pub struct Fonts { priv known: Map<WidthKey, f32> = Map.new() }
+
+pub fn Fonts.forget(mut f: Fonts) { f.known.clear() }
+
+@overflow(wrap)
+pub fn hash_text(s: str, seed: u64 = 14695981039346656037) -> u64 {
+    let h = seed
+    for i in 0..s.len() { h = (h ^ s.byte(i).to_u64()) * 1099511628211u64 }
+    h
+}
+
+pub fn Fonts.width(mut f: Fonts, text: str, size: f32, face: u8) -> f32 needs { Metrics } {
+    if text.is_empty() { return 0.0 }
+    let key = WidthKey { hash: hash_text(text), len: text.len(), size: (size * 64.0).to_u32(), face }
+    if f.known.lookup(key) is .Some(width) { return width }
+    let width = Metrics.width(text, size, face)
+    if f.known.len() > 60000 { f.known.clear() }
+    f.known.insert(key, width)
+    width
+}

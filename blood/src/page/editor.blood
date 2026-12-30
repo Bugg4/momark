@@ -1,0 +1,237 @@
+/// The state of an open document, and what changes it. The text is the only truth: everything else is
+/// read from it again after each change, and the cursor is a place in it.
+namespace momark
+
+pub struct Change { pub from: u64, pub old: str, pub new: str, pub anchor: u64, pub head: u64, pub after_anchor: u64, pub after_head: u64, pub joins: bool = false }
+
+pub struct Editor {
+    pub path: str = ""
+    pub text: str = ""
+    pub chapters: Map<str, str> = Map.new()
+    /// The selection goes from the anchor to the head, which is the cursor.
+    pub anchor: u64 = 0
+    pub head: u64 = 0
+    /// A block that is selected as a whole, such as an import.
+    pub picked: Option<u64> = .None
+    /// Format of what is written next, if it was just chosen.
+    pub typing: Option<u16> = .None
+    pub undo: Vec<Change> = []
+    pub redo: Vec<Change> = []
+    pub whole: Whole = Whole {}
+    pub page: Page = Page {}
+    pub look: Look = Look { width: 700.0 }
+    /// The page was made for this text.
+    pub fresh: bool = false
+    pub source: bool = false
+    pub scroll: f32 = 0.0
+    /// Where the cursor would like to be, going up and down.
+    pub want_x: Option<f32> = .None
+    /// How far tables are scrolled, by block.
+    pub slides: Map<u64, f32> = Map.new()
+    /// Goes up at each change.
+    pub version: u64 = 0
+}
+
+pub fn Editor.open(path: str, text: str) -> Editor {
+    let e = Editor { path: path.clone(), text: text.clone() }
+    e.head = body_start(text)
+    e.read()
+    let first = 0u64
+    for i in 0..e.main().blocks.len() {
+        let b = e.main().blocks[i]
+        if is_shown(b) && !b.lines.is_empty() { first = b.lines[0].from; break }
+    }
+    e.head = first
+    e.anchor = first
+    e.read()
+    e
+}
+
+pub fn Editor.main(e: Editor) -> view Part from { e } { e.whole.parts[0] }
+
+/// Read the text again.
+pub fn Editor.read(mut e: Editor) {
+    e.whole = read_whole(e.text, e.path, .Some(e.head), e.chapters)
+    e.fresh = false
+}
+
+pub fn Editor.selection(e: Editor) -> Span { Span { from: std.num.min(e.anchor, e.head), to: std.num.max(e.anchor, e.head) } }
+pub fn Editor.has_selection(e: Editor) -> bool { e.anchor != e.head }
+
+/// Every change of the text goes through here.
+pub fn Editor.replace(mut e: Editor, from: u64, to: u64, with: str, caret: u64, joins: bool = false) {
+    e.replace_selecting(from, to, with, caret, caret, joins)
+}
+
+pub fn Editor.replace_selecting(mut e: Editor, from: u64, to: u64, with: str, anchor: u64, head: u64, joins: bool = false) {
+    let change = Change { from, old: e.text[from..to].clone(), new: with.clone(), anchor: e.anchor, head: e.head, after_anchor: anchor, after_head: head, joins }
+    e.text = splice(e.text, from, to, with)
+    e.redo.clear()
+    e.version += 1
+    // Letters written one after the other are undone together.
+    let merged = false
+    if joins && e.undo.len() > 0 {
+        let last = e.undo.len() - 1
+        let u = e.undo[last]
+        if u.joins && change.old.is_empty() && u.from + u.new.len() == from && u.after_head == change.head && change.new != " " && change.new.len() < 8 {
+            e.undo[last].new.push(change.new)
+            e.undo[last].after_anchor = anchor
+            e.undo[last].after_head = head
+            merged = true
+        }
+    }
+    if !merged { e.undo.push(move change) }
+    if e.undo.len() > 2000 { let _ = try e.undo.remove(0) }
+    e.anchor = anchor
+    e.head = head
+    e.picked = .None
+    e.want_x = .None
+    e.read()
+}
+
+/// Make the last two changes one, to undo them together.
+pub fn Editor.join_last(mut e: Editor, since: u64) {
+    if e.undo.len() <= since + 1 { return }
+    // From the text before the first of them to the text now.
+    let before = e.text.clone()
+    let anchor: u64 = 0
+    let head: u64 = 0
+    let (after_anchor, after_head) = (e.anchor, e.head)
+    while e.undo.len() > since {
+        let u = e.undo.pop() ?? Change { from: 0, old: "", new: "", anchor: 0, head: 0, after_anchor: 0, after_head: 0 }
+        before = splice(before, u.from, u.from + u.new.len(), u.old)
+        anchor = u.anchor
+        head = u.head
+    }
+    let from: u64 = 0
+    while from < before.len() && from < e.text.len() && before.byte(from) == e.text.byte(from) { from += 1 }
+    while !before.is_char_boundary(from) || !e.text.is_char_boundary(from) { from -= 1 }
+    let same: u64 = 0
+    while before.len() - same > from && e.text.len() - same > from && before.byte(before.len() - same - 1) == e.text.byte(e.text.len() - same - 1) { same += 1 }
+    while !before.is_char_boundary(before.len() - same) || !e.text.is_char_boundary(e.text.len() - same) { same -= 1 }
+    e.undo.push(Change { from, old: before[from..before.len() - same].clone(), new: e.text[from..e.text.len() - same].clone(), anchor, head, after_anchor, after_head })
+}
+
+pub fn Editor.undo_last(mut e: Editor) -> bool {
+    let u = e.undo.pop() catch { NotFound { .. } => return false }
+    e.text = splice(e.text, u.from, u.from + u.new.len(), u.old)
+    e.anchor = u.anchor
+    e.head = u.head
+    e.redo.push(move u)
+    e.after_history()
+    true
+}
+pub fn Editor.redo_last(mut e: Editor) -> bool {
+    let u = e.redo.pop() catch { NotFound { .. } => return false }
+    e.text = splice(e.text, u.from, u.from + u.old.len(), u.new)
+    e.anchor = u.after_anchor
+    e.head = u.after_head
+    e.undo.push(move u)
+    e.after_history()
+    true
+}
+priv fn Editor.after_history(mut e: Editor) {
+    e.version += 1
+    e.picked = .None
+    e.typing = .None
+    e.read()
+}
+
+/// The page as it is now.
+pub fn Editor.refresh(mut e: Editor, mut set: Setter, look: Look, words: Words) needs { Metrics } {
+    if e.fresh && e.look == look { return }
+    e.look = look
+    let old = std.mem.replace(mut e.page, Page {})
+    e.page = if e.source { compose_source(mut set, e.text, look, move old) } else { compose(mut set, e.whole, look, words, move old) }
+    e.fresh = true
+}
+
+/// The other view: each line of the source, in one size, with its numbers.
+priv fn compose_source(mut set: Setter, s: str, look: Look, move old: Page) -> Page needs { Metrics } {
+    let known: Map<u64, u64> = Map.new()
+    for i in 0..old.laids.len() { known.insert(old.laids[i].key, i) }
+    let page = Page {}
+    let size = look.size * 15.0 / 17.0
+    let y: f32 = 0.0
+    let at: u64 = 0
+    let number: u64 = 0
+    let fence = false
+    while true {
+        let end = line_end(s, at)
+        number += 1
+        let is_fence = s[at..end].starts_with("```") || s[at..end].starts_with("~~~")
+        let kind = if fence || is_fence { 1u64 } else { 0u64 }
+        if is_fence { fence = !fence }
+        let key = hash_text(s[at..end], 7 + kind + number * 16 + look.version * 1048576 + look.width.to_u64() * 4194304 + (look.size * 8.0).to_u64() * 34359738368)
+        let laid = Laid { block: number, origin: at }
+        if known.lookup(key) is .Some(i) && old.laids[i].key == key {
+            laid = std.mem.replace(mut old.laids[i], Laid {})
+            shift(mut laid, at)
+        } else {
+            let line = color_source(s, Span { from: at, to: end }, kind == 1)
+            laid.h = lay_source(mut set, mut laid, s, line, at, end, size, look.width)
+            let text = "$number"
+            let w = set.fonts.width(text, size * 0.85, MONO)
+            laid.frags.push(Frag { kind: .Label, x: 0.0 - 18.0 - w, y: laid.lines[0].base, w, text: move text, face: MONO, size: size * 0.85, ink: .Muted })
+        }
+        laid.key = key
+        laid.y = y
+        y += laid.h
+        page.laids.push(move laid)
+        if end >= s.len() { break }
+        at = end + 1
+    }
+    page.height = y
+    page
+}
+
+/// Marks of the source in another colour.
+priv fn color_source(s: str, line: Span, code: bool) -> Vec<(Span, Ink)> {
+    let out: Vec<(Span, Ink)> = []
+    let first = skip_blanks(s, line.from, line.to)
+    if code { return [(line, .Muted)] }
+    if byte_at(s, first) == '#' && first < line.to { return [(line, .Accent)] }
+    if first < line.to && (s[first..line.to].starts_with("!include ") || s[first..line.to] == "[toc]" || s[first..line.to].starts_with("<!--")) { return [(line, .Accent)] }
+    let inline = read_inline(s, [line], Definitions {})
+    for piece in inline.pieces {
+        let ink: Ink = if piece.kind == .Mark || piece.kind == .Html { .Muted } else if piece.kind == .Image || piece.style & LINK != 0 { .Accent } else { .Text }
+        if out.len() > 0 && out[out.len() - 1].1 == ink { out[out.len() - 1].0.to = piece.span.to } else { out.push((piece.span, ink)) }
+    }
+    out
+}
+
+priv fn lay_source(mut set: Setter, mut out: Laid, s: str, parts: Vec<(Span, Ink)>, from: u64, to: u64, size: f32, width: f32) -> f32 needs { Metrics } {
+    let height = size * 1.6
+    let base = base_in(size, MONO, height)
+    let x: f32 = 0.0
+    let y: f32 = 0.0
+    let first: u64 = 0
+    let line_from = from
+    for part in parts {
+        let i = part.0.from
+        while i < part.0.to {
+            // Words go to the next line whole, unless they are longer than one.
+            let end = i
+            while end < part.0.to && s.byte(end) == ' ' { end += 1 }
+            while end < part.0.to && s.byte(end) != ' ' { end += 1 }
+            let w = set.fonts.width(s[i..end], size, MONO)
+            if x + w > width && w > width {
+                let k = i
+                while k < end && x + set.fonts.width(s[i..k], size, MONO) < width - size { k = next_place(s, k) }
+                if k > i { end = k; w = set.fonts.width(s[i..end], size, MONO) }
+            }
+            if x + w > width && x > 0.0 {
+                out.lines.push(Line { x: 0.0, y, w: x, h: height, base: y + base, from: line_from, to: i, first, last: out.frags.len() })
+                first = out.frags.len()
+                y += height
+                x = 0.0
+                line_from = i
+            }
+            out.frags.push(Frag { x, y: y + base, w, from: i, to: end, text: s[i..end].clone(), style: CODE, face: MONO, size, ink: part.1, exact: true })
+            x += w
+            i = end
+        }
+    }
+    out.lines.push(Line { x: 0.0, y, w: x, h: height, base: y + base, from: line_from, to, first, last: out.frags.len() })
+    y + height
+}

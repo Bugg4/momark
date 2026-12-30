@@ -44,7 +44,7 @@ test "links and pictures" {
 }
 test "notes and lines" {
     assert sketch_inline("a[^1] [^2]\n\n[^1]: x") == "[:a][^:1][: [^2]]"
-    assert sketch_inline("a\nb  \nc\\\nd<br>e") == "[:a][~:/][:b][!:  ][:c][!:\\][:d][!:<br>][:e]"
+    assert sketch_inline("a\nb  \nc\\\nd<br>e") == "[:a][~:/][:b][!:  /][:c][!:\\/][:d][!:<br>][:e]"
 }
 test "resized pictures" {
     let p = read_image_tag("<img src=\"a&#38;b.png\" alt='x' width=\"30px\">") ?? Picture { url: "", alt: "", span: Span {} }

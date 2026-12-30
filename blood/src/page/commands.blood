@@ -1,0 +1,1155 @@
+/// What the keys and the buttons do to the text.
+namespace momark
+
+/// Characters that the lines after the first need, to stay in the same levels.
+pub fn continuation(levels: [Level]) -> str {
+    let out = ""
+    for level in levels {
+        match level.kind { .Quote => out.push("> "), .Note => out.push("    "), _ => out.push(std.text.repeat(" ", level.indent)) }
+    }
+    out
+}
+
+/// The block of the document that a place is in.
+pub fn Editor.block_at(e: Editor, at: u64) -> Option<u64> {
+    let found: Option<u64> = .None
+    let p = e.main()
+    for i in 0..p.blocks.len() {
+        let b = p.blocks[i]
+        if !is_shown(b) || b.span.from > at && !(b.hole) { if b.span.from > at { break }; continue }
+        if at <= b.span.to || found.is_none() || b.span.from <= at { found = .Some(i) }
+    }
+    found
+}
+
+/// The cell of a table that a place is in: row and column.
+pub fn cell_at(b: Block, at: u64) -> (u64, u64) {
+    let found = (0u64, 0u64)
+    for r in 0..b.rows.len() {
+        for c in 0..b.rows[r].cells.len() { if b.rows[r].cells[c].from <= at { found = (r, c) } }
+    }
+    found
+}
+
+/// The inline content that a place is in, and where it starts.
+pub fn Editor.inline_at(e: Editor, block: u64, at: u64) -> Option<(u64, Span)> {
+    let b = e.main().blocks[block]
+    if b.kind == .Table {
+        let (r, c) = cell_at(b, at)
+        return .Some((r * b.aligns.len() + c, b.rows[r].cells[c]))
+    }
+    if b.kind != .Para && b.kind != .Heading { return .None }
+    .Some((0, Span { from: b.lines[0].from, to: b.lines[b.lines.len() - 1].to }))
+}
+
+/// The format at a place: that of the text before it, as in most programs.
+pub fn Editor.style_at(e: Editor, at: u64) -> u16 {
+    let .Some(block) = e.block_at(at) else { return 0 }
+    let .Some(found) = e.inline_at(block, at) else { return 0 }
+    let style: u16 = 0
+    let first = true
+    for piece in e.main().inlines[block][found.0].pieces {
+        if piece.kind == .Mark || piece.kind == .Soft || piece.kind == .Break { continue }
+        // At the start of the text, that of what follows.
+        if piece.span.from < at || first { style = piece.style }
+        if piece.span.from >= at { break }
+        first = false
+        // A link ends where its text does.
+        if at >= piece.span.to { style = style & ~LINK }
+    }
+    style
+}
+
+pub fn Editor.current_style(e: Editor) -> u16 {
+    if e.typing is .Some(style) { return style }
+    if !e.has_selection() { return e.style_at(e.head) }
+    // What all of the selection has.
+    let all: u16 = 63
+    let any = false
+    let s = e.selection()
+    for i in 0..e.main().blocks.len() {
+        for line in e.main().inlines[i] {
+            for piece in line.pieces {
+                if piece.kind != .Text || piece.span.to <= s.from || piece.span.from >= s.to || is_blank(e.text[piece.span.from..piece.span.to]) { continue }
+                all = all & piece.style
+                any = true
+            }
+        }
+    }
+    if any { all } else { 0 }
+}
+
+/// Write a paragraph again, with some of its text in another format.
+priv fn Editor.restyle(mut e: Editor, block: u64, index: u64, area: Span, range: Span, set: u16, clear: u16) {
+    let bits = read_bits(e.text, e.main().inlines[block][index])
+    cut_bits(mut bits, range.from)
+    cut_bits(mut bits, range.to)
+    for b in mut bits { if b.from >= range.from && b.to <= range.to { b.style = (b.style | set) & ~clear } }
+    let moved: Vec<Moved> = []
+    let text = write_bits(bits, mut moved)
+    if text == e.text[area.from..area.to] { return }
+    let anchor = if e.anchor >= area.from && e.anchor <= area.to { area.from + follow_place(moved, e.anchor, text.len()) } else if e.anchor > area.to { e.anchor + text.len() - area.len() } else { e.anchor }
+    let head = if e.head >= area.from && e.head <= area.to { area.from + follow_place(moved, e.head, text.len()) } else if e.head > area.to { e.head + text.len() - area.len() } else { e.head }
+    e.replace_selecting(area.from, area.to, text, anchor, head)
+}
+
+/// Bold, italic and the others, on or off.
+pub fn Editor.toggle(mut e: Editor, format: u16) {
+    let on = e.current_style() & format != 0
+    if !e.has_selection() {
+        // Inside a word, all of it.
+        let word = e.word_at(e.head)
+        if e.typing.is_none() && word.from < e.head && e.head < word.to {
+            e.apply(word, format, on)
+            return
+        }
+        e.typing = .Some((e.current_style() & ~LINK) ^ format)
+        return
+    }
+    e.apply(e.selection(), format, on)
+}
+
+pub fn Editor.apply(mut e: Editor, range: Span, format: u16, off: bool) {
+    let since = e.undo.len()
+    // From the last, so that the places of the others stay good.
+    let i = e.main().blocks.len()
+    while i > 0 {
+        i -= 1
+        let b = e.main().blocks[i]
+        if b.span.to < range.from || b.span.from > range.to || !is_shown(b) { continue }
+        let areas: Vec<(u64, Span)> = []
+        if b.kind == .Table {
+            for r in 0..b.rows.len() { for c in 0..b.rows[r].cells.len() { areas.push((r * b.aligns.len() + c, b.rows[r].cells[c])) } }
+        } else if e.inline_at(i, b.span.to) is .Some(one) { areas.push(one) }
+        let k = areas.len()
+        while k > 0 {
+            k -= 1
+            let area = areas[k].1
+            let own = Span { from: std.num.max(area.from, range.from), to: std.num.min(area.to, range.to) }
+            if own.from >= own.to { continue }
+            e.restyle(i, areas[k].0, area, own, if off { 0 } else { format }, if off { format } else { 0 })
+        }
+    }
+    e.join_last(since)
+}
+
+/// Write some text where the cursor is.
+pub fn Editor.insert(mut e: Editor, text: str) {
+    if e.source {
+        let s = e.selection()
+        e.replace(s.from, s.to, text, s.from + text.len(), true)
+        return
+    }
+    if e.picked is .Some(block) { e.after_picked(block) }
+    let since = e.undo.len()
+    let wanted = e.typing ?? (if e.has_selection() { e.style_at(e.selection().from + 1) & ~LINK } else { e.style_at(e.head) })
+    let had = e.has_selection()
+    if had { e.delete_range(e.selection()) }
+    let at = e.head
+    let block = e.block_at(at)
+    let written = text.clone()
+    if block is .Some(i) {
+        let b = e.main().blocks[i]
+        if b.kind == .Table { written = text.clone().replace("|", "\\|").replace("\n", "<br>").clone() }
+        if b.kind == .Code && b.lines.is_empty() && !is_open_fence(e.text, b) {
+            // The first line of an empty block of code.
+            written = "\n${continuation(b.path)}$written"
+        }
+    }
+    let typing = e.typing
+    e.replace(at, at, written, at + written.len(), !had)
+    // The format is the wanted one, also after a space, which would end it.
+    if block is .Some(_) && e.block_at(at + written.len()) is .Some(i) && e.inline_at(i, at + written.len()) is .Some(area) {
+        let own = Span { from: at, to: at + written.len() }
+        let style: Option<u16> = .None
+        for piece in e.main().inlines[i][area.0].pieces {
+            if piece.kind == .Text && piece.span.from < own.to && piece.span.to > own.from { style = .Some(piece.style) }
+        }
+        let want = wanted & 31
+        if style is .Some(found) && found & 31 != want && !(is_blank(written) && found & 31 & want == found & 31) {
+            // Typed marks may have just made a format: that is not to be undone.
+            let closes = is_mark(byte_at(written, written.len() - 1))
+            if !closes { e.restyle(i, area.0, area.1, own, want, 31 & ~want) }
+        }
+    }
+    if e.undo.len() > since + 1 { e.join_last(since); if e.undo.len() > 0 { let last = e.undo.len() - 1; e.undo[last].joins = !had } }
+    // Marks that were just closed by hand end their format.
+    if block is .Some(_) && is_mark(byte_at(written, written.len() - 1)) && e.block_at(e.head) is .Some(i) && e.inline_at(i, e.head) is .Some(area) {
+        for pair in e.main().inlines[i][area.0].pairs {
+            if pair.close.to == e.head { e.typing = .Some(e.style_at(e.head) & 31 & ~pair.style); return }
+        }
+    }
+    // The format goes on also where the text does not say it, after a space.
+    e.typing = if is_blank(written) && wanted & 31 != 0 { .Some(wanted & 31) } else if typing is .Some(t) && e.style_at(e.head) & 31 != t { .Some(t) } else { .None }
+}
+
+/// Writing on something selected as a whole goes in a new paragraph after it.
+priv fn Editor.after_picked(mut e: Editor, block: u64) {
+    let b = e.main().blocks[block]
+    let at = b.span.to
+    let blank = if at + 1 < e.text.len() && byte_at(e.text, at + 1) != '\n' { "\n" } else { "" }
+    e.replace(at, at, "\n\n$blank", at + 2)
+}
+
+/// Remove a range, without leaving marks that lost their other half.
+pub fn Editor.delete_range(mut e: Editor, range: Span) {
+    if e.source { e.replace(range.from, range.to, "", range.from); return }
+    let keep: Vec<Span> = []
+    let extra: Vec<Span> = []
+    for i in 0..e.main().blocks.len() {
+        let b = e.main().blocks[i]
+        if b.span.to < range.from || b.span.from > range.to { continue }
+        for line in e.main().inlines[i] {
+            for pair in line.pairs {
+                let open_in = pair.open.from >= range.from && pair.open.to <= range.to
+                let close_in = pair.close.from >= range.from && pair.close.to <= range.to
+                if range.from <= pair.open.to && range.to >= pair.close.from {
+                    // Nothing is left between them.
+                    if !open_in { extra.push(pair.open) }
+                    if !close_in { extra.push(pair.close) }
+                } else if open_in && range.to > pair.open.from { keep.push(pair.open) } else if close_in && range.from < pair.close.to { keep.push(pair.close) }
+            }
+        }
+        // Rows stay whole: only the text of the cells goes.
+        if b.kind == .Table && (range.from > b.span.from || range.to < b.span.to) {
+            for row in b.rows {
+                let at = std.num.max(row.span.from, range.from)
+                for cell in row.cells {
+                    if cell.from >= at && cell.from <= range.to { keep.push(Span { from: at, to: cell.from }) }
+                    at = std.num.max(at, cell.to)
+                }
+                if at < range.to { keep.push(Span { from: at, to: std.num.min(range.to, line_end(e.text, row.span.to) + 1) }) }
+            }
+            let line = b.lines[1]
+            if range.to > line.from && range.from < line.to { keep.push(Span { from: std.num.max(range.from, line_start(e.text, line.from)), to: std.num.min(range.to, line.to + 1) }) }
+        }
+    }
+    keep.sort_by { a, b => a.from.cmp(b.from) }
+    let kept = ""
+    let at = range.from
+    for k in keep {
+        let from = std.num.max(at, std.num.max(k.from, range.from))
+        let to = std.num.min(k.to, range.to)
+        if to > from { kept.push(e.text[from..to]); at = to }
+    }
+    let since = e.undo.len()
+    let caret = range.from
+    // Marks that close go before the cursor's text, those that open after: it does not matter here.
+    e.replace(range.from, range.to, kept, caret)
+    // The last first: the places of the others stay good.
+    extra.sort_by { a, b => b.from.cmp(a.from) }
+    for x in extra {
+        let from = if x.from >= range.to { x.from - range.len() + kept.len() } else { x.from }
+        let to = from + x.len()
+        let place = if e.head >= to { e.head - x.len() } else { std.num.min(e.head, from) }
+        e.replace(from, to, "", place)
+    }
+    e.join_last(since)
+}
+
+/// Backspace, or Delete with `forward`.
+pub fn Editor.erase(mut e: Editor, forward: bool, word: bool, mut set: Setter) needs { Metrics } {
+    if e.picked is .Some(block) { e.remove_block(block); return }
+    if e.has_selection() { e.delete_range(e.selection()); return }
+    let here = e.head
+    let way: Way = if word { if forward { .WordRight } else { .WordLeft } } else if forward { .Right } else { .Left }
+    let there = e.target(way, 0.0, mut set)
+    e.head = here
+    e.anchor = here
+    if e.source {
+        let at = if there == here { if forward { std.num.min(here + 1, e.text.len()) } else { previous_place(e.text, here) } } else { there }
+        if at != here { e.replace(std.num.min(at, here), std.num.max(at, here), "", std.num.min(at, here)) }
+        return
+    }
+    let .Some(block) = e.block_at(here) else { return }
+    let b = e.main().blocks[block].clone()
+    let same = e.block_at(there) == .Some(block) && (b.kind != .Table || cell_at(b, here) == cell_at(b, there)) && there != here
+    if same {
+        // From the text itself, not the marks next to it.
+        let from = std.num.min(here, there)
+        let to = std.num.max(here, there)
+        e.delete_range(Span { from, to })
+        return
+    }
+    if b.kind == .Table { return }
+    if forward {
+        if there == here { return }
+        if e.block_at(there) is .Some(next) && e.main().blocks[next].kind != .Table { e.merge(block, next) }
+        return
+    }
+    // At the start of a block: first what makes it special goes.
+    if b.kind == .Heading { e.set_heading(0); return }
+    if b.kind == .Code && b.lines.len() <= 1 && (b.lines.is_empty() || b.lines[0].is_empty()) { e.remove_block(block); return }
+    if b.path.len() > 0 && e.is_first_in(block, b.path[b.path.len() - 1].id) { e.leave_level(block); return }
+    if block == 0 { return }
+    let previous = block
+    while previous > 0 { previous -= 1; if is_shown(e.main().blocks[previous]) { break } }
+    let before = e.main().blocks[previous]
+    if !is_shown(before) { return }
+    if before.kind == .Rule || before.kind == .Toc || before.kind == .Include { e.picked = .Some(previous); return }
+    if before.kind == .Table || before.kind == .Html { return }
+    if b.hole {
+        // An empty paragraph just goes.
+        let to = before.lines[before.lines.len() - 1].to
+        e.replace(to, b.span.to, "", to)
+        return
+    }
+    e.merge(previous, block)
+}
+
+priv fn Editor.is_first_in(e: Editor, block: u64, level: u64) -> bool { block == 0 || !has_level(e.main().blocks[block - 1], level) }
+
+/// Put the text of a block at the end of the one before it.
+priv fn Editor.merge(mut e: Editor, first: u64, second: u64) {
+    let a = e.main().blocks[first]
+    let b = e.main().blocks[second]
+    if a.lines.is_empty() || b.lines.is_empty() || b.kind == .Rule || b.kind == .Include || b.kind == .Toc { return }
+    let from = a.lines[a.lines.len() - 1].to
+    let to = b.lines[0].from
+    let end = b.lines[b.lines.len() - 1].to
+    let rest = e.text[to..end].clone()
+    // Its other lines join too.
+    if b.kind == .Heading || a.kind == .Heading || b.path.len() != a.path.len() { rest = joined(e.text, b, " ") }
+    e.replace(from, std.num.max(end, b.span.to), rest, from)
+}
+
+/// The lines of a block as one text.
+pub fn joined(s: str, b: Block, with: str) -> str {
+    let out = ""
+    for i in 0..b.lines.len() {
+        if i > 0 { out.push(with) }
+        out.push(s[b.lines[i].from..b.lines[i].to].trim_end())
+    }
+    if b.lines.len() == 1 { return s[b.lines[0].from..b.lines[0].to].clone() }
+    out
+}
+
+pub fn Editor.remove_block(mut e: Editor, block: u64) {
+    let b = e.main().blocks[block]
+    let from = if b.comments.is_empty() { b.span.from } else { b.comments.from }
+    let to = b.span.to
+    // One empty line is left between those around it.
+    let before = from
+    while before > e.main().from && byte_at(e.text, before - 1) == '\n' { before -= 1 }
+    let after = to
+    while byte_at(e.text, after) == '\n' { after += 1 }
+    let gap = if before == e.main().from || after >= e.text.len() { if after >= e.text.len() && before > e.main().from { "\n" } else { "" } } else { "\n\n" }
+    if before < e.main().from { before = e.main().from }
+    let caret = if after >= e.text.len() { before } else { before + gap.len() }
+    e.replace(before, after, gap, caret)
+}
+
+/// Out of a list or a quote, one level at a time.
+pub fn Editor.leave_level(mut e: Editor, block: u64) {
+    let b = e.main().blocks[block].clone()
+    let level = b.path[b.path.len() - 1]
+    if level.kind == .Note { return }
+    let depth = b.path.len() - 1
+    let start = line_start(e.text, b.lines[0].from)
+    let outer = continuation(b.path[0..depth])
+    // An item inside another becomes the next of its list.
+    let parent: Option<Level> = .None
+    for i in 0..depth { if b.path[i].kind == .Bullet || b.path[i].kind == .Ordered { parent = .Some(b.path[i]) } }
+    let lead = outer.clone()
+    if parent is .Some(p) && level.kind != .Quote { lead = "${continuation(b.path[0..depth - 1])}${marker_of(p, true)}" }
+    let since = e.undo.len()
+    let text = ""
+    let blank_above = start == e.main().from || is_blank(e.text[line_start(e.text, start - 1)..start])
+    let is_item = parent.is_some() && level.kind != .Quote
+    if !blank_above && !is_item { text.push("${outer.trim_end()}\n") }
+    text.push(lead)
+    let caret = start + text.len() + (e.head - b.lines[0].from)
+    let end = b.lines[b.lines.len() - 1].to
+    let rest = continuation(b.path[0..depth])
+    for i in 0..b.lines.len() {
+        if i > 0 { text.push("\n"); text.push(rest) }
+        text.push(e.text[b.lines[i].from..b.lines[i].to])
+    }
+    // What follows must not become part of it.
+    let after = line_end(e.text, end)
+    if !is_item && after + 1 < e.text.len() && !is_blank(e.text[after + 1..line_end(e.text, after + 1)]) { text.push("\n${outer.trim_end()}") }
+    e.replace(start, end, text, caret)
+    e.join_last(since)
+    e.count_items()
+}
+
+/// What starts an item like another one.
+pub fn marker_of(level: Level, next: bool) -> str {
+    let sign = std.text.from_scalar(level.sign.to_u32())
+    let task = if level.task == .None { "" } else { "[ ] " }
+    if level.kind == .Ordered { "${level.number + (if next { 1 } else { 0 })}$sign $task" } else { "$sign $task" }
+}
+
+/// Write the numbers of the items as they are shown.
+pub fn Editor.count_items(mut e: Editor) {
+    let edits: Vec<Edit> = []
+    let seen: Set<u64> = Set.new()
+    for b in e.main().blocks {
+        for level in b.path {
+            if level.kind != .Ordered || !seen.insert(level.id) { continue }
+            let from = level.marker.from
+            let to = from
+            while is_digit(byte_at(e.text, to)) { to += 1 }
+            let number = "${level.number}"
+            // Lists where all items have the same number are left as they are.
+            if e.text[from..to] != number && e.has_near(from) { edits.push(Edit { from, to, text: number }) }
+        }
+    }
+    if edits.is_empty() { return }
+    let head = e.head
+    let shift_to: i64 = 0
+    for x in edits { if x.from < head { shift_to += x.text.len().to_i64() - (x.to - x.from).to_i64() } }
+    let first = edits[0].from
+    let last = edits[edits.len() - 1].to
+    let text = apply_edits(e.text, first, last, move edits)
+    let caret = (head.to_i64() + shift_to).to_u64()
+    let since = if e.undo.len() > 0 { e.undo.len() - 1 } else { 0 }
+    e.replace(first, last, text, caret)
+    e.join_last(since)
+}
+
+/// Only the list that the cursor is in.
+priv fn Editor.has_near(e: Editor, marker: u64) -> bool {
+    let .Some(block) = e.block_at(e.head) else { return false }
+    let list: Vec<u64> = []
+    for level in e.main().blocks[block].path { list.push(level.list) }
+    for b in e.main().blocks { for level in b.path { if level.marker.from == marker && list.contains(level.list) { return true } } }
+    // The item just taken out may have cut a list in two.
+    marker > e.head
+}
+
+/// Enter.
+pub fn Editor.enter(mut e: Editor, line_only: bool) {
+    let since = e.undo.len()
+    if e.picked is .Some(block) { e.after_picked(block); return }
+    if e.has_selection() { e.delete_range(e.selection()) }
+    if e.source {
+        // The next line starts as this one does.
+        let from = line_start(e.text, e.head)
+        let blanks = skip_blanks(e.text, from, e.head)
+        let text = "\n${e.text[from..blanks]}"
+        e.replace(e.head, e.head, text, e.head + text.len())
+        return
+    }
+    let .Some(block) = e.block_at(e.head) else { return }
+    let b = e.main().blocks[block].clone()
+    let at = e.head
+    let lead = continuation(b.path)
+    if b.kind == .Table {
+        if line_only { e.replace(at, at, "<br>", at + 4); return }
+        let (r, c) = cell_at(b, at)
+        if r + 1 < b.rows.len() { let next = b.rows[r + 1].cells[c]; e.go(next.to, false) } else { e.after_picked(block) }
+        return
+    }
+    if b.kind == .Code || b.kind == .Html {
+        // Two empty lines at the end leave the code.
+        let last = b.lines.len()
+        if b.fenced && !line_only && last > 1 && b.lines[last - 1].from == at && b.lines[last - 1].is_empty() && b.lines[last - 2].is_empty() {
+            let from = if last > 2 { b.lines[last - 3].to } else { b.lines[0].from }
+            e.replace(from, at, "", from)
+            let .Some(own) = e.block_at(b.span.from) else { return }
+            e.after_picked(own)
+            e.join_last(since)
+            return
+        }
+        let indent = if b.kind == .Code && !b.fenced { "    " } else { "" }
+        let text = "\n$lead$indent"
+        if b.lines.is_empty() && is_open_fence(e.text, b) { e.replace(at, at, "$text$text${fence_of(e.text, b)}", at + text.len()) } else { e.replace(at, at, text, at + text.len()) }
+        return
+    }
+    if line_only {
+        let text = "\\\n$lead"
+        e.replace(at, at, text, at + text.len())
+        return
+    }
+    let empty = b.lines.len() == 1 && b.lines[0].is_empty()
+    if empty && b.path.len() > 0 { e.leave_level(block); return }
+    if empty && b.hole { return }
+    if b.lines.len() == 1 && starts_code(e.text[b.lines[0].from..b.lines[0].to]) {
+        // "```" and Enter.
+        let text = "\n$lead\n$lead```"
+        e.replace(at, at, text, at + 1 + lead.len())
+        return
+    }
+    // Formats that go on after the cut are closed before it and opened again after it.
+    let place = at
+    let closing = ""
+    let opening = ""
+    if e.inline_at(block, at) is .Some(area) {
+        let line = e.main().inlines[block][area.0]
+        let moved_out = true
+        while moved_out {
+            moved_out = false
+            for pair in line.pairs {
+                if place > pair.open.from && place <= pair.open.to { place = pair.open.from; moved_out = true }
+                if place >= pair.close.from && place < pair.close.to { place = pair.close.to; moved_out = true }
+            }
+        }
+        let around: Vec<Pair> = []
+        for pair in line.pairs { if pair.open.to < place && place < pair.close.from { around.push(pair) } }
+        around.sort_by { x, y => y.open.from.cmp(x.open.from) }
+        for pair in around {
+            closing.push(e.text[pair.close.from..pair.close.to])
+            opening = "${e.text[pair.open.from..pair.open.to]}$opening"
+        }
+    }
+    let next = place
+    while is_blank_byte(byte_at(e.text, next)) { next += 1 }
+    if !is_blank(closing) { next = place }
+    let text = closing.clone()
+    let item: Option<u64> = .None
+    for i in 0..b.path.len() { if b.path[i].kind != .Quote { item = .Some(i) } }
+    if item is .Some(i) && b.path[i].kind != .Note && i + 1 == b.path.len() && b.kind == .Para {
+        text.push("\n${continuation(b.path[0..i])}${marker_of(b.path[i], true)}")
+        if place == b.lines[0].from {
+            // At the start of an item, an empty one goes above.
+            e.replace(at, at, text, at + text.len())
+            e.count_items()
+            e.join_last(since)
+            return
+        }
+    } else {
+        if b.kind == .Heading && place <= b.lines[0].from {
+            // An empty paragraph above.
+            let start = line_start(e.text, b.span.from)
+            e.replace(start, start, "\n\n", e.head + 2)
+            return
+        }
+        text.push("\n${lead.trim_end()}\n$lead")
+    }
+    let caret = place + text.len()
+    text.push(opening)
+    if !opening.is_empty() { caret += opening.len() }
+    // What is below must not join the new paragraph.
+    let end = line_end(e.text, next)
+    if next == end && end + 1 < e.text.len() && !is_blank(e.text[end + 1..line_end(e.text, end + 1)]) && !(item is .Some(_)) { text.push("\n${lead.trim_end()}") }
+    let old = e.typing ?? e.style_at(at)
+    e.replace(place, next, text, caret)
+    if item is .Some(_) { e.count_items() }
+    e.join_last(since)
+    if b.kind != .Heading && old & 31 != 0 && opening.is_empty() { e.typing = .Some(old & 31) }
+}
+
+/// Only its first line is written yet: what comes next is the language.
+priv fn is_open_fence(s: str, b: Block) -> bool { b.fenced && line_end(s, b.span.from) >= b.span.to }
+priv fn fence_of(s: str, b: Block) -> str {
+    let from = skip_level_marks(s, b)
+    let to = from
+    while byte_at(s, to) == byte_at(s, from) && to < s.len() { to += 1 }
+    s[from..to].clone()
+}
+
+priv fn starts_code(text: str) -> bool { text.starts_with("```") && !text[3..text.len()].contains("`") }
+
+/// The blocks that the selection touches.
+pub fn Editor.selected_blocks(e: Editor) -> Vec<u64> {
+    let s = e.selection()
+    let out: Vec<u64> = []
+    let first = e.block_at(s.from) ?? 0
+    let last = e.block_at(s.to) ?? first
+    for i in first..last + 1 { if is_shown(e.main().blocks[i]) { out.push(i) } }
+    // Up to the start of a block is not in it.
+    if out.len() > 1 && e.main().blocks[last].lines.len() > 0 && s.to <= e.main().blocks[last].lines[0].from { out.truncate(out.len() - 1) }
+    out
+}
+
+/// 0 for normal text.
+pub fn Editor.set_heading(mut e: Editor, depth: u64) {
+    let since = e.undo.len()
+    let list = e.selected_blocks()
+    for n in 0..list.len() {
+        let i = list[list.len() - 1 - n]
+        let b = e.main().blocks[i]
+        if b.kind != .Para && b.kind != .Heading { continue }
+        // After what the levels add.
+        let start = b.lines[0].from
+        let line = line_start(e.text, b.span.from)
+        let from = start
+        if b.kind == .Heading {
+            let k = start
+            while k > line && is_blank_byte(e.text.byte(k - 1)) { k -= 1 }
+            while k > line && e.text.byte(k - 1) == '#' { k -= 1 }
+            if byte_at(e.text, k) == '#' { from = k }
+        }
+        let body = joined(e.text, b, " ")
+        let mark = if depth == 0 { "" } else { "${std.text.repeat("#", depth)} " }
+        let to = std.num.max(b.span.to, b.lines[b.lines.len() - 1].to)
+        let text = "$mark$body"
+        let head = place_after(e.head, start, from, to, mark.len(), text.len())
+        let anchor = place_after(e.anchor, start, from, to, mark.len(), text.len())
+        if b.kind == .Para && depth == 0 { continue }
+        e.replace_selecting(from, to, text, anchor, head)
+    }
+    e.join_last(since)
+}
+
+priv fn place_after(at: u64, start: u64, from: u64, to: u64, mark: u64, length: u64) -> u64 {
+    if at > to { return at + length + from - to }
+    if at < from { return at }
+    std.num.min(from + mark + (if at > start { at - start } else { 0 }), from + length)
+}
+
+/// Make a list of the selected blocks, change its kind, or take them out of it.
+pub fn Editor.toggle_list(mut e: Editor, kind: LevelKind, task: bool) {
+    let since = e.undo.len()
+    let list = e.selected_blocks()
+    let all = true
+    for i in list {
+        let own = item_of(e.main().blocks[i])
+        if !(own is .Some(l) && l.kind == kind && (l.task != .None) == task) { all = false }
+    }
+    // As they were: going up from the last, their places stay good.
+    let blocks = e.main().blocks.clone()
+    let sign = if kind == .Ordered { "1. " } else if task { "* [ ] " } else { "- " }
+    for n in 0..list.len() {
+        let i = list[list.len() - 1 - n]
+        let b = blocks[i].clone()
+        if b.kind != .Para && b.kind != .Heading { continue }
+        if item_of(b) is .Some(level) {
+            if !e.is_first_in(i, level.id) { continue }
+            if all { e.leave_all(i); continue }
+            let old = level.marker
+            let own = if kind == .Ordered { "${level.number}. " } else { sign.clone() }
+            let more = own.len().to_i64() - old.len().to_i64()
+            e.replace_selecting(old.from, old.to, own, moved_by(e.anchor, old.to, more), moved_by(e.head, old.to, more))
+            continue
+        }
+        if b.kind == .Heading { continue }
+        let from = b.lines[0].from
+        let own = if kind == .Ordered { "${list.len() - n}. " } else { sign.clone() }
+        // Items are next to each other.
+        let gap = Span { from, to: from }
+        if n + 1 < list.len() || touches_list(blocks, i, kind, sign.byte(0)) {
+            let k = line_start(e.text, from)
+            while k > 1 && byte_at(e.text, k - 1) == '\n' && byte_at(e.text, k - 2) == '\n' { k -= 1 }
+            gap = Span { from: k, to: from }
+        }
+        let text = "${if gap.from < gap.to { continuation(b.path) } else { "" }}$own"
+        let more = text.len().to_i64() - gap.len().to_i64()
+        e.replace_selecting(gap.from, gap.to, text, moved_by(e.anchor, from, more), moved_by(e.head, from, more))
+        let pad = std.text.repeat(" ", if task { 2 } else { own.len() })
+        // The other lines of the paragraph.
+        let k = b.lines.len()
+        while k > 1 {
+            k -= 1
+            let at = (b.lines[k].from.to_i64() + more).to_u64()
+            e.replace_selecting(at, at, pad, moved_by(e.anchor, at, pad.len().to_i64()), moved_by(e.head, at, pad.len().to_i64()))
+        }
+    }
+    e.join_last(since)
+    e.count_items()
+}
+
+priv fn moved_by(at: u64, from: u64, more: i64) -> u64 { if at >= from { (at.to_i64() + more).to_u64() } else { at } }
+
+priv fn touches_list(blocks: Vec<Block>, block: u64, kind: LevelKind, sign: u8) -> bool {
+    if block == 0 { return false }
+    item_of(blocks[block - 1]) is .Some(l) && l.kind == kind && (kind == .Ordered || l.sign == sign) && blocks[block].path.is_empty()
+}
+
+pub fn item_of(b: Block) -> Option<Level> {
+    let out: Option<Level> = .None
+    for level in b.path { if level.kind == .Bullet || level.kind == .Ordered { out = .Some(level) } }
+    out
+}
+
+/// Out of its list, whatever the level.
+priv fn Editor.leave_all(mut e: Editor, block: u64) {
+    let b = e.main().blocks[block]
+    let from = b.lines[0].from
+    let anchor = e.anchor
+    let inside = e.head >= from && e.head <= b.span.to
+    let head = e.head
+    if !inside { e.head = from }
+    e.leave_level(block)
+    let _ = anchor
+    if !inside && head > e.head { e.head = std.num.min(head, e.text.len()); e.anchor = e.head }
+}
+
+/// Tab in a list: under the item above, or back with `out`.
+pub fn Editor.indent_item(mut e: Editor, out: bool) -> bool {
+    let .Some(block) = e.block_at(e.head) else { return false }
+    let b = e.main().blocks[block].clone()
+    let .Some(level) = item_of(b) else { return false }
+    let id = level.id
+    // The item with all that is in it.
+    let last = block
+    while last + 1 < e.main().blocks.len() && has_level(e.main().blocks[last + 1], id) { last += 1 }
+    let first = block
+    while first > 0 && has_level(e.main().blocks[first - 1], id) { first -= 1 }
+    let since = e.undo.len()
+    let from = line_start(e.text, level.marker.from)
+    let to = e.main().blocks[last].span.to
+    let columns: u64 = 0
+    if out {
+        let depth: u64 = 0
+        for k in 0..b.path.len() { if b.path[k].id != id && (b.path[k].kind == .Bullet || b.path[k].kind == .Ordered) && has_level(b, id) { depth = b.path[k].indent } else if b.path[k].id == id { break } }
+        if depth == 0 { e.leave_level(block); return true }
+        columns = depth
+    } else {
+        // There must be an item above, in the same list.
+        if first == 0 { return true }
+        let above: Option<Level> = .None
+        for x in e.main().blocks[first - 1].path { if x.list == level.list && x.id != id { above = .Some(x) } }
+        let .Some(own) = above else { return true }
+        columns = own.indent
+    }
+    let quotes: u64 = 0
+    for x in b.path { if x.kind == .Quote { quotes += 1 } }
+    let text = ""
+    let at = from
+    let head = e.head
+    let caret = head
+    while at <= to {
+        let end = line_end(e.text, at)
+        let start = at
+        for _ in 0..quotes { let k = skip_blanks(e.text, start, end); if byte_at(e.text, k) == '>' { start = k + 1; if byte_at(e.text, start) == ' ' { start += 1 } } }
+        text.push(e.text[at..start])
+        if out {
+            let cut = start
+            while cut < end && cut - start < columns && e.text.byte(cut) == ' ' { cut += 1 }
+            if start < head { caret -= cut - start }
+            start = cut
+        } else if start < end {
+            text.push(std.text.repeat(" ", columns))
+            if start <= head { caret += columns }
+        }
+        text.push(e.text[start..end])
+        if end >= e.text.len() || end >= to { break }
+        text.push("\n")
+        at = end + 1
+    }
+    e.replace(from, to, text, caret)
+    e.count_items()
+    e.join_last(since)
+    true
+}
+
+pub fn Editor.toggle_quote(mut e: Editor) {
+    let list = e.selected_blocks()
+    if list.is_empty() { return }
+    let since = e.undo.len()
+    let quoted = false
+    for level in e.main().blocks[list[0]].path { if level.kind == .Quote { quoted = true } }
+    let from = line_start(e.text, e.main().blocks[list[0]].span.from)
+    let to = e.main().blocks[list[list.len() - 1]].span.to
+    let text = ""
+    let head = e.head
+    let anchor = e.anchor
+    let at = from
+    while true {
+        let end = line_end(e.text, at)
+        let size = 0i64
+        if quoted {
+            let k = skip_blanks(e.text, at, end)
+            let start = at
+            if byte_at(e.text, k) == '>' { start = k + 1; if byte_at(e.text, start) == ' ' { start += 1 } }
+            text.push(e.text[start..end])
+            size = 0 - (start - at).to_i64()
+        } else {
+            text.push(if at == end && at < to { ">" } else { "> " })
+            text.push(e.text[at..end])
+            size = 2
+        }
+        if e.head >= at { head = (head.to_i64() + (if e.head == at && size < 0 { 0i64 } else { size })).to_u64() }
+        if e.anchor >= at { anchor = (anchor.to_i64() + (if e.anchor == at && size < 0 { 0i64 } else { size })).to_u64() }
+        if end >= to { break }
+        text.push("\n")
+        at = end + 1
+    }
+    e.replace_selecting(from, std.num.max(to, from), text, std.num.min(anchor, from + text.len() + 100000), head)
+    e.join_last(since)
+}
+
+pub fn Editor.toggle_code_block(mut e: Editor) {
+    let list = e.selected_blocks()
+    if list.is_empty() { return }
+    let first = e.main().blocks[list[0]].clone()
+    let lead = continuation(first.path)
+    if first.kind == .Code {
+        let body = ""
+        for i in 0..first.lines.len() {
+            if i > 0 { body.push("\\\n$lead") }
+            body.push(e.text[first.lines[i].from..first.lines[i].to])
+        }
+        let from = skip_level_marks(e.text, first)
+        e.replace(from, first.span.to, body, from + body.len())
+        return
+    }
+    let last = e.main().blocks[list[list.len() - 1]].clone()
+    let body = ""
+    for i in list {
+        let b = e.main().blocks[i]
+        for line in b.lines { if !body.is_empty() { body.push("\n$lead") }; body.push(e.text[line.from..line.to].trim_end()) }
+    }
+    if first.kind != .Para && first.kind != .Heading { return }
+    let from = if first.kind == .Heading { skip_level_marks(e.text, first) } else { first.lines[0].from }
+    let to = std.num.max(last.span.to, from)
+    let gap = if to + 1 < e.text.len() && byte_at(e.text, to + 1) != '\n' && byte_at(e.text, to) == '\n' { "\n" } else { "" }
+    e.replace(from, to, "```\n$lead$body\n$lead```$gap", from + 4 + lead.len() + body.len())
+}
+
+/// Where a block starts on its first line, after the marks of its levels.
+priv fn skip_level_marks(s: str, b: Block) -> u64 {
+    let at = line_start(s, b.span.from)
+    for level in b.path { if level.marker.from >= at && level.marker.to > at && level.marker.from < line_end(s, at) { at = level.marker.to } else if level.kind != .Quote { at = std.num.min(at + level.indent, line_end(s, at)) } }
+    skip_blanks(s, at, line_end(s, at))
+}
+
+/// Put a block of its own after the one of the cursor, or in its place if that is empty.
+pub fn Editor.insert_block(mut e: Editor, text: str, caret: u64, top: bool = false) {
+    if e.source {
+        let at = line_end(e.text, e.head)
+        let lead = if at == 0 || byte_at(e.text, at - 1) == '\n' { "" } else { "\n\n" }
+        e.replace(at, at, "$lead$text\n", at + lead.len() + caret)
+        return
+    }
+    if e.has_selection() { e.go(e.selection().to, false) }
+    let .Some(block) = e.block_at(e.head) else { return }
+    let b = e.main().blocks[block].clone()
+    let lead = if top { "" } else { continuation(b.path) }
+    let written = text.clone().replace("\n", "\n$lead").clone()
+    let empty = b.kind == .Para && b.lines.len() == 1 && b.lines[0].is_empty() && (b.path.is_empty() || !top)
+    if empty {
+        let at = b.lines[0].from
+        let after = if at + 1 < e.text.len() && byte_at(e.text, at + 1) != '\n' && byte_at(e.text, at) == '\n' { "\n" } else { "" }
+        e.replace(at, at, "$written$after", at + caret)
+        return
+    }
+    let last = block
+    if top && !b.path.is_empty() {
+        while last + 1 < e.main().blocks.len() && !e.main().blocks[last + 1].path.is_empty() && (e.main().blocks[last + 1].path[0].id == b.path[0].id || e.main().blocks[last + 1].path[0].list == b.path[0].list) { last += 1 }
+    }
+    let at = e.main().blocks[last].span.to
+    let rest = if at + 1 < e.text.len() && byte_at(e.text, at + 1) != '\n' { "\n${lead.trim_end()}" } else { "" }
+    let start = "\n${lead.trim_end()}\n$lead"
+    e.replace(at, at, "$start$written$rest", at + start.len() + caret)
+}
+
+pub fn Editor.insert_table(mut e: Editor) {
+    let empty: Vec<Vec<str>> = [["", "", ""], ["", "", ""], ["", "", ""]]
+    e.insert_block(write_table(empty, [.None, .None, .None], ""), 2)
+}
+
+@derive(Copy, Eq)
+pub enum TableEdit { AddRow, AddColumn, DeleteRow, DeleteColumn, Delete, Align(Align), Fit(bool) }
+
+pub fn Editor.table_block(e: Editor) -> Option<u64> {
+    if e.source { return .None }
+    let block = e.block_at(e.head)?
+    if e.main().blocks[block].kind == .Table { .Some(block) } else { .None }
+}
+
+pub fn Editor.edit_table(mut e: Editor, edit: TableEdit) {
+    let .Some(block) = e.table_block() else { return }
+    let b = e.main().blocks[block].clone()
+    let (r, c) = cell_at(b, e.head)
+    let offset = if e.head > b.rows[r].cells[c].from { e.head - b.rows[r].cells[c].from } else { 0 }
+    if edit == .Delete { e.remove_block(block); return }
+    if edit is .Fit(on) {
+        if on == b.fit { return }
+        let start = line_start(e.text, b.span.from)
+        let lead = e.text[start..b.rows[0].span.from].clone()
+        if on { e.replace(start, start, "$lead$FIT_COMMENT\n", e.head + lead.len() + FIT_COMMENT.len() + 1) } else {
+            // The comment above it.
+            let from = b.comments.from
+            e.replace(from, start, "", e.head - (start - from))
+        }
+        return
+    }
+    let rows: Vec<Vec<str>> = []
+    for row in b.rows { rows.push([e.text[cell.from..cell.to].clone() for cell in row.cells]) }
+    let aligns = b.aligns.clone()
+    let (row, column) = (r, c)
+    match edit {
+        .AddRow => { rows.push([]); let k = rows.len() - 1; while k > r + 1 { rows[k] = rows[k - 1].clone(); k -= 1 }; rows[r + 1] = ["" for _ in aligns]; row = r + 1; offset = 0 }
+        .AddColumn => {
+            for list in mut rows { let _ = try list.insert(c + 1, "") }
+            let _ = try aligns.insert(c + 1, Align.None)
+            column = c + 1
+            offset = 0
+        }
+        .DeleteRow => {
+            if r == 0 || rows.len() <= 2 && r == 0 { return }
+            let _ = try rows.remove(r)
+            row = std.num.min(r, rows.len() - 1)
+            offset = 0
+        }
+        .DeleteColumn => {
+            if aligns.len() <= 1 { e.remove_block(block); return }
+            for list in mut rows { let _ = try list.remove(c) }
+            let _ = try aligns.remove(c)
+            column = std.num.min(c, aligns.len() - 1)
+            offset = 0
+        }
+        .Align(align) => aligns[c] = align
+        _ => {}
+    }
+    let from = b.rows[0].span.from
+    let lead = continuation(b.path)
+    let text = write_table(rows, aligns, lead)
+    e.replace(from, b.span.to, text, from)
+    if e.block_at(from) is .Some(own) {
+        let cell = e.main().blocks[own].rows[row].cells[column]
+        e.go(cell.from + std.num.min(offset, cell.len()), false)
+        let last = e.undo.len() - 1
+        e.undo[last].after_head = e.head
+        e.undo[last].after_anchor = e.head
+    }
+}
+
+/// Tab in a table. After the last cell there is a new row.
+pub fn Editor.next_cell(mut e: Editor, back: bool) -> bool {
+    let .Some(block) = e.table_block() else { return false }
+    let b = e.main().blocks[block]
+    let (r, c) = cell_at(b, e.head)
+    let columns = b.aligns.len()
+    let k = r * columns + c
+    if back { if k > 0 { let cell = b.rows[(k - 1) / columns].cells[(k - 1) % columns]; e.anchor = cell.from; e.head = cell.to }; return true }
+    if k + 1 >= b.rows.len() * columns { e.go(b.rows[r].cells[0].from, false); e.edit_table(.AddRow); let own = e.block_at(e.head) ?? 0; let row = cell_at(e.main().blocks[own], e.head).0; e.go(e.main().blocks[own].rows[row].cells[0].from, false); return true }
+    let cell = b.rows[(k + 1) / columns].cells[(k + 1) % columns]
+    e.anchor = cell.from
+    e.head = cell.to
+    true
+}
+
+/// The mark of a task.
+pub fn Editor.check(mut e: Editor, at: u64) {
+    let done = byte_at(e.text, at) != ' '
+    e.replace_selecting(at, at + 1, if done { " " } else { "x" }, e.anchor, e.head)
+}
+
+/// A comment above a heading, on or off.
+pub fn Editor.toggle_comment(mut e: Editor, block: u64, kind: u8) {
+    let b = e.main().blocks[block].clone()
+    let comment = if kind == 1 { OMIT_COMMENT } else { UNNUMBERED_COMMENT }
+    let on = if kind == 1 { b.omitted } else { b.unnumbered }
+    let start = line_start(e.text, b.span.from)
+    if !on {
+        let lead = continuation(b.path)
+        let text = "$lead$comment\n"
+        e.replace_selecting(start, start, text, moved_by(e.anchor, start, text.len().to_i64()), moved_by(e.head, start, text.len().to_i64()))
+        return
+    }
+    let at = b.comments.from
+    while at < start {
+        let end = line_end(e.text, at)
+        if comment_kind(e.text[at..end]) == kind {
+            let size = 0 - (end + 1 - at).to_i64()
+            e.replace_selecting(at, end + 1, "", moved_by(e.anchor, end + 1, size), moved_by(e.head, end + 1, size))
+            return
+        }
+        at = end + 1
+    }
+}
+
+/// The link that the cursor or the selection is in: its place in the block's list.
+pub fn Editor.link_at(e: Editor, at: u64) -> Option<(u64, u64, u64)> {
+    let block = e.block_at(at)?
+    let area = e.inline_at(block, at)?
+    let links = e.main().inlines[block][area.0].links
+    for i in 0..links.len() { if at >= links[i].span.from && at <= links[i].span.to { return .Some((block, area.0, i)) } }
+    .None
+}
+
+/// Make a link, or change the one that is there. An empty address takes it away.
+pub fn Editor.set_link(mut e: Editor, text: str, url: str) {
+    let s = e.selection()
+    let from = s.from
+    let to = s.to
+    let old = ""
+    if !e.source && e.link_at(e.head) is .Some(found) {
+        let link = e.main().inlines[found.0][found.1].links[found.2]
+        from = link.span.from
+        to = link.span.to
+        old = e.text[link.text.from..link.text.to].clone()
+    } else { old = e.text[from..to].clone() }
+    // The formats of the text stay, if its words do.
+    let label = if plain_text(old) == text && !text.is_empty() { old } else { escape_text(text) }
+    let written = if url.is_empty() { label } else { "[$label](${encode_link(url)})" }
+    e.replace(from, to, written, from + written.len())
+}
+
+pub fn encode_link(url: str) -> str { url.clone().replace(" ", "%20").replace("(", "%28").replace(")", "%29").clone() }
+
+/// What was typed as an address: "example.com" is meant as a website, "notes.md" as a file.
+pub fn clean_address(typed: str) -> Option<str> {
+    let url = typed.trim().clone()
+    if url.is_empty() { return .None }
+    let low = lower(url)
+    if low.starts_with("http://") || low.starts_with("https://") || low.starts_with("mailto:") { return .Some(url) }
+    if has_scheme(url) { return .None }
+    if is_mail_like(url) { return .Some("mailto:$url") }
+    let host = url.find("/") ?? url.len()
+    let name = lower(url[0..host])
+    let ending = extension(name)
+    let is_file = host == url.len() && (ending == "md" || ending == "markdown" || ending == "txt" || ending == "pdf" || ending == "docx" || ending == "png" || ending == "jpg")
+    if !is_file && !name.starts_with(".") && ending.len() >= 2 && ending.len() <= 12 && !name.contains(" ") && (host < url.len() || name.starts_with("www.") || !ending.contains("_")) { return .Some("https://$url") }
+    .Some(url)
+}
+priv fn is_mail_like(s: str) -> bool { let at = s.find("@") ?? 0; at > 0 && s[at..s.len()].contains(".") && !s.contains("/") && !s.contains(" ") }
+
+/// Pictures one after the other, where the cursor is.
+pub fn Editor.insert_pictures(mut e: Editor, pictures: Vec<Picture>) {
+    let text = ""
+    for p in pictures { text.push(write_picture(p)) }
+    if e.source || e.picked.is_none() {
+        let s = e.selection()
+        e.replace(s.from, s.to, text, s.from + text.len())
+    } else { e.insert(text) }
+}
+
+/// Change the picture that starts at a place.
+pub fn Editor.set_picture(mut e: Editor, at: u64, picture: Picture) {
+    let .Some(block) = e.block_at(at) else { return }
+    let b = e.main().blocks[block]
+    // More lines of the same paragraph after a tag alone on the first.
+    let alone = b.kind == .Para && b.lines.len() > 1 && picture.span.from == b.lines[0].from && picture.span.to == trim_blanks_end(e.text, b.lines[0].from, b.lines[0].to)
+    let text = write_picture(picture, alone)
+    let more = text.len().to_i64() - picture.span.len().to_i64()
+    e.replace_selecting(picture.span.from, picture.span.to, text, moved_by(e.anchor, picture.span.to, more), moved_by(e.head, picture.span.to, more))
+}
+
+// Notes
+
+/// The text of a note, and where it is.
+pub fn Editor.note_text(e: Editor, label: str) -> Option<(str, Span)> {
+    let p = e.main()
+    let out = ""
+    let place: Option<Span> = .None
+    for i in 0..p.blocks.len() {
+        for level in p.blocks[i].path {
+            if level.kind != .Note || e.text[level.label.from..level.label.to] != label { continue }
+            if p.blocks[i].lines.is_empty() { continue }
+            let from = p.blocks[i].lines[0].from
+            let to = p.blocks[i].lines[p.blocks[i].lines.len() - 1].to
+            if place is .Some(old) { place = .Some(Span { from: old.from, to }); out.push("\n") } else { place = .Some(Span { from, to }) }
+            out.push(joined(e.text, p.blocks[i], " "))
+        }
+    }
+    match place { .Some(s) => .Some((move out, s)), .None => .None }
+}
+
+/// The note whose number the cursor is next to.
+pub fn Editor.note_at(e: Editor, at: u64) -> Option<str> {
+    let block = e.block_at(at)?
+    let area = e.inline_at(block, at)?
+    for piece in e.main().inlines[block][area.0].pieces { if piece.kind == .Note && at >= piece.span.from && at <= piece.span.to { return .Some(piece.shown.clone()) } }
+    .None
+}
+
+priv fn note_body(text: str) -> str {
+    let out = ""
+    for line in text.trim().split("\n") {
+        if is_blank(line) { continue }
+        if !out.is_empty() { out.push("\n\n    ") }
+        out.push(line.trim())
+    }
+    out
+}
+
+pub fn Editor.add_note(mut e: Editor, text: str) {
+    let since = e.undo.len()
+    let at = e.selection().to
+    let n: u64 = 1
+    while e.main().defs.notes.contains("$n") { n += 1 }
+    let mark = "[^$n]"
+    let end = e.text.trim_end().len()
+    e.replace(end, e.text.len(), "\n\n$mark: ${note_body(text)}\n", at)
+    // The end of the text is where the first of them was.
+    e.replace(at, at, mark, at + mark.len())
+    e.tidy_notes()
+    e.join_last(since)
+}
+
+pub fn Editor.change_note(mut e: Editor, label: str, text: str) {
+    let .Some(found) = e.note_text(label) else { return }
+    let body = note_body(text)
+    let span = found.1
+    let more = body.len().to_i64() - span.len().to_i64()
+    e.replace(span.from, span.to, body, moved_by(e.head, span.to, more))
+}
+
+pub fn Editor.remove_note(mut e: Editor, label: str) {
+    let since = e.undo.len()
+    let edits: Vec<Edit> = []
+    let p = e.main()
+    let head = e.head
+    let caret = head
+    for i in 0..p.blocks.len() {
+        for line in p.inlines[i] {
+            for piece in line.pieces {
+                if piece.kind != .Note || piece.shown != label { continue }
+                edits.push(Edit { from: piece.span.from, to: piece.span.to, text: "" })
+                if piece.span.to <= head { caret -= piece.span.len() } else if piece.span.from < head { caret = piece.span.from }
+            }
+        }
+        for level in p.blocks[i].path {
+            if level.kind == .Note && e.text[level.label.from..level.label.to] == label && !(i > 0 && has_level(p.blocks[i - 1], level.id)) {
+                let to = p.blocks[i].span.to
+                for k in i..p.blocks.len() { if has_level(p.blocks[k], level.id) { to = p.blocks[k].span.to } }
+                while byte_at(e.text, to) == '\n' { to += 1 }
+                edits.push(Edit { from: p.blocks[i].span.from, to, text: "" })
+            }
+        }
+    }
+    let text = apply_edits(e.text, 0, e.text.len(), move edits)
+    e.replace(0, e.text.len(), "${text.trim_end()}\n", std.num.min(caret, text.trim_end().len()))
+    e.tidy_notes()
+    e.join_last(since)
+}
+
+/// All notes at the end of the document, numbered in the order of the text.
+priv fn Editor.tidy_notes(mut e: Editor) {
+    let p = e.main()
+    let order: Map<str, u64> = Map.new()
+    let late: Vec<str> = []
+    for i in 0..p.blocks.len() {
+        for line in p.inlines[i] {
+            for piece in line.pieces {
+                if piece.kind != .Note { continue }
+                if in_note(p.blocks[i]) { late.push(piece.shown.clone()) } else if !order.contains(piece.shown) { let n = order.len() + 1; order.insert(piece.shown.clone(), n) }
+            }
+        }
+    }
+    for label in p.defs.notes.items_view() { late.push(label.clone()) }
+    for label in late { if !order.contains(label) { let n = order.len() + 1; order.insert(label.clone(), n) } }
+    let edits: Vec<Edit> = []
+    let notes: Vec<(u64, str)> = []
+    let head = e.head
+    let shift_to: i64 = 0
+    for i in 0..p.blocks.len() {
+        let inside = in_note(p.blocks[i])
+        for line in p.inlines[i] {
+            for piece in line.pieces {
+                if piece.kind != .Note || inside { continue }
+                let text = "[^${name_of(piece.shown, order)}]"
+                if piece.span.to <= head { shift_to += text.len().to_i64() - piece.span.len().to_i64() }
+                edits.push(Edit { from: piece.span.from, to: piece.span.to, text: move text })
+            }
+        }
+        if !inside || (i > 0 && same_note(p.blocks[i - 1], p.blocks[i])) { continue }
+        let label = Span {}
+        for level in p.blocks[i].path { if level.kind == .Note { label = level.label } }
+        let (to, next) = note_end(p, i)
+        let own: Vec<Edit> = []
+        for k in i..p.blocks.len() {
+            if !same_note(p.blocks[k], p.blocks[i]) { break }
+            for line in p.inlines[k] { for piece in line.pieces { if piece.kind == .Note { own.push(Edit { from: piece.span.from, to: piece.span.to, text: "[^${name_of(piece.shown, order)}]" }) } } }
+        }
+        let name = e.text[label.from..label.to].clone()
+        notes.push((order.lookup(name) ?? 0, "[^${name_of(name, order)}${apply_edits(e.text, label.to, to, move own)}"))
+        let from = p.blocks[i].span.from
+        if next <= head { shift_to -= (next - from).to_i64() }
+        edits.push(Edit { from, to: next, text: "" })
+    }
+    if notes.is_empty() { return }
+    notes.sort_by { a, b => a.0.cmp(b.0) }
+    let body = apply_edits(e.text, 0, e.text.len(), move edits).trim_end().clone()
+    let all = std.text.join([n.1.clone() for n in notes], "\n\n")
+    let caret = std.num.min((head.to_i64() + shift_to).to_u64(), body.len())
+    e.replace(0, e.text.len(), "$body\n\n$all\n", caret)
+}
+
+/// Names that are words stay.
+priv fn name_of(label: str, order: Map<str, u64>) -> str { if digits(label) is .Some(_) { "${order.lookup(label) ?? 0}" } else { label.clone() } }

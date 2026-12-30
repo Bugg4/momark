@@ -1,0 +1,29 @@
+/// The colours, in one place: each has a light and a dark version.
+namespace momark
+
+@derive(Copy, Eq, Hash)
+pub enum Ink {
+    None, Paper, Desk, Text, Muted, Line, Hover, Accent, AccentSoft, Error, Selection, Found, FoundNow, Flash, Raised, Shade
+}
+
+pub fn Ink.color(ink: Ink, dark: bool) -> ui.Color {
+    let (light, night, alpha): (u32, u32, f32) = match ink {
+        .None => (0, 0, 0.0)
+        .Paper => (0xffffff, 0x1f2023, 1.0)
+        .Desk => (0xf3f3f1, 0x17181a, 1.0)
+        .Text => (0x24262b, 0xe4e4e2, 1.0)
+        .Muted => (0x65686f, 0xa0a3a9, 1.0)
+        .Line => (0xdcdcd8, 0x36383d, 1.0)
+        .Hover => (0xe6e6e2, 0x303238, 1.0)
+        .Accent => (0x1f6f63, 0x6cc7b6, 1.0)
+        .AccentSoft => (0xdcefeb, 0x21403b, 1.0)
+        .Error => (0xa8321f, 0xff9d8a, 1.0)
+        .Selection => (0xb9d9f5, 0x2f4f6e, 1.0)
+        .Found => (0xffe9a3, 0x5c4a10, 1.0)
+        .FoundNow => (0xffab3d, 0xb36b00, 1.0)
+        .Flash => (0x1f6f63, 0x6cc7b6, 0.25)
+        .Raised => (0xffffff, 0x3a3c42, 1.0)
+        .Shade => (0x000000, 0x000000, 0.3)
+    }
+    ui.Color.from_rgb(if dark { night } else { light }, alpha)
+}

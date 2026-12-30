@@ -169,14 +169,14 @@ priv fn part_edits(whole: Whole, index: u64, target: str, moved_links: Map<str, 
     edits
 }
 
-priv fn note_of(b: Block) -> u64 {
+pub fn note_of(b: Block) -> u64 {
     for level in b.path { if level.kind == .Note { return level.id } }
     0
 }
-priv fn same_note(a: Block, b: Block) -> bool { note_of(a) == note_of(b) }
+pub fn same_note(a: Block, b: Block) -> bool { note_of(a) == note_of(b) }
 
 /// The end of the blocks of a note, and the start of what follows them.
-priv fn note_end(p: Part, block: u64) -> (u64, u64) {
+pub fn note_end(p: Part, block: u64) -> (u64, u64) {
     let last = block
     while last + 1 < p.blocks.len() && same_note(p.blocks[last + 1], p.blocks[block]) { last += 1 }
     (p.blocks[last].span.to, if last + 1 < p.blocks.len() { start_of(p.blocks[last + 1]) } else { p.text.len() })

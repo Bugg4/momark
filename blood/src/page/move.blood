@@ -1,0 +1,262 @@
+/// Moving the cursor, and finding what is under the pointer. All by looking at the page: it works in
+/// the same way in both views.
+namespace momark
+
+/// The laid block of the document itself that a place is in, and the line.
+pub fn Editor.line_of(e: Editor, at: u64) -> Option<(u64, u64)> {
+    let near: Option<(u64, u64)> = .None
+    for i in 0..e.page.laids.len() {
+        let laid = e.page.laids[i]
+        if !e.is_own(laid) { continue }
+        for k in 0..laid.lines.len() {
+            let l = laid.lines[k]
+            if at < l.from { continue }
+            if at <= l.to {
+                // At the end of a line that goes on, the place is at the start of the next.
+                if at == l.to && k + 1 < laid.lines.len() && laid.lines[k + 1].from == at && laid.lines[k + 1].cell == l.cell { continue }
+                return .Some((i, k))
+            }
+            near = .Some((i, k))
+        }
+    }
+    near
+}
+
+/// Whether its text can be edited here.
+pub fn Editor.is_own(e: Editor, laid: Laid) -> bool { e.source || (laid.kind == .Block && laid.part == 0) }
+
+/// Characters of a line that the cursor can be before or after, from left to right.
+pub fn Editor.steps_of(e: Editor, laid: Laid, line: Line) -> Vec<Span> {
+    let out: Vec<Span> = []
+    for k in line.first..line.last {
+        let f = laid.frags[k]
+        if f.kind == .Label || f.to <= f.from { continue }
+        if !f.exact { out.push(Span { from: f.from, to: f.to }); continue }
+        let at = f.from
+        while at < f.to { let next = next_place(e.text, at); out.push(Span { from: at, to: next }); at = next }
+    }
+    out
+}
+
+pub fn Editor.slide_of(e: Editor, laid: Laid) -> f32 { if laid.wide > 0.0 { e.slides.lookup(laid.block) ?? 0.0 } else { 0.0 } }
+
+/// Distance from the left of the text.
+pub fn x_of(e: Editor, laid: Laid, line: Line, at: u64, mut set: Setter) -> f32 needs { Metrics } {
+    let x = line.x
+    for k in line.first..line.last {
+        let f = laid.frags[k]
+        if f.kind == .Label { continue }
+        if at <= f.from { return f.x }
+        if at < f.to {
+            if !f.exact { return f.x }
+            return f.x + set.fonts.width(e.part_text(laid)[f.from..at], f.size, f.face)
+        }
+        x = f.x + f.w
+    }
+    x
+}
+
+pub fn Editor.part_text(e: Editor, laid: Laid) -> view str from { e } { if laid.part == 0 { e.text } else { e.whole.parts[laid.part].text } }
+
+/// The place nearest to a point of a line.
+pub fn Editor.place_at(e: Editor, laid: Laid, line: Line, x: f32, mut set: Setter) -> u64 needs { Metrics } {
+    let last = line.from
+    for k in line.first..line.last {
+        let f = laid.frags[k]
+        if f.kind == .Label { continue }
+        if x < f.x { return if k == line.first { line.from } else { std.num.max(last, line.from) } }
+        if x < f.x + f.w {
+            if !f.exact { return if x < f.x + f.w / 2.0 { f.from } else { f.to } }
+            let at = f.from
+            let left = f.x
+            while at < f.to {
+                let next = next_place(e.text, at)
+                let right = f.x + set.fonts.width(e.text[f.from..next], f.size, f.face)
+                if x < (left + right) / 2.0 { return at }
+                left = right
+                at = next
+            }
+            return f.to
+        }
+        // Spaces that hang over the end do not count.
+        if f.kind != .Space || k + 1 == line.last { last = f.to }
+    }
+    std.num.min(last, line.to)
+}
+
+/// The place nearest to a point of the page.
+pub fn Editor.place_near(e: Editor, x: f32, y: f32, mut set: Setter) -> Option<u64> needs { Metrics } {
+    let best: Option<(u64, u64)> = .None
+    let distance: f32 = 1e30
+    for i in 0..e.page.laids.len() {
+        let laid = e.page.laids[i]
+        if !e.is_own(laid) || laid.lines.is_empty() { continue }
+        let px = x + e.slide_of(laid)
+        for k in 0..laid.lines.len() {
+            let l = laid.lines[k]
+            let top = laid.y + l.y
+            let dy: f32 = if y < top { top - y } else if y > top + l.h { y - top - l.h } else { 0.0 }
+            // In a table, also the nearest cell.
+            let dx: f32 = if l.cell == 0 { 0.0 } else if px < l.x { l.x - px } else if px > l.x + l.w { px - l.x - l.w } else { 0.0 }
+            let d = dy * 1000.0 + dx
+            if d < distance { distance = d; best = .Some((i, k)) }
+        }
+    }
+    let .Some(found) = best else { return .None }
+    let laid = e.page.laids[found.0]
+    .Some(e.place_at(laid, laid.lines[found.1], x + e.slide_of(laid), mut set))
+}
+
+@derive(Copy, Eq)
+pub enum Way { Left, Right, Up, Down, LineStart, LineEnd, WordLeft, WordRight, PageUp, PageDown, Start, End }
+
+pub fn Editor.go(mut e: Editor, at: u64, extend: bool) {
+    e.head = at
+    if !extend { e.anchor = at }
+    e.picked = .None
+    e.typing = .None
+    e.want_x = .None
+}
+
+/// Where a movement ends.
+pub fn Editor.target(mut e: Editor, way: Way, page: f32, mut set: Setter) -> u64 needs { Metrics } {
+    let here = e.head
+    let .Some(found) = e.line_of(here) else { return here }
+    let (i, k) = found
+    match way {
+        .Left => e.beside(here, i, k, false)
+        .Right => e.beside(here, i, k, true)
+        .WordLeft => {
+            let at = e.beside(here, i, k, false)
+            while at > 0 {
+                if is_word_char(char_at(e.text, at)) && !is_word_char(char_before(e.text, at)) { break }
+                let .Some(f) = e.line_of(at) else { break }
+                let next = e.beside(at, f.0, f.1, false)
+                if next >= at { break }
+                at = next
+            }
+            at
+        }
+        .WordRight => {
+            let at = e.beside(here, i, k, true)
+            while at < e.text.len() {
+                if !is_word_char(char_at(e.text, at)) && is_word_char(char_before(e.text, at)) { break }
+                let .Some(f) = e.line_of(at) else { break }
+                let next = e.beside(at, f.0, f.1, true)
+                if next <= at { break }
+                at = next
+            }
+            at
+        }
+        .LineStart => e.page.laids[i].lines[k].from
+        .LineEnd => {
+            let l = e.page.laids[i].lines[k]
+            let steps = e.steps_of(e.page.laids[i], l)
+            if l.to < here { here } else if steps.is_empty() { l.to } else { std.num.min(l.to, steps[steps.len() - 1].to) }
+        }
+        .Up | .Down | .PageUp | .PageDown => {
+            let laid = e.page.laids[i]
+            let line = laid.lines[k]
+            let x = e.want_x ?? (x_of(e, laid, line, here, mut set) - e.slide_of(laid))
+            let y = laid.y + line.y + line.h / 2.0
+            let at = here
+            if way == .PageUp || way == .PageDown {
+                at = e.place_near(x, if way == .PageUp { y - page } else { y + page }, mut set) ?? here
+            } else {
+                at = e.vertical(i, k, way == .Down, x, mut set)
+            }
+            // Kept while going up and down.
+            e.go(at, true)
+            e.want_x = .Some(x)
+            at
+        }
+        .Start => e.edge(false)
+        .End => e.edge(true)
+    }
+}
+
+/// The first or the last place of the document.
+pub fn Editor.edge(e: Editor, last: bool) -> u64 {
+    let found = e.head
+    for laid in e.page.laids {
+        if !e.is_own(laid) || laid.lines.is_empty() { continue }
+        if !last { return laid.lines[0].from }
+        found = laid.lines[laid.lines.len() - 1].to
+    }
+    found
+}
+
+priv fn Editor.beside(e: Editor, here: u64, i: u64, k: u64, right: bool) -> u64 {
+    let laid = e.page.laids[i]
+    let steps: Vec<Span> = []
+    // Of the same text, which may be on several lines.
+    for l in laid.lines { if l.cell == laid.lines[k].cell { for s in e.steps_of(laid, l) { steps.push(s) } } }
+    if right {
+        for s in steps { if s.from >= here { return s.to } ; if s.to > here { return s.to } }
+    } else {
+        for n in 0..steps.len() {
+            let s = steps[steps.len() - 1 - n]
+            if s.to <= here { return s.from }
+            if s.from < here { return s.from }
+        }
+    }
+    e.next_text(i, k, right) ?? here
+}
+
+/// The start of the text after this one, or the end of the one before.
+priv fn Editor.next_text(e: Editor, i: u64, k: u64, forward: bool) -> Option<u64> {
+    let cell = e.page.laids[i].lines[k].cell
+    let line = k
+    let laid = i
+    while true {
+        if forward {
+            line += 1
+            while line >= e.page.laids[laid].lines.len() || !e.is_own(e.page.laids[laid]) {
+                laid += 1
+                line = 0
+                if laid >= e.page.laids.len() { return .None }
+            }
+        } else {
+            while line == 0 || !e.is_own(e.page.laids[laid]) {
+                if laid == 0 { return .None }
+                laid -= 1
+                line = e.page.laids[laid].lines.len()
+            }
+            line -= 1
+        }
+        let l = e.page.laids[laid].lines[line]
+        if laid != i || l.cell != cell { return .Some(if forward { l.from } else { l.to }) }
+    }
+    .None
+}
+
+priv fn Editor.vertical(e: Editor, i: u64, k: u64, down: bool, x: f32, mut set: Setter) -> u64 needs { Metrics } {
+    let from = e.page.laids[i].y + e.page.laids[i].lines[k].y
+    let best: Option<(u64, u64)> = .None
+    let distance: f32 = 1e30
+    for a in 0..e.page.laids.len() {
+        let laid = e.page.laids[a]
+        if !e.is_own(laid) { continue }
+        for b in 0..laid.lines.len() {
+            let l = laid.lines[b]
+            let y = laid.y + l.y
+            if down && y <= from + 1.0 || !down && y >= from - 1.0 { continue }
+            let px = x + e.slide_of(laid)
+            let dx: f32 = if l.cell == 0 { 0.0 } else if px < l.x { l.x - px } else if px > l.x + l.w { px - l.x - l.w } else { 0.0 }
+            let d = std.f32.abs(y - from) * 1000.0 + dx
+            if d < distance { distance = d; best = .Some((a, b)) }
+        }
+    }
+    let .Some(found) = best else { return if down { e.edge(true) } else { e.edge(false) } }
+    let laid = e.page.laids[found.0]
+    e.place_at(laid, laid.lines[found.1], x + e.slide_of(laid), mut set)
+}
+
+/// The word around a place.
+pub fn Editor.word_at(e: Editor, at: u64) -> Span {
+    let from = at
+    let to = at
+    while from > 0 && is_word_char(char_before(e.text, from)) { from = previous_place(e.text, from) }
+    while to < e.text.len() && is_word_char(char_at(e.text, to)) { to = next_place(e.text, to) }
+    Span { from, to }
+}
