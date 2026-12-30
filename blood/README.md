@@ -22,6 +22,11 @@ know their place in it (`core/`), and laid out (`page/`); the cursor, the undo h
 on that one text. So what is not edited is never rewritten: `__bold__` and `Title\n===` stay as they
 are, where the other version writes a document in its own style once it is edited there.
 
+Chapters can be written in where they are shown; the other version opens them in a tab. The editor always
+works on the text of one file, `Editor.text`: that of the document, or of the chapter the cursor is in
+(`Editor.go_in`). `App.spread` takes each change to the other tabs with the same file. Saving a document
+also saves the chapters that were changed.
+
 | Folder | |
 | --- | --- |
 | `src/core` | Reading Markdown, chapters, contents, numbers, settings, export, justified lines |

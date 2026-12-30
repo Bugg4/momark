@@ -47,8 +47,9 @@ pub fn file_exists(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(p
 pub fn is_markdown(path: str) -> bool { match extension(path) { "md" | "markdown" | "mdown" | "txt" => true, _ => false } }
 pub fn is_picture(path: str) -> bool { match extension(path) { "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" => true, _ => false } }
 
-/// The chapters that a text needs, and those that they need, read again.
-pub fn load_chapters(text: str, path: str) -> Map<str, str> needs { std.sys.Fs } {
+/// The chapters that a text needs, and those that they need, read again. Those that were changed and not
+/// saved yet are in `live`, by the key of their path.
+pub fn load_chapters(text: str, path: str, live: Map<str, str>) -> Map<str, str> needs { std.sys.Fs } {
     let out: Map<str, str> = Map.new()
     if path.is_empty() { return out }
     let waiting = chapter_files(text, path)
@@ -56,6 +57,11 @@ pub fn load_chapters(text: str, path: str) -> Map<str, str> needs { std.sys.Fs }
         let file = waiting[waiting.len() - 1].clone()
         waiting.truncate(waiting.len() - 1)
         if out.contains(file) || !is_markdown(file) { continue }
+        if live.lookup(path_key(file)) is .Some(own) {
+            for next in chapter_files(own, file) { waiting.push(next.clone()) }
+            out.insert(move file, own)
+            continue
+        }
         let read = try load_file(file)
         if read is .Ok(loaded) {
             for next in chapter_files(loaded.text, file) { waiting.push(next.clone()) }

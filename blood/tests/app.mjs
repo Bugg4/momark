@@ -9,6 +9,11 @@ import { fileURLToPath } from 'node:url'
 const program = fileURLToPath(new URL('../out/momark', import.meta.url))
 const testdata = fileURLToPath(new URL('../testdata/', import.meta.url))
 
+const BOOK = { 'a.md': 'uno\n\n!include [Cap](c.md)\n\nfine\n', 'c.md': '## Cap\n\ntesto\n' }
+// Where things are in it.
+const TITLE = 'click 600 254\nwait 20\n'
+const BUTTON = 'click 900 218\nwait 30\n'
+
 /** `files` to start from, `steps` to play ({} is the folder), what the text or the files must be. */
 const cases = {
   'typing Markdown': {
@@ -38,10 +43,68 @@ const cases = {
     steps: 'key Ctrl+1\ntype 1\nkey Ctrl+Tab\ntype 2\nkey Ctrl+t\ntype 3\nkey Ctrl+1 Ctrl+s Ctrl+2 Ctrl+s',
     files: { 'a.md': '1a\n', 'b.md': '2b\n' },
   },
-  'a chapter opens in a tab and comes back': {
-    start: { 'a.md': 'uno\n\n!include [Cap](c.md)\n', 'c.md': '## Cap\n' },
-    steps: 'click 600 250\nwait 30\nkey Ctrl+End\ntype itolo\nkey Ctrl+s Ctrl+w\nwait 30\ndo export\nchosen {}/tutto.md',
-    files: { 'c.md': '## Capitolo\n', 'tutto.md': 'uno\n\n## Capitolo\n' },
+  'a chapter opens in a tab with its button and comes back': {
+    start: BOOK,
+    steps: `${BUTTON}key End\ntype itolo\nkey Ctrl+s Ctrl+w\nwait 30\ndo export\nchosen {}/tutto.md`,
+    files: { 'c.md': '## Capitolo\n\ntesto\n', 'tutto.md': 'uno\n\n## Capitolo\n\ntesto\n\nfine\n' },
+  },
+  'a chapter is written in where it is shown': {
+    start: BOOK,
+    steps: `${TITLE}type itolo\nkey Enter\ntype nuovo\nkey Space Ctrl+b\ntype forte\nkey Ctrl+b Ctrl+s`,
+    files: { 'a.md': BOOK['a.md'], 'c.md': '## Capitolo\n\nnuovo **forte**\n\ntesto\n' },
+  },
+  'undo goes back through the document and the chapter': {
+    start: BOOK,
+    steps: `click 600 172\nwait 20\ntype A\n${TITLE}type B\nkey Ctrl+z Ctrl+z Ctrl+y Ctrl+y Ctrl+z\nkey Ctrl+s`,
+    files: { 'a.md': BOOK['a.md'].replace('uno', 'unoA'), 'c.md': BOOK['c.md'] },
+  },
+  'arrows go into a chapter and out of it': {
+    start: BOOK,
+    steps: 'key Down\ntype 1\nkey Down\ntype 2\nkey Down\ntype 3\nkey Up Up Up\ntype 4\nkey Ctrl+s',
+    files: { 'a.md': (text) => /4/.test(text.split('\n')[0]) && /3/.test(text.split('\n')[4]), 'c.md': (text) => /1/.test(text.split('\n')[0]) && /2/.test(text.split('\n')[2]) },
+  },
+  'a chapter that also has a tab is the same text in both': {
+    start: BOOK,
+    // Written in its tab and not saved, then in the document, then again in its tab.
+    steps: `${BUTTON}key End\ntype 1\nkey Ctrl+1\nwait 30\n${TITLE}type 2\nkey Ctrl+2\nwait 30\ntype 3\nkey Ctrl+s`,
+    files: { 'c.md': (text) => /^## Cap[123]{3}\n\ntesto\n$/.test(text), 'a.md': BOOK['a.md'] },
+  },
+  'undo in the tab of a chapter that was changed in the document': {
+    start: BOOK,
+    steps: `${BUTTON}key End\ntype 1\nkey Ctrl+1\nwait 30\n${TITLE}type abc\nkey Ctrl+2\nwait 30\nkey Ctrl+z Ctrl+z Ctrl+s`,
+    files: { 'c.md': BOOK['c.md'] },
+  },
+  'opening a chapter that was changed in place keeps the changes': {
+    start: BOOK,
+    steps: `${TITLE}type X\n${BUTTON}key End\ntype Y\nkey Ctrl+s`,
+    files: { 'c.md': '## CapXY\n\ntesto\n' },
+  },
+  'closing asks about chapters too, and can forget them': {
+    start: BOOK,
+    steps: `${TITLE}type X\nkey Ctrl+t\nkey Ctrl+1 Ctrl+w\nwait 30\nshot {}/shot.png\nkey Escape\nwait 30\ntype Y\nkey Ctrl+w\nwait 30\nanswer 1\nwait 30`,
+    files: { 'c.md': BOOK['c.md'], 'a.md': BOOK['a.md'] },
+  },
+  'closing can save them': { start: BOOK, steps: `${TITLE}type X\nkey Ctrl+t\nkey Ctrl+1 Ctrl+w\nwait 30\nkey Enter\nwait 30`, files: { 'c.md': '## CapX\n\ntesto\n' } },
+  'a chapter changed by another program is not lost': {
+    start: BOOK, steps: `${TITLE}type X\nwrite {}/c.md altro\nkey Ctrl+s\nwait 30\nkey Escape`, files: { 'c.md': 'altro' },
+  },
+  'and can be replaced': { start: BOOK, steps: `${TITLE}type X\nwrite {}/c.md altro\nkey Ctrl+s\nwait 30\nkey Enter\nwait 30`, files: { 'c.md': '## CapX\n\ntesto\n' } },
+  'saving twice does not ask': { start: BOOK, steps: `${TITLE}type X\nkey Ctrl+s\ntype Y\nkey Ctrl+s\ntype Z\nkey Ctrl+s`, files: { 'c.md': '## CapXYZ\n\ntesto\n' } },
+  'settings are those of the document, not of the chapter': {
+    start: BOOK, steps: `${TITLE}do justify\ntype X\nkey Ctrl+s`,
+    files: { 'a.md': `---\nmomark:\n  justify: true\n---\n\n${BOOK['a.md']}`, 'c.md': '## CapX\n\ntesto\n' },
+  },
+  'the source is that of the document': { start: BOOK, steps: `${TITLE}type X\nkey Ctrl+e\ntype -\nkey Ctrl+e Ctrl+s`, files: { 'a.md': (text) => text.replace('-', '') === BOOK['a.md'], 'c.md': '## CapX\n\ntesto\n' } },
+  'a note in a chapter goes in its file': {
+    start: BOOK, steps: `${TITLE}do note\nwait 30\ntype Nota\nkey Enter\nwait 30\nkey Ctrl+s`,
+    files: { 'a.md': BOOK['a.md'], 'c.md': '## Cap[^1]\n\ntesto\n\n[^1]: Nota\n' },
+  },
+  'an empty chapter can be written in': {
+    start: { ...BOOK, 'c.md': '' }, steps: 'click 600 246\nwait 30\ntype ciao\nkey Ctrl+s', files: { 'c.md': (text) => text.trim() === 'ciao', 'a.md': BOOK['a.md'] },
+  },
+  'save as elsewhere, with a chapter changed': {
+    start: BOOK, steps: `${TITLE}type X\ndo saveas\nchosen {}/docx/b.md\nwait 30`,
+    files: { 'docx/b.md': 'uno\n\n!include [Cap](../c.md)\n\nfine\n', 'c.md': '## CapX\n\ntesto\n', 'a.md': BOOK['a.md'] },
   },
   'find goes through the matches': { start: { 'a.md': 'uno due uno\n' }, steps: 'key Ctrl+f\nwait 30\ntype uno\nkey Enter\nkey Escape\nwait 30\ntype X', text: 'uno due X\n' },
   'settings go in the front matter': { start: { 'a.md': '# T\n' }, steps: 'do justify\ndo georgia', text: '---\nmomark:\n  font: Liberation Serif\n  justify: true\n---\n\n# T\n' },

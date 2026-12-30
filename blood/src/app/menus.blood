@@ -121,8 +121,8 @@ pub fn App.context_menu(mut app: App, x: f32, y: f32, laid: Option<u64>, frag: O
         if l.kind == .Open {
             let p = e.whole.parts[l.part]
             if p.problem == .None { items.push(item(app.t(.EditChapter), "", .OpenPart(l.part))) }
-            if p.parent == 0 { items.push(item(app.t(.RemoveChapter), "", .RemoveChapter(e.whole.steps[l.step].block))) }
-        } else if l.part == 0 {
+            if p.parent == 0 && e.at == 0 { items.push(item(app.t(.RemoveChapter), "", .RemoveChapter(e.whole.steps[l.step].block))) }
+        } else if l.part == e.at {
             let b = e.main().blocks[l.block]
             if b.kind == .Heading {
                 items.push(item(app.t(if b.omitted { .TocInclude } else { .TocExclude }), "", .Omit(l.block)))
@@ -150,7 +150,10 @@ pub fn App.context_menu(mut app: App, x: f32, y: f32, laid: Option<u64>, frag: O
 /// The menu of an entry of the contents.
 pub fn App.entry_menu(mut app: App, x: f32, y: f32, entry: u64) {
     let e = app.editor().whole.entries[entry]
-    if e.kind != .Heading || e.part != 0 || app.editor().source { return }
+    if e.kind != .Heading || app.editor().source { return }
+    app.tabs[app.active].editor.go_in(e.part)
+    // Without the empty line that the cursor may have been in, the blocks are others.
+    e = app.editor().whole.entries[entry]
     let b = app.editor().main().blocks[e.block]
     let items: Vec<MenuItem> = [item(app.t(if b.omitted { .TocInclude } else { .TocExclude }), "", .Omit(e.block))]
     if app.editor().whole.settings.numbering.is_some() { items.push(item(app.t(if b.unnumbered { .NumberAdd } else { .NumberRemove }), "", .Unnumber(e.block))) }

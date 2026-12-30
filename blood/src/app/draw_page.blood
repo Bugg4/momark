@@ -73,7 +73,7 @@ priv fn paint_block(app: App, mut v: ui.View<Msg>, i: u64, x: f32, y: f32) {
     for s in l.shapes {
         let _ = v.paint_rect(ui.PaintRect { at: rect(x + s.x, y + s.y, s.w, s.h), fill: app.ink(s.fill), radius: s.radius, border_w: if s.border == .None { 0.0 } else { s.width }, border_color: app.ink(s.border) })
     }
-    if l.kind == .Open && e.picked == .Some(e.whole.steps[l.step].block) && l.part > 0 && e.whole.parts[l.part].parent == 0 {
+    if l.kind == .Open && e.picked == .Some(e.whole.steps[l.step].block) && l.part > 0 && e.whole.parts[l.part].parent == e.at {
         let _ = v.paint_rect(ui.PaintRect { at: rect(x - 12.0, y + 2.0, e.look.width + 24.0, l.h - 4.0), fill: app.ink(.AccentSoft), radius: 6.0 })
     }
     if e.source && own && e.head >= l.origin && l.lines.len() > 0 && e.head <= l.lines[l.lines.len() - 1].to && app.page_focus {
@@ -177,7 +177,7 @@ priv fn draw_picture(app: App, mut v: ui.View<Msg>, i: u64, k: u64, x: f32, y: f
     let l = e.page.laids[i]
     let f = l.frags[k]
     let key = picture_key(f.text, e.whole.parts[l.part].path)
-    let resizing = app.drag is .Picture { at, .. } && at == f.from && l.part == 0
+    let resizing = app.drag is .Picture { at, .. } && at == f.from && l.part == e.at
     let w = if resizing { app.resizing } else { f.w }
     let h = f.height * w / std.num.max(f.w, 1.0)
     let id = i * 4096 + k + 2000000
@@ -190,13 +190,13 @@ priv fn draw_picture(app: App, mut v: ui.View<Msg>, i: u64, k: u64, x: f32, y: f
         }
     }
     let s = e.selection()
-    let chosen = l.part == 0 && s.from <= f.from && s.to >= f.to && s.from < s.to
+    let chosen = l.part == e.at && s.from <= f.from && s.to >= f.to && s.from < s.to
     if chosen && !resizing {
         placed(mut v, id + 3000000000, x - 3.0, y - f.height - 3.0, w + 6.0, h + 6.0) { mut v =>
             v.rect("chosen", ui.Box { w: .Fixed { pt: w + 6.0 }, h: .Fixed { pt: h + 6.0 }, style: v.style(ui.Style { border_w: 2.0, border: .Some(app.ink(.Accent)), radius: 3.0 }) })
         }
     }
-    if l.part == 0 && (resizing || chosen || app.on_picture == .Some((i, k))) {
+    if (resizing || chosen || app.on_picture == .Some((i, k))) {
         placed(mut v, id + 1000000000, x + w - 8.0, y - f.height + h - 8.0, 16.0, 16.0) { mut v =>
             v.rect("corner", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 }, style: v.style(ui.Style { bg: .Some(app.ink(.Accent)), radius: 8.0, border_w: 2.0, border: .Some(app.ink(.Paper)) }) })
         }
@@ -211,11 +211,11 @@ priv fn draw_picture(app: App, mut v: ui.View<Msg>, i: u64, k: u64, x: f32, y: f
 /// A small copy of the picture that is dragged follows the pointer.
 priv fn draw_carried(app: App, mut v: ui.View<Msg>, from: u64) {
     let e = app.editor()
-    for l in e.page.laids { if l.part != 0 || l.kind != .Block { continue }; for f in l.frags {
+    for l in e.page.laids { if !e.is_own(l) { continue }; for f in l.frags {
         if f.kind != .Image || f.from != from { continue }
         let scale = std.num.min(1.0, 130.0 / std.num.max(f.w, f.height))
         let (w, h) = (f.w * scale, f.height * scale)
-        if app.pictures.get_view(picture_key(f.text, e.whole.parts[0].path)) is .Some(shown) {
+        if app.pictures.get_view(picture_key(f.text, e.own_path())) is .Some(shown) {
             placed(mut v, 3, app.hint_x + 12.0, app.hint_y + 12.0, w, h) { mut v => v.image_styled("carried", ui.Size { w, h }, shown.id, v.style(ui.Style { opacity: 0.75 })) }
         }
         return

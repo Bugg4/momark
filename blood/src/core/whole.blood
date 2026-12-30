@@ -60,14 +60,15 @@ pub struct Whole {
 
 pub fn note_key(part: u64, label: str) -> str { "$part $label" }
 
-pub fn read_whole(text: str, path: str, hole: Option<u64>, chapters: Map<str, str>) -> Whole {
+/// `hole` is the place of the cursor, in the part that is `current`: see `Block.hole`.
+pub fn read_whole(text: str, path: str, hole: Option<u64>, chapters: Map<str, str>, current: u64 = 0) -> Whole {
     let w = Whole {}
     let from = body_start(text)
     w.settings = read_settings(text[0..from].clone())
-    w.parts.push(read_part(text, path, from, hole))
+    w.parts.push(read_part(text, path, from, if current == 0 { hole } else { .None }))
     let chain: Vec<str> = [path_key(path)]
     let counter = Counter.new(w.settings.numbering)
-    follow(mut w, 0, mut chain, chapters, mut counter)
+    follow(mut w, 0, mut chain, chapters, mut counter, hole, current)
     number_notes(mut w)
     w
 }
@@ -85,7 +86,7 @@ pub fn read_part(text: str, path: str, from: u64, hole: Option<u64>) -> Part {
     Part { path: path.clone(), text: text.clone(), from, blocks: move blocks, inlines: move inlines, defs: move defs }
 }
 
-priv fn follow(mut w: Whole, part: u64, mut chain: Vec<str>, chapters: Map<str, str>, mut counter: Counter) {
+priv fn follow(mut w: Whole, part: u64, mut chain: Vec<str>, chapters: Map<str, str>, mut counter: Counter, hole: Option<u64>, current: u64) {
     for i in 0..w.parts[part].blocks.len() {
         let kind = w.parts[part].blocks[i].kind
         let is_note = false
@@ -125,7 +126,7 @@ priv fn follow(mut w: Whole, part: u64, mut chain: Vec<str>, chapters: Map<str, 
         if file is .Some(target) {
             next.path = target.clone()
             if chain.contains(path_key(target)) { next.problem = .Loop } else if chapters.lookup(target) is .Some(text) {
-                let read = read_part(text, target, body_start(text), .None)
+                let read = read_part(text, target, body_start(text), if child == current { hole } else { .None })
                 read.label = std.mem.take(mut next.label)
                 read.url = std.mem.take(mut next.url)
                 read.parent = part
@@ -138,7 +139,7 @@ priv fn follow(mut w: Whole, part: u64, mut chain: Vec<str>, chapters: Map<str, 
         w.steps.push(Step { kind: .Open, part: child, block: i })
         if open {
             chain.push(path_key(w.parts[child].path))
-            follow(mut w, child, mut chain, chapters, mut counter)
+            follow(mut w, child, mut chain, chapters, mut counter, hole, current)
             chain.truncate(chain.len() - 1)
         }
         w.steps.push(Step { kind: .Close, part: child, block: i })

@@ -58,12 +58,13 @@ pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) ->
         "wheel" => feed.push(.Wheel { x: numbers[0], y: numbers[1], dy: numbers[2] })
         "go" => { app.scroll_to(numbers[0]); app.prepare(); w.invalidate() }
         "wait" => std.sys.Clock.sleep(std.time.millis(numbers[0].to_i64()))
-        "text" => { let _ = try std.sys.Fs.write(rest, std.bytes.of_str(app.editor().text)) }
+        "text" => { let _ = try std.sys.Fs.write(rest, std.bytes.of_str(app.editor().document())) }
         // Of a Word file, to one with the same name and another ending.
         "convert" => {
             let made = try momark.docx.convert(std.sys.Fs.read(rest) ?? [])
             let _ = try std.sys.Fs.write("$rest.md", std.bytes.of_str(if made is .Ok(d) { d.text.clone() } else { "refused" }))
         }
+        "answer" => { app.run(.Answer(numbers[0].to_u64())); app.prepare(); w.invalidate() }
         // As another program would.
         "write" => { let to = rest.find(" ") ?? rest.len(); let _ = try std.sys.Fs.write(rest[0..to], std.bytes.of_str(rest[std.num.min(to + 1, rest.len())..rest.len()])) }
         "chosen" => { app.chosen([rest.clone()]); app.prepare(); w.invalidate() }
@@ -82,7 +83,7 @@ pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) ->
 priv fn command_named(name: str) -> Command {
     match name {
         "source" => .ToggleSource, "settings" => .Settings, "find" => .Find, "terminal" => .Terminal, "link" => .Link, "note" => .NoteAdd, "file" => .OpenMenu(.File)
-        "save" => .Save, "export" => .Export, "picture" => .Picture, "import" => .Import, "new" => .NewTab, "close" => .CloseActive, "english" => .Language(.En), "table" => .InsertTable
+        "save" => .Save, "saveas" => .SaveAs, "export" => .Export, "picture" => .Picture, "import" => .Import, "new" => .NewTab, "close" => .CloseActive, "english" => .Language(.En), "table" => .InsertTable
         "numbering" => .Category(2), "all" => .SelectAll, "justify" => .Justify(true), "georgia" => .Font("Liberation Serif"), "fonts" => .OpenMenu(.Fonts), "word" => .ImportWord, "closewindow" => .CloseWindow
         _ => .None
     }

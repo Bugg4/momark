@@ -41,7 +41,7 @@ pub fn App.drop_at(mut app: App, x: f32, y: f32, from: u64) -> (Drop, Option<ui.
     // Next to the whole list or quote.
     let block = if above { first } else { last }
     let line_y = l.y + l.h + 8.0
-    for own in e.page.laids { if own.kind == .Block && own.part == 0 && own.block == block { line_y = if above { own.y - 9.0 } else { own.y + own.h + 7.0 } } }
+    for own in e.page.laids { if e.is_own(own) && own.block == block { line_y = if above { own.y - 9.0 } else { own.y + own.h + 7.0 } } }
     let bar = ui.Rect { x: left, y: PAGE_TOP + line_y - e.scroll, w: width, h: 3.0 }
     (if above { .Above(block) } else { .Below(block) }, .Some(bar))
 }

@@ -2,11 +2,28 @@
 /// read from it again after each change, and the cursor is a place in it.
 namespace momark
 
-pub struct Change { pub from: u64, pub old: str, pub new: str, pub anchor: u64, pub head: u64, pub after_anchor: u64, pub after_head: u64, pub joins: bool = false }
+pub struct Change { pub from: u64, pub old: str, pub new: str, pub anchor: u64, pub head: u64, pub after_anchor: u64, pub after_head: u64, pub joins: bool = false
+    /// The chapter that changed; empty for the document itself.
+    pub file: str = ""
+    /// It was made somewhere else, as in another tab.
+    pub synced: bool = false
+}
 
+/// One file at a time is written in: the document, or one of its chapters where it is shown. All that
+/// edits works on `text`, and does not know which one it is.
 pub struct Editor {
     pub path: str = ""
+    /// Of the file that is written in.
     pub text: str = ""
+    /// The part that is written in, and its file; 0 and nothing for the document itself.
+    pub at: u64 = 0
+    pub file: str = ""
+    /// The text of the document while a chapter is written in.
+    pub root: str = ""
+    /// Files that were changed here, for the other tabs.
+    pub touched: Vec<str> = []
+    /// A text was changed from outside: it must be read again before anything else.
+    pub stale: bool = false
     pub chapters: Map<str, str> = Map.new()
     /// The selection goes from the anchor to the head, which is the cursor.
     pub anchor: u64 = 0
@@ -47,12 +64,114 @@ pub fn Editor.open(path: str, text: str) -> Editor {
     e
 }
 
-pub fn Editor.main(e: Editor) -> view Part from { e } { e.whole.parts[0] }
+/// The part that is written in.
+pub fn Editor.main(e: Editor) -> view Part from { e } { e.whole.parts[e.at] }
+pub fn Editor.document(e: Editor) -> view str from { e } { if e.at == 0 { e.text } else { e.root } }
+/// The file that is written in, for addresses relative to it.
+pub fn Editor.own_path(e: Editor) -> str { if e.at == 0 { e.path.clone() } else { e.file.clone() } }
 
 /// Read the text again.
 pub fn Editor.read(mut e: Editor) {
-    e.whole = read_whole(e.text, e.path, .Some(e.head), e.chapters)
+    e.stale = false
     e.fresh = false
+    if e.at > 0 { e.chapters.insert(e.file.clone(), e.text.clone()) }
+    let doc = e.document().to_owned()
+    e.whole = read_whole(doc, e.path, .Some(e.head), e.chapters, e.at)
+    if e.at == 0 || e.is_at(e.at) { return }
+    // The chapter is somewhere else now, or is not imported any more.
+    let found: u64 = 0
+    for i in 1..std.num.max(1, e.whole.parts.len()) { if found == 0 && e.is_at(i) { found = i } }
+    e.at = found
+    if found == 0 { e.text = e.root.clone(); e.file = ""; e.head = std.text.floor_char_boundary(e.text, std.num.min(e.head, e.text.len())); e.anchor = e.head; e.picked = .None }
+    let now = e.document().to_owned()
+    e.whole = read_whole(now, e.path, .Some(e.head), e.chapters, e.at)
+}
+
+priv fn Editor.is_at(e: Editor, part: u64) -> bool { part < e.whole.parts.len() && e.whole.parts[part].path == e.file && e.whole.parts[part].problem == .None }
+
+/// Write in another part from now on, from its start.
+pub fn Editor.go_in(mut e: Editor, part: u64) {
+    if part == e.at || part >= e.whole.parts.len() || e.whole.parts[part].problem != .None { return }
+    if e.at == 0 { e.root = e.text.clone() }
+    e.text = if part == 0 { e.root.clone() } else { e.whole.parts[part].text.clone() }
+    e.file = if part == 0 { "" } else { e.whole.parts[part].path.clone() }
+    e.at = part
+    e.go(e.whole.parts[part].from, false)
+    e.read()
+}
+
+/// Where a part is imported: its place in the document.
+pub fn Editor.outer_place(e: Editor, part: u64) -> u64 {
+    let at = part
+    let block: u64 = 0
+    while at > 0 {
+        for s in e.whole.steps { if s.kind == .Open && s.part == at { block = s.block } }
+        at = e.whole.parts[at].parent
+    }
+    if part == 0 { e.head } else { e.whole.parts[0].blocks[block].span.from }
+}
+/// Back to the document, with the cursor where the chapter is.
+pub fn Editor.leave(mut e: Editor) {
+    if e.at == 0 { return }
+    let place = e.outer_place(e.at)
+    e.go_in(0)
+    e.go(place, false)
+    e.read()
+}
+
+/// The text of a file was changed: here but not at the cursor (`mine`), or somewhere else. It must be
+/// read again before anything else is done.
+pub fn Editor.set_file(mut e: Editor, file: str, text: str, mine: bool) {
+    let old = if file == e.file { e.text.clone() } else if file.is_empty() { e.root.clone() } else { e.chapters.lookup(file) ?? "" }
+    if old == text { return }
+    let change = difference(old, text)
+    change.file = file.clone()
+    change.synced = !mine
+    let known = mine || file.is_empty()
+    for u in e.undo { if u.file == file { known = true } }
+    for u in e.redo { if u.file == file { known = true } }
+    let (from, gone, more) = (change.from, change.old.len(), change.new.len())
+    change.anchor = if file == e.file { e.anchor } else { from }
+    change.head = if file == e.file { e.head } else { from }
+    if file == e.file {
+        e.anchor = after_change(e.anchor, from, gone, more)
+        e.head = after_change(e.head, from, gone, more)
+        e.picked = .None
+        e.text = text.clone()
+    } else if file.is_empty() { e.root = text.clone() }
+    if !file.is_empty() { e.chapters.insert(file.clone(), text.clone()) }
+    change.after_anchor = if file == e.file { e.anchor } else { from }
+    change.after_head = if file == e.file { e.head } else { from }
+    if known {
+        // What is written in another tab is undone together.
+        let last = e.undo.len()
+        if !mine && last > 0 && e.undo[last - 1].synced && e.undo[last - 1].file == file {
+            let u = e.undo.pop() ?? Change { from: 0, old: "", new: "", anchor: 0, head: 0, after_anchor: 0, after_head: 0 }
+            let all = difference(splice(old, u.from, u.from + u.new.len(), u.old), text)
+            change.from = all.from; change.old = all.old.clone(); change.new = all.new.clone()
+            change.anchor = u.anchor; change.head = u.head
+        }
+        e.undo.push(move change)
+        e.redo.clear()
+    }
+    if mine { e.touched.push(file.clone()) }
+    e.version += 1
+    e.fresh = false
+    e.stale = true
+}
+pub fn Editor.wake(mut e: Editor) { if e.stale { e.read() } }
+
+priv fn after_change(at: u64, from: u64, gone: u64, more: u64) -> u64 { if at <= from { at } else if at >= from + gone { at - gone + more } else { from } }
+
+/// The smallest change from a text to another.
+priv fn difference(before: str, after: str) -> Change {
+    let from: u64 = 0
+    while from < before.len() && from < after.len() && before.byte(from) == after.byte(from) { from += 1 }
+    while !before.is_char_boundary(from) || !after.is_char_boundary(from) { from -= 1 }
+    let same: u64 = 0
+    while before.len() - same > from && after.len() - same > from && before.byte(before.len() - same - 1) == after.byte(after.len() - same - 1) { same += 1 }
+    while !before.is_char_boundary(before.len() - same) || !after.is_char_boundary(after.len() - same) { same -= 1 }
+    Change { from, old: before[from..before.len() - same].clone(), new: after[from..after.len() - same].clone(), anchor: 0, head: 0, after_anchor: 0, after_head: 0 }
 }
 
 pub fn Editor.selection(e: Editor) -> Span { Span { from: std.num.min(e.anchor, e.head), to: std.num.max(e.anchor, e.head) } }
@@ -64,7 +183,8 @@ pub fn Editor.replace(mut e: Editor, from: u64, to: u64, with: str, caret: u64, 
 }
 
 pub fn Editor.replace_selecting(mut e: Editor, from: u64, to: u64, with: str, anchor: u64, head: u64, joins: bool = false) {
-    let change = Change { from, old: e.text[from..to].clone(), new: with.clone(), anchor: e.anchor, head: e.head, after_anchor: anchor, after_head: head, joins }
+    let change = Change { from, old: e.text[from..to].clone(), new: with.clone(), anchor: e.anchor, head: e.head, after_anchor: anchor, after_head: head, joins, file: e.file.clone() }
+    if e.touched.is_empty() || e.touched[e.touched.len() - 1] != e.file { e.touched.push(e.file.clone()) }
     e.text = splice(e.text, from, to, with)
     e.redo.clear()
     e.version += 1
@@ -73,7 +193,7 @@ pub fn Editor.replace_selecting(mut e: Editor, from: u64, to: u64, with: str, an
     if joins && e.undo.len() > 0 {
         let last = e.undo.len() - 1
         let u = e.undo[last]
-        if u.joins && change.old.is_empty() && u.from + u.new.len() == from && u.after_head == change.head && change.new != " " && change.new.len() < 8 {
+        if u.joins && u.file == change.file && change.old.is_empty() && u.from + u.new.len() == from && u.after_head == change.head && change.new != " " && change.new.len() < 8 {
             e.undo[last].new.push(change.new)
             e.undo[last].after_anchor = anchor
             e.undo[last].after_head = head
@@ -103,29 +223,41 @@ pub fn Editor.join_last(mut e: Editor, since: u64) {
         anchor = u.anchor
         head = u.head
     }
-    let from: u64 = 0
-    while from < before.len() && from < e.text.len() && before.byte(from) == e.text.byte(from) { from += 1 }
-    while !before.is_char_boundary(from) || !e.text.is_char_boundary(from) { from -= 1 }
-    let same: u64 = 0
-    while before.len() - same > from && e.text.len() - same > from && before.byte(before.len() - same - 1) == e.text.byte(e.text.len() - same - 1) { same += 1 }
-    while !before.is_char_boundary(before.len() - same) || !e.text.is_char_boundary(e.text.len() - same) { same -= 1 }
-    e.undo.push(Change { from, old: before[from..before.len() - same].clone(), new: e.text[from..e.text.len() - same].clone(), anchor, head, after_anchor, after_head })
+    let change = difference(before, e.text)
+    change.anchor = anchor; change.head = head; change.after_anchor = after_anchor; change.after_head = after_head
+    change.file = e.file.clone()
+    e.undo.push(move change)
+}
+
+/// Put back a piece of a file, going there.
+priv fn Editor.put(mut e: Editor, file: str, from: u64, to: u64, with: str, anchor: u64, head: u64) {
+    if e.stale { e.read() }
+    if file != e.file {
+        let part: Option<u64> = if file.is_empty() { .Some(0) } else { .None }
+        for i in 1..std.num.max(1, e.whole.parts.len()) { if part.is_none() && e.whole.parts[i].path == file && e.whole.parts[i].problem == .None { part = .Some(i) } }
+        if part is .Some(p) { e.go_in(p) } else {
+            // It is not imported any more, but its text is still known.
+            let text = e.chapters.lookup(file) ?? ""
+            if to <= text.len() { e.chapters.insert(file.clone(), splice(text, from, to, with)); e.touched.push(file.clone()) }
+            return
+        }
+    }
+    e.text = splice(e.text, from, to, with)
+    e.anchor = anchor
+    e.head = head
+    e.touched.push(file.clone())
 }
 
 pub fn Editor.undo_last(mut e: Editor) -> bool {
     let u = e.undo.pop() catch { NotFound { .. } => return false }
-    e.text = splice(e.text, u.from, u.from + u.new.len(), u.old)
-    e.anchor = u.anchor
-    e.head = u.head
+    e.put(u.file, u.from, u.from + u.new.len(), u.old, u.anchor, u.head)
     e.redo.push(move u)
     e.after_history()
     true
 }
 pub fn Editor.redo_last(mut e: Editor) -> bool {
     let u = e.redo.pop() catch { NotFound { .. } => return false }
-    e.text = splice(e.text, u.from, u.from + u.old.len(), u.new)
-    e.anchor = u.after_anchor
-    e.head = u.after_head
+    e.put(u.file, u.from, u.from + u.old.len(), u.new, u.after_anchor, u.after_head)
     e.undo.push(move u)
     e.after_history()
     true

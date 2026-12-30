@@ -166,7 +166,8 @@ priv fn lay_chapter_head(mut set: Setter, w: Whole, part: u64, look: Look, words
         let edit = label(mut set, words.edit, 0.0, base, 13.0, UI_REGULAR, .Accent, .EditPart(part))
         edit.x = look.width - edit.w
         out.frags.push(move edit)
-        if is_blank(p.text[p.from..p.text.len()]) {
+        // While it is written in, there is an empty line instead.
+        if is_blank(p.text[p.from..p.text.len()]) && p.blocks.is_empty() {
             out.frags.push(label(mut set, words.blank, 0.0, 34.0 + base_in(15.6, DOC, 28.0), 15.6, DOC, .Muted))
             out.h += 28.0
         }

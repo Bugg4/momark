@@ -3,7 +3,7 @@ namespace momark
 
 pub fn App.start_tab(mut app: App, path: str, loaded: Loaded, opener: u64 = 0) -> Tab needs { std.sys.Fs } {
     let editor = Editor.open(path, loaded.text)
-    editor.chapters = load_chapters(loaded.text, path)
+    editor.chapters = load_chapters(loaded.text, path, app.live())
     editor.read()
     let tab = Tab { id: app.next_id, editor: move editor, saved: loaded.text.clone(), crlf: loaded.crlf, bom: loaded.bom, modified: loaded.modified, opener }
     app.next_id += 1
@@ -12,6 +12,7 @@ pub fn App.start_tab(mut app: App, path: str, loaded: Loaded, opener: u64 = 0) -
 
 pub fn App.select(mut app: App, index: u64) {
     if index >= app.tabs.len() { return }
+    app.tabs[index].editor.wake()
     if index != app.active { app.dialog = .None; app.finding = false; app.marks.clear(); app.flash.clear() }
     app.active = index
     app.menu = .None
@@ -38,6 +39,23 @@ pub fn App.open_path(mut app: App, path: str, beside: bool = false) needs { std.
         return
     }
     app.remember(path)
+    // It may have been changed where it is imported.
+    let loose: Option<u64> = .None
+    for k in 0..app.loose.len() { if path_key(app.loose[k].path) == path_key(path) { loose = .Some(k) } }
+    if loose is .Some(k) {
+        let l = app.loose[k]
+        let own = Loaded { text: l.saved.clone(), crlf: l.crlf, bom: l.bom, modified: l.modified }
+        let text = l.text.clone()
+        let tab = app.start_tab(path, own, if beside && app.tabs.len() > 0 { app.tab().id } else { 0 })
+        tab.editor = Editor.open(path, text)
+        tab.editor.chapters = load_chapters(text, path, app.live())
+        tab.editor.read()
+        let _ = try app.loose.remove(k)
+        let at = if beside { std.num.min(app.active + 1, app.tabs.len()) } else { app.tabs.len() }
+        let _ = try app.tabs.insert(at, move tab)
+        app.select(at)
+        return
+    }
     if app.tabs.len() > 0 && app.tab().blank() {
         let tab = app.start_tab(path, loaded)
         app.tabs[app.active] = move tab
@@ -70,7 +88,7 @@ pub fn App.write_session(mut app: App) needs { std.sys.Fs } {
         let t = app.tabs[i]
         if t.blank() { continue }
         if i == app.active { active = tabs.len() }
-        tabs.push(SavedTab { path: t.editor.path.clone(), draft: if t.editor.path.is_empty() { t.editor.text.clone() } else { "" }, cursor: t.editor.head, scroll: t.editor.scroll.to_u64() })
+        tabs.push(SavedTab { path: t.editor.path.clone(), draft: if t.editor.path.is_empty() { t.editor.document().to_owned() } else { "" }, cursor: t.editor.outer_place(t.editor.at), scroll: t.editor.scroll.to_u64() })
     }
     app.session.tabs = move tabs
     app.session.active = active
@@ -131,6 +149,7 @@ priv fn App.ask_file(mut app: App, title: Say, start: str, kind: FileKind, askin
 
 /// Save the document on screen, then go on with what needed it.
 pub fn App.save(mut app: App, as_new: bool, then: Then) needs { std.sys.Fs, std.sys.Env, Chooser, Metrics, ui.WindowHost } {
+    app.spread()
     let path = app.editor().path.clone()
     if path.is_empty() || as_new {
         let start = if path.is_empty() { "${app.home()}/${app.suggested_name()}" } else { path.clone() }
@@ -138,19 +157,120 @@ pub fn App.save(mut app: App, as_new: bool, then: Then) needs { std.sys.Fs, std.
         return
     }
     // Changes made by other programs are never replaced without asking.
-    let now = modified_at(path) ?? app.tab().modified
-    if now != app.tab().modified {
+    if app.conflict(app.active) is .Some(name) {
         app.asking = .Overwrite { tab: app.tab().id, then: then.clone() }
-        app.dialog = .Message { title: app.with(.ChangedTitle, "name", base_name(path)), detail: app.t(.ChangedDetail), buttons: [app.t(.Overwrite), app.t(.Cancel)] }
+        app.dialog = .Message { title: app.with(.ChangedTitle, "name", name), detail: app.t(.ChangedDetail), buttons: [app.t(.Overwrite), app.t(.Cancel)] }
         return
     }
-    if app.write(app.active, path) { app.go_on(then) }
+    if app.write_all(app.active, path) { app.go_on(then) }
+}
+
+/// What a tab shows and is not saved: `(true, i)` for a chapter without a tab, `(false, i)` for one with it.
+priv fn App.changed_chapters(app: App, index: u64) -> Vec<(bool, u64)> {
+    let out: Vec<(bool, u64)> = []
+    let t = app.tabs[index]
+    let keys: Set<str> = Set.new()
+    for key in t.editor.chapters.keys_view() { let _ = keys.insert(path_key(key)) }
+    for i in 0..app.loose.len() { if app.loose[i].dirty() && (app.loose[i].owner == t.id || keys.contains(path_key(app.loose[i].path))) { out.push((true, i)) } }
+    for i in 0..app.tabs.len() { if i != index && !app.tabs[i].editor.path.is_empty() && keys.contains(path_key(app.tabs[i].editor.path)) && app.tabs[i].dirty() { out.push((false, i)) } }
+    out
+}
+/// Something of what a tab shows is not saved.
+pub fn App.unsaved(app: App, index: u64) -> bool { app.tabs[index].dirty() || app.changed_chapters(index).len() > 0 }
+/// Closing a tab would lose something.
+priv fn App.would_lose(app: App, index: u64) -> bool {
+    if app.tabs[index].dirty() { return true }
+    for c in app.changed_chapters(index) { if c.0 { return true } }
+    false
+}
+
+/// The name of a file that another program has changed too.
+priv fn App.conflict(app: App, index: u64) -> Option<str> needs { std.sys.Fs } {
+    let t = app.tabs[index]
+    if (modified_at(t.editor.path) ?? t.modified) != t.modified { return .Some(base_name(t.editor.path)) }
+    for c in app.changed_chapters(index) {
+        let (path, modified) = if c.0 { (app.loose[c.1].path.clone(), app.loose[c.1].modified) } else { (app.tabs[c.1].editor.path.clone(), app.tabs[c.1].modified) }
+        if (modified_at(path) ?? modified) != modified { return .Some(base_name(path)) }
+    }
+    .None
+}
+
+/// Save a document and the chapters that were changed, which are part of what it shows.
+priv fn App.write_all(mut app: App, index: u64, path: str) -> bool needs { std.sys.Fs } {
+    for c in app.changed_chapters(index) {
+        if c.0 {
+            if !app.write_loose(c.1) { app.tell(app.t(.SaveFailed), app.loose[c.1].path); return false }
+        } else { let own = app.tabs[c.1].editor.path.clone(); if !app.write(c.1, own) { return false } }
+    }
+    app.write(index, path)
+}
+priv fn App.write_loose(mut app: App, index: u64) -> bool needs { std.sys.Fs } {
+    let l = app.loose[index]
+    let done = try save_file(l.path, l.text, l.crlf, l.bom)
+    let .Ok(modified) = done else { return false }
+    let text = app.loose[index].text.clone()
+    app.loose[index].saved = move text
+    app.loose[index].modified = modified
+    app.loose[index].due = 0
+    true
+}
+/// The same for those of a tab, without asking anything.
+pub fn App.autosave_loose(mut app: App, index: u64) needs { std.sys.Fs } {
+    if app.asking != .None { return }
+    let good = (modified_at(app.loose[index].path) ?? 0) == app.loose[index].modified && app.write_loose(index)
+    app.loose[index].due = 0
+    if !good && !app.autosave_failed { app.autosave_failed = true; app.say(app.t(.AutosaveFailed)) }
+}
+
+/// Texts that are not in their files yet.
+priv fn App.live(app: App) -> Map<str, str> {
+    let out: Map<str, str> = Map.new()
+    for l in app.loose { if l.dirty() { out.insert(path_key(l.path), l.text.clone()) } }
+    for t in app.tabs { if !t.editor.path.is_empty() && t.dirty() { out.insert(path_key(t.editor.path), t.editor.document().to_owned()) } }
+    out
+}
+
+/// What was changed in this tab changes wherever the same files are open or shown.
+pub fn App.spread(mut app: App) needs { std.sys.Fs } {
+    if app.active >= app.tabs.len() { return }
+    let i = app.active
+    let files = move std.mem.take(mut app.tabs[i].editor.touched)
+    if files.is_empty() { return }
+    let done: Set<str> = Set.new()
+    for f in files {
+        if !done.insert(f.clone()) { continue }
+        let e = app.tabs[i].editor
+        let path = if f.is_empty() { e.path.clone() } else { f.clone() }
+        if path.is_empty() { continue }
+        let text = if f.is_empty() { e.document().to_owned() } else { e.chapters.lookup(f) ?? "" }
+        let key = path_key(path)
+        let has_tab = f.is_empty()
+        for j in 0..app.tabs.len() {
+            if j == i { continue }
+            if !app.tabs[j].editor.path.is_empty() && path_key(app.tabs[j].editor.path) == key { has_tab = true; app.tabs[j].editor.set_file("", text, false) }
+            let names: Vec<str> = [k.clone() for k in app.tabs[j].editor.chapters.keys_view() if path_key(k) == key]
+            for name in names { app.tabs[j].editor.set_file(name, text, false) }
+        }
+        if has_tab { continue }
+        let known = false
+        for l in mut app.loose { if path_key(l.path) == key { l.text = text.clone(); known = true } }
+        if known { continue }
+        let read = try load_file(path)
+        let loaded = if read is .Ok(l) { Loaded { text: l.text.clone(), crlf: l.crlf, bom: l.bom, modified: l.modified } } else { Loaded { text: "", crlf: std.os.windows() } }
+        // Another program may have changed it since it was read: then the time cannot be the right one.
+        let before = text.clone()
+        let undo = app.tabs[i].editor.undo
+        if undo.len() > 0 && undo[undo.len() - 1].file == f { let u = undo[undo.len() - 1]; before = splice(text, u.from, u.from + u.new.len(), u.old) }
+        let same = before == loaded.text || text == loaded.text || undo.is_empty() || undo[undo.len() - 1].file != f
+        app.loose.push(Loose { path: move path, text: move text, saved: loaded.text.clone(), crlf: loaded.crlf, bom: loaded.bom, modified: if same { loaded.modified } else { 0 }, owner: app.tabs[i].id })
+    }
 }
 
 priv fn App.write(mut app: App, index: u64, path: str) -> bool needs { std.sys.Fs } {
     let old = app.tabs[index].editor.path.clone()
+    if !old.is_empty() && path_key(old) != path_key(path) { app.tabs[index].editor.leave() }
     let moved = !old.is_empty() && path_key(old) != path_key(path)
-    let text = if moved { rebase(app.tabs[index].editor.text, old, path) } else { app.tabs[index].editor.text.clone() }
+    let text = if moved { rebase(app.tabs[index].editor.text, old, path) } else { app.tabs[index].editor.document().to_owned() }
     let done = try save_file(path, text, app.tabs[index].crlf, app.tabs[index].bom)
     let .Ok(modified) = done else { app.tell(app.t(.SaveFailed), path); return false }
     if moved || old.is_empty() {
@@ -161,6 +281,8 @@ priv fn App.write(mut app: App, index: u64, path: str) -> bool needs { std.sys.F
     app.tabs[index].modified = modified
     app.tabs[index].due = 0
     app.autosave_failed = false
+    // What is written from now on is not the same change as what was saved.
+    for t in mut app.tabs { let n = t.editor.undo.len(); if n > 0 { t.editor.undo[n - 1].joins = false } }
     app.remember(path)
     app.reload_chapters()
     true
@@ -172,7 +294,7 @@ pub fn App.autosave(mut app: App, index: u64) needs { std.sys.Fs } {
     if path.is_empty() || !app.tabs[index].dirty() || app.asking != .None { return }
     let good = false
     if (modified_at(path) ?? 0) == app.tabs[index].modified {
-        let text = app.tabs[index].editor.text.clone()
+        let text = app.tabs[index].editor.document().to_owned()
         let done = try save_file(path, text, app.tabs[index].crlf, app.tabs[index].bom)
         if done is .Ok(modified) { app.tabs[index].saved = move text; app.tabs[index].modified = modified; good = true }
     }
@@ -183,31 +305,35 @@ pub fn App.autosave(mut app: App, index: u64) needs { std.sys.Fs } {
 
 /// Read the chapters again, in all tabs: one of them may be what was just saved.
 pub fn App.reload_chapters(mut app: App) needs { std.sys.Fs } {
+    // Those that are saved are as in their files.
+    let kept: Vec<Loose> = []
+    for l in move std.mem.take(mut app.loose) { if l.dirty() || (modified_at(l.path) ?? 0) == l.modified { kept.push(move l) } }
+    app.loose = move kept
+    let live = app.live()
     for i in 0..app.tabs.len() {
-        let chapters = load_chapters(app.tabs[i].editor.text, app.tabs[i].editor.path)
-        let same = chapters.len() == app.tabs[i].editor.chapters.len()
-        for key in chapters.keys_view() { if same && chapters.lookup(key) != app.tabs[i].editor.chapters.lookup(key) { same = false } }
-        if same { continue }
-        app.tabs[i].editor.chapters = move chapters
-        app.tabs[i].editor.read()
+        let chapters = load_chapters(app.tabs[i].editor.document(), app.tabs[i].editor.path, live)
+        let names: Vec<str> = [k.clone() for k in chapters.keys_view()]
+        for name in names {
+            let text = chapters.lookup(name) ?? ""
+            if app.tabs[i].editor.chapters.contains(name) { app.tabs[i].editor.set_file(name, text, false) } else { app.tabs[i].editor.chapters.insert(name.clone(), text); app.tabs[i].editor.stale = true }
+        }
+        let gone: Vec<str> = [k.clone() for k in app.tabs[i].editor.chapters.keys_view() if !chapters.contains(k)]
+        for name in gone { let _ = app.tabs[i].editor.chapters.remove(name); app.tabs[i].editor.stale = true; if app.tabs[i].editor.file == name { app.tabs[i].editor.leave() } }
+        if i == app.active { app.tabs[i].editor.wake() }
     }
 }
 
-/// Other programs may have changed the document or its chapters.
+/// Other programs may have changed the documents or their chapters.
 pub fn App.check_files(mut app: App) needs { std.sys.Fs } {
-    let i = app.active
-    let path = app.tabs[i].editor.path.clone()
-    if path.is_empty() { return }
-    if !app.tabs[i].dirty() && (modified_at(path) ?? app.tabs[i].modified) != app.tabs[i].modified {
+    app.spread()
+    for i in 0..app.tabs.len() {
+        let path = app.tabs[i].editor.path.clone()
+        if path.is_empty() || app.tabs[i].dirty() || (modified_at(path) ?? app.tabs[i].modified) == app.tabs[i].modified { continue }
         let read = try load_file(path)
         if read is .Ok(loaded) {
             app.tabs[i].modified = loaded.modified
-            if loaded.text != app.tabs[i].editor.text {
-                let head = std.text.floor_char_boundary(loaded.text, std.num.min(app.tabs[i].editor.head, loaded.text.len()))
-                let n = app.tabs[i].editor.text.len()
-                app.tabs[i].editor.replace(0, n, loaded.text, head)
-                app.tabs[i].saved = loaded.text.clone()
-            }
+            app.tabs[i].editor.set_file("", loaded.text, false)
+            app.tabs[i].saved = loaded.text.clone()
         }
     }
     app.reload_chapters()
@@ -237,7 +363,7 @@ priv fn App.when_saved(mut app: App, then: Then) needs { std.sys.Fs, std.sys.Env
 pub fn App.close_tabs(mut app: App, tabs: Vec<u64>, all: bool) {
     for id in tabs {
         let .Some(i) = app.index_of(id) else { continue }
-        if !app.tabs[i].dirty() { continue }
+        if !app.would_lose(i) { continue }
         app.select(i)
         app.asking = .CloseTabs { tabs: tabs.clone(), all }
         app.dialog = .Message { title: app.with(.UnsavedTitle, "name", app.name_of(app.tabs[i])), detail: app.t(.UnsavedDetail), buttons: [app.t(.Save), app.t(.DontSave), app.t(.Cancel)] }
@@ -267,15 +393,21 @@ priv fn App.answer(mut app: App, button: u64) needs { std.sys.Fs, std.sys.Env, C
             if button == 1 {
                 // The text goes, also from what is remembered.
                 let i = app.active
-                if app.tabs[i].editor.path.is_empty() { app.tabs[i].editor = Editor.open("", "") } else { app.tabs[i].editor.text = app.tabs[i].saved.clone(); app.tabs[i].editor.read() }
-                app.tabs[i].saved = app.tabs[i].editor.text.clone()
+                let path = app.tabs[i].editor.path.clone()
+                let text = if path.is_empty() { "" } else { app.tabs[i].saved.clone() }
+                let lost = app.changed_chapters(i)
+                app.tabs[i].editor = Editor.open(path, text)
+                app.tabs[i].saved = move text
+                let n = lost.len()
+                while n > 0 { n -= 1; if lost[n].0 { let _ = try app.loose.remove(lost[n].1) } }
+                app.reload_chapters()
                 app.close_tabs(tabs, all)
             }
         }
         .Overwrite { tab, then } => {
             if button == 0 && app.index_of(tab) is .Some(i) {
                 let path = app.tabs[i].editor.path.clone()
-                if app.write(i, path) { app.go_on(then) }
+                if app.write_all(i, path) { app.go_on(then) }
             }
         }
         .SaveFirst { then } => if button == 0 { app.save(false, then) }
@@ -295,11 +427,11 @@ pub fn App.chosen(mut app: App, files: Vec<str>) needs { std.sys.Fs, std.sys.Env
         .SaveTo { tab, then } => {
             let .Some(i) = app.index_of(tab) else { return }
             let path = if is_markdown(files[0]) { files[0].clone() } else { "${files[0]}.md" }
-            if app.write(i, path) { app.go_on(then) }
+            if app.write_all(i, path) { app.go_on(then) }
         }
         .ExportTo => app.export(if is_markdown(files[0]) { files[0].clone() } else { "${files[0]}.md" })
         .PickChapters => {
-            let own = app.editor().path.clone()
+            let own = app.editor().own_path()
             let lines: Vec<str> = []
             for f in files {
                 if path_key(f) == path_key(own) { app.say(app.t(.ImportSelf)); continue }
@@ -312,7 +444,7 @@ pub fn App.chosen(mut app: App, files: Vec<str>) needs { std.sys.Fs, std.sys.Env
             if !app.editor().source { app.tabs[app.active].editor.picked = app.editor().block_at(app.editor().head) }
         }
         .PickPicture => {
-            let own = app.editor().path.clone()
+            let own = app.editor().own_path()
             app.tabs[app.active].editor.insert_pictures([Picture { url: encode_url(relative_from(own, files[0])), alt: stem(files[0]), span: Span {} }])
         }
         .WordTo { source } => app.convert_to(source, if is_markdown(files[0]) { files[0].clone() } else { "${files[0]}.md" })
@@ -336,7 +468,7 @@ priv fn App.export(mut app: App, target: str) needs { std.sys.Fs } {
 /// Pasted pictures are stored in an "images" folder next to the document.
 priv fn App.paste_picture(mut app: App) needs { std.sys.Fs, Chooser } {
     let .Some(bytes) = Chooser.copied_picture() else { return }
-    let path = app.editor().path.clone()
+    let path = app.editor().own_path()
     let folder = std.path.join(folder_of(path), "images").clone()
     let n: u64 = 1
     while file_exists("$folder/${stem(path)}-$n.png") { n += 1 }
@@ -349,7 +481,7 @@ priv fn App.paste_picture(mut app: App) needs { std.sys.Fs, Chooser } {
     app.tabs[app.active].editor.insert_pictures([Picture { url: encode_url(relative_from(path, file)), alt: stem(file), span: Span {} }])
 }
 
-pub fn App.open_link(mut app: App, url: str, from: str) needs { std.sys.Fs, Chooser } {
+pub fn App.open_link(mut app: App, url: str, from: str) needs { std.sys.Fs, Chooser, Metrics } {
     let low = lower(url)
     if low.starts_with("http://") || low.starts_with("https://") || low.starts_with("mailto:") { Chooser.open_url(url); return }
     if byte_at(url, 0) == '#' {
@@ -369,7 +501,7 @@ pub fn App.open_link(mut app: App, url: str, from: str) needs { std.sys.Fs, Choo
 }
 
 /// Scroll to an entry of the contents, and light it up.
-pub fn App.reveal(mut app: App, entry: u64) {
+pub fn App.reveal(mut app: App, entry: u64) needs { Metrics } {
     if entry >= app.editor().whole.entries.len() { return }
     let e = app.editor().whole.entries[entry]
     let (part, block) = (e.part, e.block)
@@ -387,14 +519,17 @@ pub fn App.reveal(mut app: App, entry: u64) {
         for laid in app.editor().page.laids { if laid.origin <= place && place <= laid.origin + 100000 && laid.lines.len() > 0 && laid.lines[laid.lines.len() - 1].to >= place { app.scroll_to(laid.y); break } }
         return
     }
+    app.tabs[app.active].editor.go_in(part)
+    app.refresh()
+    let block = app.editor().whole.entries[entry].block
     let found: Option<u64> = .None
-    for i in 0..app.editor().page.laids.len() { let l = app.editor().page.laids[i]; if l.part == part && l.block == block && l.kind == .Block { found = .Some(i); break } }
+    for i in 0..app.editor().page.laids.len() { let l = app.editor().page.laids[i]; if l.part == part && l.block == block && is_text(l) { found = .Some(i); break } }
     let .Some(i) = found else { return }
     let y = app.editor().page.laids[i].y
     app.scroll_to(y)
     app.light_up(i)
-    if part == 0 {
-        let b = app.editor().whole.parts[0].blocks[block]
+    if app.editor().at == part {
+        let b = app.editor().main().blocks[block]
         if b.lines.len() > 0 { let at = b.lines[b.lines.len() - 1].to; app.tabs[app.active].editor.go(at, false) }
     }
 }
@@ -409,8 +544,10 @@ pub fn App.light_up(mut app: App, laid: u64) {
 }
 
 /// From a number in the text to its note, and from one in the list to the text.
-pub fn App.follow_note(mut app: App, part: u64, label: str, to_text: bool) {
+pub fn App.follow_note(mut app: App, part: u64, label: str, to_text: bool) needs { Metrics } {
     let i = app.active
+    app.tabs[i].editor.go_in(part)
+    app.refresh()
     let found: Option<(u64, u64)> = .None
     for n in 0..app.tabs[i].editor.page.laids.len() {
         let laid = app.tabs[i].editor.page.laids[n]
@@ -444,7 +581,7 @@ pub fn App.follow_note(mut app: App, part: u64, label: str, to_text: bool) {
         for l in laid.lines { marks.push(Mark { laid: place.0, x: l.x - 3.0, y: l.y, w: l.w + 6.0, h: l.h }) }
         if laid.lines.len() > 0 { caret = .Some(laid.lines[laid.lines.len() - 1].to) }
     }
-    if part == 0 && caret is .Some(at) { app.tabs[i].editor.go(at, false) }
+    if caret is .Some(at) { app.tabs[i].editor.go(at, false) }
     let seen = app.tabs[i].editor.scroll
     let top = PAGE_TOP + y
     if top < seen + 20.0 || top > seen + app.area_h() - 80.0 { app.scroll_to(y - app.area_h() / 3.0) }
@@ -455,14 +592,12 @@ pub fn App.follow_note(mut app: App, part: u64, label: str, to_text: bool) {
 // Settings of the document
 
 pub fn App.set_settings(mut app: App, settings: DocSettings) {
-    let e = app.editor()
-    let from = e.main().from
-    let front = write_settings(e.text[0..from].clone(), settings)
-    let shift_by = front.len().to_i64() - from.to_i64()
-    let anchor = (e.anchor.to_i64() + shift_by).to_u64()
-    let head = (e.head.to_i64() + shift_by).to_u64()
-    if front == e.text[0..from] { return }
-    app.tabs[app.active].editor.replace_selecting(0, from, front, anchor, head)
+    // Always those of the document, also while a chapter is written in.
+    let text = app.editor().document().to_owned()
+    let from = app.editor().whole.parts[0].from
+    let front = write_settings(text[0..from].clone(), settings)
+    app.tabs[app.active].editor.set_file("", "$front${text[from..text.len()]}", true)
+    app.tabs[app.active].editor.wake()
 }
 
 // Finding
@@ -530,8 +665,9 @@ priv fn App.select_mark(mut app: App) needs { Metrics } {
     let i = app.active
     let (a, b) = (app.marks[app.mark][0], app.marks[app.mark][app.marks[app.mark].len() - 1])
     let laid = app.editor().page.laids[a.laid]
-    if !app.editor().is_own(laid) { return }
-    let (y, slide) = (laid.y, app.editor().slide_of(laid))
+    if !is_text(laid) { return }
+    let (y, slide, part) = (laid.y, app.editor().slide_of(laid), laid.part)
+    app.tabs[i].editor.go_in(part)
     let .Some(from) = app.tabs[i].editor.place_near(a.x - slide, y + a.y + a.h / 2.0, mut app.set) else { return }
     let .Some(to) = app.tabs[i].editor.place_near(b.x + b.w - slide, y + b.y + b.h / 2.0, mut app.set) else { return }
     app.tabs[i].editor.go(from, false)
@@ -717,7 +853,7 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
         .CloseMenu | .None => { follow = false }
         .OpenLinkAt => {
             let e = app.editor()
-            if e.link_at(e.head) is .Some(f) { let url = e.main().inlines[f.0][f.1].links[f.2].url.clone(); let from = e.path.clone(); app.open_link(url, from) }
+            if e.link_at(e.head) is .Some(f) { let url = e.main().inlines[f.0][f.1].links[f.2].url.clone(); let from = e.own_path(); app.open_link(url, from) }
         }
         .Import => app.when_saved(.Chapters)
         .Picture => app.when_saved(.Picture)
@@ -736,7 +872,7 @@ priv fn start_window(path: str) needs { std.sys.Process } {
 }
 
 /// Commands that change the formatted text.
-priv fn App.edit(mut app: App, command: Command) {
+priv fn App.edit(mut app: App, command: Command) needs { Metrics } {
     let i = app.active
     match command {
         .Format(style) => app.tabs[i].editor.toggle(style)
@@ -770,14 +906,14 @@ priv fn App.edit(mut app: App, command: Command) {
             let found = app.editor().note_text(label)
             if found is .Some(note) {
                 // One with several paragraphs is changed where it is listed.
-                if note.0.contains("\n") { app.follow_note(0, label, false); return }
+                if note.0.contains("\n") { app.follow_note(app.editor().at, label, false); return }
                 app.field_a = note.0.clone()
                 app.dialog = .Note { label: label.clone() }
                 app.focus = .Some(ui.key(ROOT).child("dialog").child("box").child("a"))
             }
         }
         .NoteRemove(label) => app.tabs[i].editor.remove_note(label)
-        .RemoveChapter(block) => app.tabs[i].editor.remove_block(block)
+        .RemoveChapter(block) => if app.editor().at == 0 { app.tabs[i].editor.remove_block(block) }
         .Omit(block) => app.tabs[i].editor.toggle_comment(block, 1)
         .Unnumber(block) => app.tabs[i].editor.toggle_comment(block, 2)
         .PictureLabel(at) => if app.picture_from(at) is .Some(p) { app.field_a = p.alt.clone(); app.dialog = .Label { at }; app.focus = .Some(ui.key(ROOT).child("dialog").child("box").child("a")) }
@@ -812,6 +948,7 @@ priv fn App.submit(mut app: App) {
 priv fn App.show_source(mut app: App, on: bool) needs { Metrics } {
     let i = app.active
     if app.tabs[i].editor.source == on { return }
+    if on { app.tabs[i].editor.leave(); app.refresh() }
     let top = app.cursor_top()
     app.tabs[i].editor.source = on
     app.tabs[i].editor.page = Page {}

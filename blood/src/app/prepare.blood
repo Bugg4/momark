@@ -44,7 +44,7 @@ pub fn App.prepare(mut app: App) needs { Metrics } {
 priv fn make_ghosts(e: Editor, mut set: Setter, mut out: Vec<Ghost>) needs { Metrics } {
     let .Some(f) = e.line_of(e.head) else { return }
     let l = e.page.laids[f.0]
-    if l.kind != .Block { return }
+    if !is_text(l) { return }
     let b = e.main().blocks[l.block]
     if b.kind == .Heading {
         let size = l.frags_size(e.look.size * 1.5)

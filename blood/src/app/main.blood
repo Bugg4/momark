@@ -89,7 +89,7 @@ fn live(mut app: App, mut sh: ui.Window) -> u8 needs { std.os.Libc, std.sys.Stdi
             let _ = sh.set_ui_scale((scale * 1000.0).to_u64())
         }
         if housekeeping(mut app, mut sh, mut shells) { w.invalidate() }
-        let name = "${if app.tab().dirty() { "• " } else { "" }}${app.name_of(app.tab())} – MoMark"
+        let name = "${if app.unsaved(app.active) { "• " } else { "" }}${app.name_of(app.tab())} – MoMark"
         if name != title { let _ = sh.set_title(name); title = move name }
         if app.cursor != cursor { cursor = app.cursor; let _ = sh.set_cursor(cursor) }
 
@@ -189,7 +189,12 @@ fn housekeeping(mut app: App, mut sh: ui.Window, mut shells: Shells) -> bool nee
         app.check_files()
         if app.editor().version != version || app.editor().whole.parts.len() != chapters || !app.editor().fresh { changed = true }
     }
+    app.spread()
     if app.session.autosave > 0 {
+        let wait = app.session.autosave * 60000000000
+        for k in 0..app.loose.len() {
+            if !app.loose[k].dirty() { app.loose[k].due = 0 } else if app.loose[k].due == 0 { app.loose[k].due = app.now + wait } else if app.now > app.loose[k].due { app.autosave_loose(k); changed = true }
+        }
         for i in 0..app.tabs.len() {
             if !app.tabs[i].dirty() { app.tabs[i].due = 0; continue }
             if app.tabs[i].due == 0 { app.tabs[i].due = app.now + app.session.autosave * 60000000000 } else if app.now > app.tabs[i].due { app.autosave(i); changed = true }

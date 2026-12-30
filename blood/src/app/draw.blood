@@ -102,7 +102,7 @@ priv fn draw_tabs(app: App, mut v: ui.View<Msg>) {
             v.row_at("tab", t.id, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 33.0 }, align: .Center, gap: 7.0, pad: ui.Insets { left: 13.0, top: 0.0, right: 6.0, bottom: 0.0 }, style }) { mut v =>
                 v.on_click(.Do(.SelectTab(t.id)))
                 write_text(app, mut v, "name", app.name_of(t), 14.0, UI_REGULAR, if on { .Text } else { .Muted }, .Fill)
-                if t.dirty() { v.rect("dot", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: v.style(ui.Style { bg: .Some(app.ink(.Accent)), radius: 4.0 }) }) }
+                if app.unsaved(i) { v.rect("dot", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: v.style(ui.Style { bg: .Some(app.ink(.Accent)), radius: 4.0 }) }) }
                 v.row("close", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 5.0, hover_bg: .Some(app.ink(.Line)) }) }) { mut v =>
                     v.on_click(.Do(.CloseTab(t.id)))
                     v.describe_label(app.t(.CloseTab))
@@ -113,14 +113,15 @@ priv fn draw_tabs(app: App, mut v: ui.View<Msg>) {
         tool(app, mut v, "new", .Plus, "${app.t(.NewTab)} (Ctrl+T)", .NewTab)
         v.space()
         let t = app.tab()
-        let (say, ink): (Say, Ink) = if t.dirty() { (if t.editor.path.is_empty() { .Unsaved } else { .SavedNot }, .Text) } else { (.Saved, .Muted) }
+        let unsaved = app.unsaved(app.active)
+        let (say, ink): (Say, Ink) = if unsaved { (if t.editor.path.is_empty() { .Unsaved } else { .SavedNot }, .Text) } else { (.Saved, .Muted) }
         if !t.blank() {
             v.stack("state", ui.Box { w: .Hug, h: .Fixed { pt: 33.0 } }) { mut v =>
                 v.row("words", ui.Box { w: .Hug, h: .Fixed { pt: 33.0 }, align: .Center, gap: 5.0 }) { mut v =>
-                    if !t.dirty() { show_icon(app, mut v, .Check, .Muted, 15.0) }
+                    if !unsaved { show_icon(app, mut v, .Check, .Muted, 15.0) }
                     write_text(app, mut v, "text", app.t(say), 13.0, UI_REGULAR, ink)
                 }
-                if v.hover_within(v.scope_id()) && t.dirty() { tooltip(app, mut v, app.t(if t.editor.path.is_empty() { .SavedNever } else { .SavedSoon }), false, .End) }
+                if v.hover_within(v.scope_id()) && unsaved { tooltip(app, mut v, app.t(if t.editor.path.is_empty() { .SavedNever } else { .SavedSoon }), false, .End) }
             }
         }
     }

@@ -23,7 +23,9 @@ pub fn Editor.line_of(e: Editor, at: u64) -> Option<(u64, u64)> {
 }
 
 /// Whether its text can be edited here.
-pub fn Editor.is_own(e: Editor, laid: Laid) -> bool { e.source || (laid.kind == .Block && laid.part == 0) }
+pub fn Editor.is_own(e: Editor, laid: Laid) -> bool { e.source || (is_text(laid) && laid.part == e.at) }
+/// The text of the document or of a chapter. Notes of chapters are listed after all the rest.
+pub fn is_text(laid: Laid) -> bool { laid.kind == .Block || laid.kind == .Note }
 
 /// Characters of a line that the cursor can be before or after, from left to right.
 pub fn Editor.steps_of(e: Editor, laid: Laid, line: Line) -> Vec<Span> {
@@ -38,7 +40,9 @@ pub fn Editor.steps_of(e: Editor, laid: Laid, line: Line) -> Vec<Span> {
     out
 }
 
-pub fn Editor.slide_of(e: Editor, laid: Laid) -> f32 { if laid.wide > 0.0 { e.slides.lookup(laid.block) ?? 0.0 } else { 0.0 } }
+/// Of a table, in any part.
+pub fn slide_key(laid: Laid) -> u64 { laid.part * 1000000 + laid.block }
+pub fn Editor.slide_of(e: Editor, laid: Laid) -> f32 { if laid.wide > 0.0 { e.slides.lookup(slide_key(laid)) ?? 0.0 } else { 0.0 } }
 
 /// Distance from the left of the text.
 pub fn x_of(e: Editor, laid: Laid, line: Line, at: u64, mut set: Setter) -> f32 needs { Metrics } {
@@ -56,7 +60,7 @@ pub fn x_of(e: Editor, laid: Laid, line: Line, at: u64, mut set: Setter) -> f32 
     x
 }
 
-pub fn Editor.part_text(e: Editor, laid: Laid) -> view str from { e } { if laid.part == 0 { e.text } else { e.whole.parts[laid.part].text } }
+pub fn Editor.part_text(e: Editor, laid: Laid) -> view str from { e } { if laid.part == e.at { e.text } else { e.whole.parts[laid.part].text } }
 
 /// The place nearest to a point of a line.
 pub fn Editor.place_at(e: Editor, laid: Laid, line: Line, x: f32, mut set: Setter) -> u64 needs { Metrics } {
@@ -84,13 +88,20 @@ pub fn Editor.place_at(e: Editor, laid: Laid, line: Line, x: f32, mut set: Sette
     std.num.min(last, line.to)
 }
 
-/// The place nearest to a point of the page.
+/// The place nearest to a point of the page, in the part that is written in.
 pub fn Editor.place_near(e: Editor, x: f32, y: f32, mut set: Setter) -> Option<u64> needs { Metrics } {
+    let .Some(found) = e.line_near(x, y, false) else { return .None }
+    let laid = e.page.laids[found.0]
+    .Some(e.place_at(laid, laid.lines[found.1], x + e.slide_of(laid), mut set))
+}
+
+/// The nearest line, in any part if it is `anywhere`.
+pub fn Editor.line_near(e: Editor, x: f32, y: f32, anywhere: bool) -> Option<(u64, u64)> {
     let best: Option<(u64, u64)> = .None
     let distance: f32 = 1e30
     for i in 0..e.page.laids.len() {
         let laid = e.page.laids[i]
-        if !e.is_own(laid) || laid.lines.is_empty() { continue }
+        if !(e.is_own(laid) || (anywhere && is_text(laid))) || laid.lines.is_empty() { continue }
         let px = x + e.slide_of(laid)
         for k in 0..laid.lines.len() {
             let l = laid.lines[k]
@@ -102,9 +113,45 @@ pub fn Editor.place_near(e: Editor, x: f32, y: f32, mut set: Setter) -> Option<u
             if d < distance { distance = d; best = .Some((i, k)) }
         }
     }
-    let .Some(found) = best else { return .None }
-    let laid = e.page.laids[found.0]
-    .Some(e.place_at(laid, laid.lines[found.1], x + e.slide_of(laid), mut set))
+    best
+}
+
+/// Up and down go from a part into the next, if that is what is there. False if it is not.
+pub fn Editor.cross(mut e: Editor, way: Way, page: f32, mut set: Setter) -> bool needs { Metrics } {
+    if e.source || e.whole.parts.len() < 2 { return false }
+    let .Some(here) = e.line_of(e.head) else { return false }
+    let laid = e.page.laids[here.0]
+    let line = laid.lines[here.1]
+    let x = e.want_x ?? (x_of(e, laid, line, e.head, mut set) - e.slide_of(laid))
+    let y = laid.y + line.y
+    let next: Option<(u64, u64)> = .None
+    match way {
+        .Up | .Down => {
+            let distance: f32 = 1e30
+            for i in 0..e.page.laids.len() {
+                let l = e.page.laids[i]
+                if !is_text(l) { continue }
+                for k in 0..l.lines.len() {
+                    let d = if way == .Down { l.y + l.lines[k].y - y } else { y - l.y - l.lines[k].y }
+                    if d > 1.0 && d < distance { distance = d; next = .Some((i, k)) }
+                }
+            }
+        }
+        .PageUp => next = e.line_near(x, y - page, true)
+        .PageDown => next = e.line_near(x, y + page, true)
+        _ => {}
+    }
+    let .Some(to) = next else { return false }
+    let part = e.page.laids[to.0].part
+    if part == e.at { return false }
+    e.go_in(part)
+    if e.at != part { return false }
+    let there = e.page.laids[to.0]
+    let at = e.place_at(there, there.lines[to.1], x + e.slide_of(there), mut set)
+    e.go(at, false)
+    e.want_x = .Some(x)
+    e.read()
+    true
 }
 
 @derive(Copy, Eq)

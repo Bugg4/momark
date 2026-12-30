@@ -17,8 +17,16 @@ pub struct Tab {
     pub due: u64 = 0
     pub settled: bool = false
 }
-pub fn Tab.dirty(t: Tab) -> bool { t.editor.text != t.saved }
+pub fn Tab.dirty(t: Tab) -> bool { t.editor.document() != t.saved }
 pub fn Tab.blank(t: Tab) -> bool { t.editor.path.is_empty() && !t.dirty() }
+
+/// A chapter that was changed where it is shown, and has no tab of its own.
+pub struct Loose {
+    pub path: str, pub text: str, pub saved: str, pub crlf: bool = false, pub bom: bool = false, pub modified: i64 = 0
+    /// The tab it was changed in.
+    pub owner: u64, pub due: u64 = 0
+}
+pub fn Loose.dirty(l: Loose) -> bool { l.text != l.saved }
 
 @derive(Eq)
 pub enum Command {
@@ -90,6 +98,7 @@ pub struct App {
     pub session: Session = Session {}
     pub tabs: Vec<Tab> = []
     pub active: u64 = 0
+    pub loose: Vec<Loose> = []
     pub next_id: u64 = 1
     pub closed: Vec<str> = []
     pub set: Setter = Setter {}
@@ -204,6 +213,7 @@ pub fn App.scroll_most(app: App) -> f32 { std.num.max(0.0, app.page_h() - app.ar
 
 /// Bring the page up to date with the text, the window and the settings.
 pub fn App.refresh(mut app: App) needs { Metrics } {
+    app.tabs[app.active].editor.wake()
     let (_, width) = app.column()
     let words = app.words()
     let look = Look { width, version: app.look_version }
@@ -232,10 +242,10 @@ pub fn App.show_cursor(mut app: App) needs { Metrics } {
     let slide: Option<(u64, f32)> = .None
     if laid.wide > 0.0 {
         let x = x_of(ed, laid, line, ed.head, mut app.set)
-        let own = ed.slides.lookup(laid.block) ?? 0.0
+        let own = ed.slides.lookup(slide_key(laid)) ?? 0.0
         if x - 20.0 < own { own = x - 20.0 }
         if x + 20.0 > own + width { own = x + 20.0 - width }
-        slide = .Some((laid.block, std.num.clamp(own, 0.0, std.num.max(0.0, laid.wide - width))))
+        slide = .Some((slide_key(laid), std.num.clamp(own, 0.0, std.num.max(0.0, laid.wide - width))))
     }
     if slide is .Some(s) { app.tabs[i].editor.slides.insert(s.0, s.1) }
     app.tabs[i].editor.scroll = std.num.clamp(scroll, 0.0, app.scroll_most())
