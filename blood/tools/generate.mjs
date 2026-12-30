@@ -29,7 +29,7 @@ writeFileSync(new URL('patterns.blood', out), patterns)
 const ICONS = `file-plus folder-open save undo-2 redo-2 bold italic underline strikethrough code list list-ordered
 list-checks quote square-code link image table minus table-of-contents file-input search settings text-align-start
 text-align-center text-align-end move-horizontal wrap-text trash-2 x plus check chevron-down chevron-right chevron-up
-file-text file-x panel-left-close panel-left-open panel-right-close panel-right-open square-terminal`.split(/\s+/)
+file-text file-x panel-left-close panel-left-open panel-right-close panel-right-open square-terminal type app-window`.split(/\s+/)
 const path = (d) => ['path', { d }]
 const cells = (rows) => ['rect', { x: '3', y: '3', width: rows ? '18' : '10', height: rows ? '10' : '18', rx: '1' }]
 // Not in Lucide, see src/renderer/components/table-icons.ts.

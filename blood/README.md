@@ -49,7 +49,7 @@ importer are part of the code.
 
 - **Windows**: the code for it is there, but was never built nor run. It must be built on Windows, with
   Microsoft's tools.
-- Dropping pictures or files on the window: Blood's windows do not pass them on. Paste them, or use the menu.
+- Dropping pictures or files from other programs on the window: Blood's windows do not pass them on. Paste them, or use the menu.
 - Spell checking.
 - Screen readers see little of the page, and on Linux with Wayland there is no composed input
   (accents typed with dead keys may not work).

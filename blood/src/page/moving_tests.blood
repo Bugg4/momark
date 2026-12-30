@@ -1,0 +1,36 @@
+namespace momark
+
+/// "@" is where the picture `![p](p.png)` goes, in a text.
+priv fn after_move(text: str, drop: Drop) -> str {
+    let place = text.find("@") ?? text.len()
+    let own = text.replace("@", "").clone()
+    let e = Editor.open("/d/a.md", own)
+    e.read()
+    let to = if drop == .None { Drop.Text(place) } else { drop }
+    e.move_picture(own.find("![p]") ?? own.find("<img") ?? 0, to)
+    let out = e.text.clone()
+    let _ = e.undo_last()
+    assert e.text == own
+    out
+}
+
+test "a picture goes in a text, and leaves no hole where it was" {
+    assert after_move("uno ![p](p.png) due\n\ntre @quattro\n", .None) == "uno due\n\ntre ![p](p.png)quattro\n"
+    assert after_move("@uno due ![p](p.png)\n", .None) == "![p](p.png)uno due\n"
+    assert after_move("![p](p.png)uno@\n", .None) == "uno![p](p.png)\n"
+    assert after_move("uno\n![p](p.png)\ndue@\n", .None) == "uno\ndue![p](p.png)\n"
+    assert after_move("- @uno\n\n![p](p.png)\n", .None) == "- ![p](p.png)uno\n"
+    assert after_move("a@ [![p](p.png)](http://x.it) b\n", .None) == "a[![p](p.png)](http://x.it) b\n"
+    assert after_move("uno ![p](p.png)@ due\n", .None) == "uno ![p](p.png) due\n"
+    assert after_move("a@\n\n<img\nsrc=\"p.png\" alt=\"\" width=\"20\">\nb\n", .None) == "a<img src=\"p.png\" alt=\"\" width=\"20\">\n\nb\n"
+}
+test "a picture goes between two blocks" {
+    let s = "# Uno\n\n![p](p.png)\n\ndue\n\ntre\n"
+    assert after_move(s, .Above(0)) == "![p](p.png)\n\n# Uno\n\ndue\n\ntre\n"
+    assert after_move(s, .Below(2)) == "# Uno\n\ndue\n\n![p](p.png)\n\ntre\n"
+    assert after_move(s, .Below(3)) == "# Uno\n\ndue\n\ntre\n\n![p](p.png)\n"
+    assert after_move(s, .Below(0)) == s
+    assert after_move(s, .Above(2)) == s
+    assert after_move("# Uno\ndue\n\n![p](p.png)\n", .Above(1)) == "# Uno\n\n![p](p.png)\n\ndue\n"
+    assert after_move("---\na: b\n---\n\nuno\n\n![p](p.png)", .Above(0)) == "---\na: b\n---\n\n![p](p.png)\n\nuno\n"
+}

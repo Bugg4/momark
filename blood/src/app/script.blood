@@ -36,6 +36,12 @@ pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) ->
         "key" => for name in rest.split(" ") { if key_named(name) is .Some(k) { feed.push(.Key { key: k.0, mods: k.1 }) } }
         "click" => { feed.push(.Move { x: numbers[0], y: numbers[1] }); feed.push(.Down { x: numbers[0], y: numbers[1] }); feed.push(.Up { x: numbers[0], y: numbers[1] }) }
         // The simulated mouse has only one button: these go to the page directly.
+        // Ctrl alone: "mods 1" and "mods 0".
+        "mods" => {
+            app.on_page(ui.InputEvent { kind: .Mods, x: 0.0, y: 0.0, rect: ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, mods: ui.Mods { cmd: numbers[0] > 0.0 }, time_ns: app.now })
+            app.prepare(); w.invalidate()
+        }
+        "pointer" => { let _ = try std.sys.Fs.write(rest, std.bytes.of_str(match app.cursor { .Pointer => "hand", .Text => "text", .ResizeEW => "resize", _ => "arrow" })) }
         "right" | "ctrl" | "double" => {
             app.on_page(ui.InputEvent {
                 kind: .Down { button: if line.starts_with("right") { .Right } else { .Left }, clicks: if line.starts_with("double") { 2 } else { 1 } }
@@ -45,6 +51,9 @@ pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) ->
         }
         "drag" => { feed.push(.Move { x: numbers[0], y: numbers[1] }); feed.push(.Down { x: numbers[0], y: numbers[1] }); feed.push(.Move { x: numbers[2], y: numbers[3] }); feed.push(.Up { x: numbers[2], y: numbers[3] }) }
         "hold" => { feed.push(.Move { x: numbers[0], y: numbers[1] }); feed.push(.Down { x: numbers[0], y: numbers[1] }); feed.push(.Move { x: numbers[2], y: numbers[3] }) }
+        // One at a time, as a hand does: the window is drawn in between.
+        "down" => feed.push(.Down { x: numbers[0], y: numbers[1] })
+        "up" => feed.push(.Up { x: numbers[0], y: numbers[1] })
         "move" => feed.push(.Move { x: numbers[0], y: numbers[1] })
         "wheel" => feed.push(.Wheel { x: numbers[0], y: numbers[1], dy: numbers[2] })
         "go" => { app.scroll_to(numbers[0]); app.prepare(); w.invalidate() }

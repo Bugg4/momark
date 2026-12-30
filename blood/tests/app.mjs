@@ -60,6 +60,17 @@ const cases = {
     files: { 'libro.md': (text) => text.includes('<img src="images/libro-1.png" alt="A cat" width="300">'), 'images/libro-1.png': (text) => text.length > 0 },
   },
   'what is not Word says so': { start: { 'x.docx': 'no' }, steps: 'do word\nchosen {}/x.docx\nkey Enter\nwait 30\ntype ok', text: 'ok' },
+  'the hand on links comes and goes with Ctrl alone': {
+    start: { 'a.md': '[uno due tre quattro](http://x.it)\n' },
+    steps: 'move 400 162\nwait 20\npointer {}/before\nmods 1\npointer {}/with\nmods 0\npointer {}/after',
+    files: { before: 'text', with: 'hand', after: 'text' },
+  },
+  'a picture is moved and resized with the mouse': {
+    start: { 'a.md': '![p](p.svg)\n\nuno\n\ndue\n', 'p.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100"/></svg>' },
+    // Slowly, as the window is drawn again at each step.
+    steps: 'wait 30\nmove 400 200\nwait 20\ndown 400 200\nwait 20\nmove 400 230\nwait 20\nmove 400 700\nwait 20\nup 400 700\nwait 30\nmove 548 340\nwait 20\ndown 548 340\nwait 20\nmove 498 340\nwait 20\nup 498 340',
+    text: 'uno\n\ndue\n\n<img src="p.svg" alt="p" width="150">\n',
+  },
   'a picture of the window': { start: { 'a.md': '# T\n' }, steps: 'do settings\nshot {}/shot.png', files: { 'shot.png': (text) => text.length > 5000 } },
 }
 

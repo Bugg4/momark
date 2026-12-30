@@ -74,7 +74,7 @@ pub enum Then { Nothing, Export, Chapters, Picture, PastePicture, Close { tabs: 
 
 pub struct Mark { pub laid: u64, pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
 
-@derive(Copy, Eq) pub enum Drag { None, Text, Scroll { grab: f32 }, Slide { block: u64, grab: f32 }, Picture { at: u64, x: f32, w: f32 }, Panel { grab: f32 } }
+@derive(Copy, Eq) pub enum Drag { None, Text, Scroll { grab: f32 }, Slide { block: u64, grab: f32 }, Picture { at: u64, x: f32, w: f32 }, Move { from: u64, x: f32, y: f32, on: bool }, Panel { grab: f32 } }
 
 @derive(Copy, Eq, Hash) pub struct IconKey { pub icon: Icon, pub ink: Ink }
 
@@ -152,6 +152,11 @@ pub struct App {
     pub caret: Option<Mark> = .None
     pub chosen_in: Vec<Mark> = []
     pub ghosts: Vec<Ghost> = []
+    /// Where the picture that is dragged would go.
+    pub drop: Drop = .None
+    pub drop_line: Option<ui.Rect> = .None
+    /// The pointer is over the page.
+    pub inside: bool = false
     pub on_picture: Option<(u64, u64)> = .None
 }
 

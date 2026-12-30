@@ -1,0 +1,101 @@
+/// Pictures dragged to another place.
+namespace momark
+
+/// In a text, or in a paragraph of its own next to a block.
+@derive(Copy, Eq)
+pub enum Drop { None, Text(u64), Above(u64), Below(u64) }
+
+/// A picture with the link around it, if there is nothing else in that; and the picture itself.
+pub fn Editor.picture_span(e: Editor, at: u64) -> Option<(Span, Span)> {
+    let .Some(block) = e.block_at(at) else { return .None }
+    for line in e.main().inlines[block] { for p in line.pictures {
+        if p.span.from != at { continue }
+        for l in line.links { if l.text.from == p.span.from && l.text.to == p.span.to { return .Some((l.span, p.span)) } }
+        return .Some((p.span, p.span))
+    } }
+    .None
+}
+
+/// Its paragraph has nothing else, and is not in a list or a quote.
+pub fn Editor.is_alone(e: Editor, span: Span) -> bool {
+    let .Some(block) = e.block_at(span.from) else { return false }
+    let b = e.main().blocks[block]
+    b.kind == .Para && b.path.is_empty() && b.lines.len() > 0 && is_blank(e.text[b.lines[0].from..span.from]) && is_blank(e.text[span.to..b.lines[b.lines.len() - 1].to])
+}
+
+/// The first and the last block of the list or quote that one is in; itself if it is in none.
+pub fn Editor.group_of(e: Editor, block: u64) -> (u64, u64) {
+    let blocks = e.main().blocks
+    if blocks[block].path.is_empty() { return (block, block) }
+    let own = blocks[block].path[0]
+    let first = block
+    let last = block
+    while first > 0 && with_level(blocks[first - 1], own) { first -= 1 }
+    while last + 1 < blocks.len() && with_level(blocks[last + 1], own) { last += 1 }
+    (first, last)
+}
+priv fn with_level(b: Block, own: Level) -> bool { !b.path.is_empty() && (b.path[0].id == own.id || (own.list > 0 && b.path[0].list == own.list)) }
+
+/// What goes away with it, and what is left there.
+priv fn Editor.hole_of(e: Editor, span: Span) -> (u64, u64, str) {
+    let s = e.text
+    if e.is_alone(span) {
+        let b = e.main().blocks[e.block_at(span.from) ?? 0]
+        let from = b.span.from
+        while from > e.main().from && byte_at(s, from - 1) == '\n' { from -= 1 }
+        let to = b.span.to
+        while byte_at(s, to) == '\n' { to += 1 }
+        let gap = if to >= s.len() { if from > e.main().from { "\n" } else { "" } } else if from == e.main().from { "" } else { "\n\n" }
+        return (from, to, gap)
+    }
+    if e.block_at(span.from) is .Some(block) {
+        // A line that would be empty would cut the paragraph in two.
+        let lines = e.main().blocks[block].lines
+        for k in 0..lines.len() { for n in k..lines.len() {
+            if lines[k].from != span.from || span.to > lines[n].to || span.to < lines[n].from || !is_blank(s[span.to..lines[n].to]) || lines.len() == n - k + 1 { continue }
+            return if n + 1 < lines.len() { (lines[k].from, lines[n + 1].from, "") } else { (lines[k - 1].to, lines[n].to, "") }
+        } }
+    }
+    // Of the spaces at its two sides, one.
+    let after = byte_at(s, span.to)
+    if span.from > 0 && s.byte(span.from - 1) == ' ' && (after == ' ' || after == '\n' || after == 0) { return (span.from - 1, span.to, "") }
+    (span.from, span.to, "")
+}
+
+pub fn Editor.move_picture(mut e: Editor, at: u64, drop: Drop) {
+    let .Some(found) = e.picture_span(at) else { return }
+    let (span, own) = found
+    let raw = ""
+    let block = e.block_at(at) ?? 0
+    for line in e.main().inlines[block] { for p in line.pictures { if p.span == own { raw = "${e.text[span.from..own.from]}${write_picture(p)}${e.text[own.to..span.to]}" } } }
+    if raw.is_empty() { return }
+    let s = e.text.clone()
+    // Where it goes, what comes before it and after it there.
+    let (to, lead, tail): (u64, str, str) = match drop {
+        .None => return
+        .Text(place) => { if place >= span.from && place <= span.to { return }; (place, "", "") }
+        .Above(b) => {
+            let first = e.main().blocks[b]
+            let from = line_start(s, if first.comments.is_empty() { first.span.from } else { first.comments.from })
+            let near = from > e.main().from && !(from >= 2 && s.byte(from - 2) == '\n')
+            (from, if near { "\n" } else { "" }, "\n\n")
+        }
+        .Below(b) => {
+            let end = e.main().blocks[b].span.to
+            (end, "\n\n", if end + 1 < s.len() && s.byte(end + 1) != '\n' { "\n" } else { "" })
+        }
+    }
+    let (from, until, gap) = e.hole_of(span)
+    if to > from && to < until { return }
+    let written = "$lead$raw$tail"
+    if to <= from {
+        let made = "$written${s[to..from]}$gap"
+        if made == s[to..until] { return }
+        e.replace_selecting(to, until, made, to + lead.len(), to + lead.len() + raw.len())
+    } else {
+        let before = "$gap${s[until..to]}$lead"
+        let made = "$before$raw$tail"
+        if made == s[from..to] { return }
+        e.replace_selecting(from, to, made, from + before.len(), from + before.len() + raw.len())
+    }
+}

@@ -55,16 +55,18 @@ pub fn App.under(app: App, px: f32, py: f32) -> Option<Under> {
 }
 
 /// The corner of a picture, to resize it.
-priv fn App.corner(app: App, px: f32, py: f32) -> Option<(u64, f32)> {
+priv fn App.corner(app: App, px: f32, py: f32) -> Option<(u64, f32, u64, u64)> {
     let e = app.editor()
     let (left, _) = app.column()
-    for l in e.page.laids {
+    for i in 0..e.page.laids.len() {
+        let l = e.page.laids[i]
         if l.part != 0 || l.kind != .Block { continue }
-        for f in l.frags {
+        for k in 0..l.frags.len() {
+            let f = l.frags[k]
             if f.kind != .Image { continue }
             let x = left + f.x + f.w - e.slide_of(l)
             let y = PAGE_TOP + l.y + f.y - e.scroll
-            if std.f32.abs(px - x) < 11.0 && std.f32.abs(py - y) < 11.0 { return .Some((f.from, f.w)) }
+            if std.f32.abs(px - x) < 14.0 && std.f32.abs(py - y) < 14.0 { return .Some((f.from, f.w, i, k)) }
         }
     }
     .None
@@ -111,8 +113,12 @@ pub fn App.on_page(mut app: App, e: ui.InputEvent) needs { std.sys.Fs, std.sys.E
             if button != .Left { return }
             app.press(e.x, e.y, clicks, e.mods, left, width)
         }
-        .Move => app.drag_to(e.x, e.y, left, width)
-        .Up { .. } | .Cancel => {
+        .Move => { app.inside = true; app.drag_to(e.x, e.y, left, width) }
+        // Ctrl makes links ready to be opened, also while the pointer is still.
+        .Mods => if app.inside && app.drag == .None { app.point_at(app.hint_x, app.hint_y) }
+        .Cancel => { app.stop_drag() }
+        .Up { .. } => {
+            if app.drag is .Move { from, on, .. } { app.drag = .None; if on { app.let_go(from); app.refresh() }; return }
             if app.drag is .Picture { at, .. } {
                 // The width is written once, at the end.
                 if app.picture_from(at) is .Some(p) {
@@ -130,10 +136,13 @@ pub fn App.on_page(mut app: App, e: ui.InputEvent) needs { std.sys.Fs, std.sys.E
             app.resizing = 0.0
             app.drag = .None
         }
-        .Leave => { app.cursor = .Default; app.glow = .None; app.hint = "" }
+        .Leave => { app.inside = false; app.on_picture = .None; app.cursor = .Default; app.glow = .None; app.hint = "" }
         _ => {}
     }
 }
+
+/// As if it had never begun.
+fn App.stop_drag(mut app: App) { app.drag = .None; app.resizing = 0.0; app.drop = .None; app.drop_line = .None }
 
 priv fn App.after_typing(mut app: App) needs { Metrics } {
     app.blink_from = app.now
@@ -172,7 +181,7 @@ priv fn App.page_key(mut app: App, key: ui.KeyIn, mods: ui.Mods) needs { std.sys
         .Tab => {
             if app.editor().source || app.in_code() { app.tabs[i].editor.insert("  ") } else if !app.tabs[i].editor.next_cell(mods.shift) { let _ = app.tabs[i].editor.indent_item(mods.shift) }
         }
-        .Escape => { if app.finding { app.run(.FindClose) } else { let at = app.editor().head; app.tabs[i].editor.go(at, false) }; return }
+        .Escape => { if app.drag is .Move { .. } || app.drag is .Picture { .. } { app.stop_drag() } else if app.finding { app.run(.FindClose) } else { let at = app.editor().head; app.tabs[i].editor.go(at, false) }; return }
         _ => return
     }
     app.after_typing()
@@ -230,6 +239,16 @@ priv fn App.press(mut app: App, x: f32, y: f32, clicks: u32, mods: ui.Mods, left
                 return
             }
             if f.link > 0 && (mods.cmd || part > 0) { app.open_link_of(u.laid, k); return }
+            if f.kind == .Image && part == 0 && kind == .Block && !mods.shift {
+                let from = f.from
+                if app.editor().picture_span(from) is .Some(p) {
+                    app.tabs[i].editor.go(p.0.to, false)
+                    app.tabs[i].editor.anchor = p.0.from
+                    app.leave_hole()
+                    app.drag = .Move { from, x, y, on: false }
+                    return
+                }
+            }
         }
         if kind == .Note {
             let p = app.editor().whole.parts[part]
@@ -333,6 +352,20 @@ priv fn App.drag_to(mut app: App, x: f32, y: f32, left: f32, width: f32) needs {
                 return
             }
         }
+        .Move { from, x: start_x, y: start_y, on } => {
+            // A click is never perfectly still.
+            if !on && std.f32.abs(x - start_x) + std.f32.abs(y - start_y) < 6.0 { return }
+            app.drag = .Move { from, x: start_x, y: start_y, on: true }
+            app.hint_x = x
+            app.hint_y = y
+            app.cursor = .Default
+            let height = app.area_h()
+            let push = if y < 30.0 { y - 30.0 } else if y > height - 30.0 { y - height + 30.0 } else { 0.0 }
+            if push != 0.0 { app.tabs[i].editor.scroll = std.num.clamp(app.editor().scroll + push * 0.5, 0.0, app.scroll_most()) }
+            let (drop, line) = app.drop_at(x, y, from)
+            app.drop = drop
+            app.drop_line = line
+        }
         .Picture { x: start, w, .. } => app.resizing = std.num.clamp(w + x - start, 24.0, width)
         _ => app.point_at(x, y)
     }
@@ -341,13 +374,14 @@ priv fn App.drag_to(mut app: App, x: f32, y: f32, left: f32, width: f32) needs {
 /// The shape of the pointer, and what it lights up.
 priv fn App.point_at(mut app: App, x: f32, y: f32) {
     app.glow = .None
+    app.on_picture = .None
     app.hint = ""
     app.hint_x = x
     app.hint_y = y
     app.cursor = .Text
     if x > app.area_w() - 14.0 { app.cursor = .Default; return }
     if app.editor().source { return }
-    if app.corner(x, y) is .Some(_) { app.cursor = .ResizeEW; app.hint = app.t(.ImageResize); return }
+    if app.corner(x, y) is .Some(c) { app.on_picture = .Some((c.2, c.3)); app.cursor = .ResizeEW; app.hint = app.t(.ImageResize); return }
     if app.tab().blank() && app.recent_at(x, y) is .Some(_) { app.cursor = .Pointer; return }
     let .Some(u) = app.under(x, y) else { return }
     let l = app.editor().page.laids[u.laid]
@@ -359,6 +393,7 @@ priv fn App.point_at(mut app: App, x: f32, y: f32) {
     if u.frag is .Some(k) {
         let f = app.editor().page.laids[u.laid].frags[k]
         let (what, link, from, to) = (f.kind, f.link, f.from, f.to)
+        if what == .Image && part == 0 && kind == .Block { app.on_picture = .Some((u.laid, k)); app.cursor = .Default }
         if what == .Note {
             app.cursor = .Pointer
             let label = app.editor().whole.parts[part].text[from + 2..to - 1].clone()

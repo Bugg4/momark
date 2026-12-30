@@ -31,6 +31,11 @@ pub fn App.prepare(mut app: App) needs { Metrics } {
             }
         } else if !e.source && app.page_focus { make_ghosts(e, mut app.set, mut ghosts) }
     }
+    // A picture on its own has a frame instead.
+    if chosen.len() == 1 && !e.source {
+        let s = e.selection()
+        for f in e.page.laids[chosen[0].laid].frags { if f.kind == .Image && s.from <= f.from && s.to >= f.to && std.f32.abs(f.w - chosen[0].w) < 2.0 { chosen.clear(); caret = .None; break } }
+    }
     app.caret = move caret
     app.chosen_in = move chosen
     app.ghosts = move ghosts
