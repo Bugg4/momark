@@ -27,7 +27,7 @@ const cases = {
   },
   'new lines of Windows are kept': { start: { 'a.md': 'uno\r\n\r\ndue\r\n' }, steps: 'type x\nkey Ctrl+s', files: { 'a.md': 'xuno\r\n\r\ndue\r\n' } },
   'undo and redo': { start: { 'a.md': 'uno\n' }, steps: 'type x\nkey Ctrl+z Ctrl+y Ctrl+z', text: 'uno\n' },
-  'both views share the cursor': { start: { 'a.md': '# T\n\nuno **due** tre\n' }, steps: 'key Ctrl+End\nkey Ctrl+/\ntype !\nkey Ctrl+/\ntype ?', text: '# T\n\nuno **due** tre!?\n' },
+  'both views share the cursor': { start: { 'a.md': '# T\n\nuno **due** tre\n' }, steps: 'key Ctrl+End\nkey Ctrl+e\ntype !\nkey Ctrl+/\ntype ?', text: '# T\n\nuno **due** tre!?\n' },
   'closing asks for what is not saved': {
     start: { 'a.md': 'uno\n', 'b.md': 'due\n' }, open: ['a.md', 'b.md'],
     steps: 'type x\nkey Ctrl+w\nwait 30\nkey Escape\nwait 30\nkey Ctrl+w\nwait 30\nkey Enter\nwait 30\ntype y\nkey Ctrl+s',

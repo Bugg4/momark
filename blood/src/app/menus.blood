@@ -44,7 +44,7 @@ pub fn App.open_menu(mut app: App, menu: Menu) {
             items.push(item(app.t(.SettingsMenu), "Ctrl+,", .Settings))
         }
         .View => {
-            items.push(item("${app.t(.ViewDocument)} / ${app.t(.ViewSource)}", "Ctrl+/", .ToggleSource))
+            items.push(item("${app.t(.ViewDocument)} / ${app.t(.ViewSource)}", "Ctrl+E", .ToggleSource))
             items.push(choice(app.t(.TocPanel), app.session.contents_open, .ToggleContents))
             items.push(choice(app.t(.Imports), app.session.imports_open, .ToggleImports))
             items.push(item(app.t(.Terminal), app.t(.TerminalKey), .Terminal))
