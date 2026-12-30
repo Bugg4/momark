@@ -41,12 +41,17 @@ also saves the chapters that were changed.
 Callouts, as on GitHub (`> [!NOTE]` and the other four), are only in this version: the button of quotes makes
 them, and a click on the title changes their kind.
 
+So is drawing on pictures: a double click opens one, for arrows, circles, highlights and words. The picture is
+never changed. What is drawn is in an SVG file next to it, with the picture inside, which other programs can
+show; opened again here, each thing can be moved, changed or taken away. If the picture is changed later, the
+SVG takes the new one (`src/core/drawing.blood`).
+
 ## Compared
 
 | | Electron | Blood |
 | --- | --- | --- |
 | Program | 319 MB (Windows; installer 110 MB) | 5.6 MB, and 9.3 MB of renderer (Linux) |
-| Own code, without tests | 11 200 lines | 10 300 lines |
+| Own code, without tests | 11 200 lines | 11 900 lines |
 | Libraries for the hard parts | ProseMirror, remark, CodeMirror, mammoth, xterm | window and drawing, zip, xml, images, terminal |
 | Runs on Windows | yes | not tried |
 

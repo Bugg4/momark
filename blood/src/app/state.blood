@@ -29,6 +29,8 @@ pub enum Command {
     Set(DocSettings), Autosave(u64)
     Fold(u64)
     OpenMenu(Menu), CloseMenu
+    /// Draw on the picture that starts there; the rest is for the window that does it.
+    DrawOn(u64), Draw(DrawCommand)
     /// The buttons of a question.
     Answer(u64)
     None
@@ -40,7 +42,7 @@ pub enum Menu { File, Edit, View, Style, Quote, Fonts, TocDepth, Numbering, Numb
 pub struct MenuItem { pub label: str, pub key: str = "", pub command: Command = .None, pub checked: bool = false, pub off: bool = false, pub line: bool = false, pub face_of: str = "", pub icon: Option<IconKey> = .None }
 pub struct OpenMenu { pub menu: Menu, pub x: f32, pub y: f32, pub width: f32 = 0.0, pub items: Vec<MenuItem> }
 
-@derive(Copy, Eq) pub enum FieldId { Find, LinkText, LinkAddress, Answer, Search }
+@derive(Copy, Eq) pub enum FieldId { Find, LinkText, LinkAddress, Answer, Search, Drawn }
 
 @derive(Eq)
 pub enum Dialog {
@@ -57,7 +59,7 @@ pub enum Dialog {
 @derive(Eq)
 pub enum Asking {
     None, OpenFiles, SaveTo { tab: u64, then: Then }, ExportTo, PickChapters, PickPicture, PickWord, WordTo { source: str }
-    CloseTabs { tabs: Vec<u64>, all: bool }, Overwrite { tab: u64, then: Then }, SaveFirst { then: Then }
+    CloseTabs { tabs: Vec<u64>, all: bool }, Overwrite { tab: u64, then: Then }, SaveFirst { then: Then }, NewPhoto
 }
 /// What was wanted when saving had to come first.
 @derive(Eq)
@@ -69,7 +71,7 @@ pub struct Mark { pub laid: u64, pub x: f32, pub y: f32, pub w: f32, pub h: f32 
 
 @derive(Copy, Eq, Hash) pub struct IconKey { pub icon: Icon, pub ink: Ink }
 
-pub struct Shown { pub id: ui.ImageId, pub w: f32, pub h: f32 }
+pub struct Shown { pub id: ui.ImageId, pub w: f32, pub h: f32, pub drawn: Vec<Drawn> = [] }
 
 pub struct App {
     pub handle: u64 = 0
@@ -89,6 +91,9 @@ pub struct App {
     pub icons: Map<IconKey, ui.ImageId> = Map.new()
     pub pictures: Map<str, Shown> = Map.new()
     pub failed: Set<str> = Set.new()
+    /// Images of the window that nothing shows any more.
+    pub spent: Vec<ui.ImageId> = []
+    pub studio: Studio = Studio {}
     /// The font that the document faces have now.
     pub font: str = "?"
     pub fonts: Vec<str> = []

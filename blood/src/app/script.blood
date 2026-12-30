@@ -69,6 +69,7 @@ pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) ->
         "later" => for f in mut app.files { if !f.path.is_empty() { f.due = 1 } }
         // As another program would.
         "write" => { let to = rest.find(" ") ?? rest.len(); let _ = try std.sys.Fs.write(rest[0..to], std.bytes.of_str(rest[std.num.min(to + 1, rest.len())..rest.len()])) }
+        "copy" => { let to = rest.find(" ") ?? rest.len(); let _ = try std.sys.Fs.write(rest[std.num.min(to + 1, rest.len())..rest.len()], std.sys.Fs.read(rest[0..to]) ?? []) }
         "chosen" => { app.chosen([rest.clone()]); app.prepare(); w.invalidate() }
         "do" => { app.run(command_named(rest, app.editor().whole.settings)); app.prepare(); w.invalidate() }
         "shot" => {

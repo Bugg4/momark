@@ -1,0 +1,50 @@
+namespace momark
+
+priv fn sample() -> Drawing {
+    Drawing {
+        w: 400.0, h: 240.0, link: "la \"foto\" & co.png", photo: [0x89, 0x50, 1, 2, 3, 255]
+        drawn: [
+            Drawn { kind: .Arrow, x1: 10.0, y1: 20.5, x2: 100.0, y2: 80.0, color: 0xe02424, size: 5.0 }
+            Drawn { kind: .Circle, x1: 200.0, y1: 40.0, x2: 300.0, y2: 100.0, color: 0x1a9c4b, size: 3.5 }
+            Drawn { kind: .Highlight, x1: 30.0, y1: 150.0, x2: 180.0, y2: 190.0, color: 0xffd60a, size: 0.0 }
+            Drawn { kind: .Words, x1: 40.0, y1: 200.0, x2: 40.0, y2: 231.2, color: 0x00000f, size: 24.0, text: "è <qui> & \"là\"" }
+        ]
+    }
+}
+
+test "what is drawn on a picture is read as it was written" {
+    let d = sample()
+    let text = write_drawing(d)
+    let .Some(back) = read_drawing(text) else { assert false; return }
+    assert back.drawn == d.drawn && back.photo == d.photo && back.link == d.link && back.w == 400.0 && back.h == 240.0
+    assert write_drawing(back) == text
+}
+
+test "drawings of other programs are left alone" {
+    assert read_drawing("<svg xmlns=\"http://www.w3.org/2000/svg\"><path d=\"M0 0\"/></svg>").is_none()
+    assert read_drawing(write_drawing(sample()).replace("</svg>", "<circle r=\"3\"/></svg>")).is_none()
+}
+
+test "things are found by their lines first" {
+    let drawn = sample().drawn
+    assert drawn_at(drawn, 55.0, 50.0, 4.0) == .Some(0)
+    assert drawn_at(drawn, 200.0, 70.0, 4.0) == .Some(1) && drawn_at(drawn, 250.0, 70.0, 4.0) == .Some(1)
+    drawn.push(Drawn { kind: .Circle, x1: 0.0, y1: 0.0, x2: 400.0, y2: 240.0, color: 0, size: 3.0 })
+    assert drawn_at(drawn, 100.0, 170.0, 4.0) == .Some(2) && drawn_at(drawn, 350.0, 120.0, 4.0) == .Some(4) && drawn_at(drawn, 1.0, 1.0, 4.0).is_none()
+}
+
+test "a corner can go past the other one" {
+    let d = sample().drawn[1].clone()
+    d.pull(1, 150.0, 20.0, false)
+    d.tidy()
+    assert d.x1 == 150.0 && d.y1 == 20.0 && d.x2 == 200.0 && d.y2 == 40.0
+    d.pull(1, 250.0, 60.0, true)
+    assert d.x2 - d.x1 == 100.0 && d.y2 - d.y1 == 100.0
+}
+
+test "drawings follow a picture that became larger" {
+    let d = sample()
+    assert d.same_shape(800.0, 480.0) && !d.same_shape(480.0, 800.0)
+    d.resize(800.0, 480.0)
+    assert d.drawn[0].x2 == 200.0 && d.drawn[0].size == 10.0 && d.w == 800.0
+}

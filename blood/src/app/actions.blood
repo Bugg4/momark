@@ -21,6 +21,7 @@ priv fn App.answer(mut app: App, button: u64) needs { std.sys.Fs, std.sys.Env, C
             }
         }
         .SaveFirst { then } => if button == 0 { app.save(false, then) }
+        .NewPhoto => { if button == 0 { app.take_photo() }; app.focus = .Some(studio_id()) }
         _ => {}
     }
 }
@@ -89,6 +90,9 @@ pub fn App.set_settings(mut app: App, settings: DocSettings) {
 
 /// Run a command.
 pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Chooser, Metrics, ui.WindowHost } {
+    if command is .Draw(what) { app.draw_command(what); return }
+    // Whatever else is wanted, what was drawn is saved first.
+    if app.studio.open && !(command is .Answer(_)) && command != .CloseDialog && command != .None && !app.close_studio() { return }
     let i = app.active
     if !(command is .OpenMenu(_)) { app.menu = .None }
     let follow = true
@@ -202,6 +206,7 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
             app.look_version += 1
             app.session_due = app.now
         }
+        .DrawOn(at) => { app.open_studio(at); follow = false }
         .Set(settings) => app.set_settings(settings)
         .Autosave(n) => { app.session.autosave = n; app.session_due = app.now }
         .GoEntry(n) => { app.reveal(n); follow = false; app.focus = .Some(page_id()) }

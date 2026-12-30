@@ -1,0 +1,21 @@
+namespace momark
+
+priv fn order(t: Pixels) -> str { let out = ""; for i in 0..6u64 { out.push("${t.pixels[i * 4]}") }; out }
+
+test "photos are turned as phones ask" {
+    // Two pixels wide, three tall: each has its number.
+    let p: Vec<u8> = []
+    for n in 1..7u64 { for _ in 0..4 { p.push(n.to_u8()) } }
+    assert order(turned(p, 2, 3, 2.0, 3.0, 1)) == "123456"
+    assert order(turned(p, 2, 3, 2.0, 3.0, 3)) == "654321"
+    let six = turned(p, 2, 3, 2.0, 3.0, 6)
+    assert six.w == 3 && six.full_w == 3.0 && six.full_h == 2.0
+    assert order(six) == "531642"
+    assert order(turned(p, 2, 3, 2.0, 3.0, 8)) == "246135"
+}
+
+test "the turn of a photo is read from its file" {
+    let b: Vec<u8> = [0xff, 0xd8, 0xff, 0xe1, 0, 34, 'E', 'x', 'i', 'f', 0, 0, 'I', 'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0]
+    assert turn_of(b) == 6
+    assert turn_of([0xff, 0xd8, 0xff, 0xda, 0, 0, 0, 0]) == 1 && turn_of([]) == 1
+}

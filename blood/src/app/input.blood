@@ -5,6 +5,7 @@ namespace momark
 pub enum Msg {
     Page(ui.InputEvent)
     Term(ui.InputEvent)
+    Studio(ui.InputEvent)
     Do(Command)
     Typed { field: FieldId, text: str }
     EntryMenu { x: f32, y: f32, entry: u64 }
@@ -266,6 +267,7 @@ priv fn App.press(mut app: App, x: f32, y: f32, clicks: u32, mods: ui.Mods, left
             if f.link > 0 && mods.cmd { app.open_link_of(u.laid, k); return }
             if f.kind == .Image && !mods.shift {
                 let from = f.from
+                if clicks == 2 { app.drag = .None; app.run(.DrawOn(from)); return }
                 if app.editor().picture_span(from) is .Some(p) {
                     app.tabs[i].editor.go(p.0.to, false)
                     app.tabs[i].editor.anchor = p.0.from
@@ -421,7 +423,7 @@ priv fn App.point_at(mut app: App, x: f32, y: f32) {
     if u.frag is .Some(k) {
         let f = app.editor().page.laids[u.laid].frags[k]
         let (what, link, from, to) = (f.kind, f.link, f.from, f.to)
-        if what == .Image { app.on_picture = .Some((u.laid, k)); app.cursor = .Default }
+        if what == .Image { app.on_picture = .Some((u.laid, k)); app.cursor = .Default; if part == app.editor().at && app.editor().chosen_picture().is_some() && app.editor().selection().from <= from && app.editor().selection().to >= to { app.hint = app.t(.DrawHint) } }
         if what == .Note {
             app.cursor = .Pointer
             let p = app.editor().whole.parts[part]

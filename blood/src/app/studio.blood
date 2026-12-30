@@ -1,0 +1,308 @@
+/// Drawing on a picture, over the whole window. See core/drawing.blood for what is kept of it.
+namespace momark
+
+@derive(Copy, Eq)
+pub enum DrawCommand { Tool(Tool), Color(u32), Thick(u64), Delete, Undo, Redo, Larger, Smaller, Whole, Enter, Escape, Done }
+
+@derive(Copy, Eq)
+pub enum Hold { None, Pan { x: f32, y: f32 }, Thing { x: f32, y: f32 }, Handle(u64) }
+
+pub struct Studio {
+    pub open: bool = false
+    /// Where the picture is in the document, and how it is called there.
+    pub at: u64 = 0
+    pub url: str = ""
+    /// The file that is shown, and that of the picture without what is drawn.
+    pub path: str = ""
+    pub original: str = ""
+    /// Made by another program: only to look at.
+    pub fixed: bool = false
+    pub drawing: Drawing = Drawing { w: 1.0, h: 1.0, link: "", photo: [] }
+    pub first: Vec<Drawn> = []
+    pub before: Vec<Drawn> = []
+    pub undo: Vec<Vec<Drawn>> = []
+    pub redo: Vec<Vec<Drawn>> = []
+    /// The pixels wait here to be given to the window.
+    pub pixels: Option<Pixels> = .None
+    pub image: Option<ui.ImageId> = .None
+    pub tool: Tool = .Choose
+    pub ink: u32 = 0xe02424
+    pub marker: u32 = 0xffd60a
+    pub thick: u64 = 1
+    pub chosen: Option<u64> = .None
+    pub typing: bool = false
+    pub hold: Hold = .None
+    /// Points for each pixel; 0 to see all of it.
+    pub zoom: f32 = 0.0
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+}
+
+pub const STUDIO_BAR: f32 = 52.0
+pub const DRAW_COLORS: [u32; 6] = [0xe02424, 0xffd60a, 0x1a9c4b, 0x1d6fe0, 0x111111, 0xffffff]
+pub fn studio_id() -> ui.Id { ui.key(ROOT).child("studio").child("area") }
+
+pub fn Studio.show_photo(mut s: Studio, mut sh: ui.Window) -> bool needs { ui.WindowHost } {
+    let waiting = std.mem.replace(mut s.pixels, Option<Pixels>.None)
+    let .Some(p) = waiting else { return false }
+    s.image = .Some(sh.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64()))
+    true
+}
+
+pub fn App.open_studio(mut app: App, at: u64) needs { std.sys.Fs, Metrics } {
+    let .Some(picture) = app.picture_from(at) else { return }
+    let path = picture_key(picture.url, app.editor().own_path())
+    if is_external(path) || !is_picture(path) { return }
+    let bytes = std.sys.Fs.read(path) ?? []
+    let s = Studio { open: true, at, url: picture.url.clone(), path: path.clone(), ink: app.studio.ink, marker: app.studio.marker, thick: app.studio.thick }
+    let ask = false
+    if drawing_of(path, bytes) is .Some(d) {
+        let (now, other) = up_to_date(path, d)
+        s.original = resolve_from(.Some(path.clone()), d.link) ?? ""
+        bytes = now.photo.clone()
+        s.drawing = move now
+        ask = other
+        // The page may still have the one from before.
+        app.forget_picture(path)
+    } else { s.original = path.clone(); s.fixed = extension(path) == "svg" }
+    let .Some(p) = read_pixels(bytes, 8192.0, 8192.0) else { return }
+    if s.drawing.photo.is_empty() { s.drawing = Drawing { w: p.full_w, h: p.full_h, link: encode_url(base_name(path)), photo: move bytes } }
+    s.pixels = .Some(move p)
+    s.first = s.drawing.drawn.clone()
+    app.studio = move s
+    app.measure_words()
+    app.hint = ""
+    app.cursor = .Default
+    app.focus = .Some(studio_id())
+    if ask {
+        app.asking = .NewPhoto
+        app.dialog = .Message { title: app.with(.PhotoTitle, "name", base_name(app.studio.original)), detail: app.t(.PhotoDetail), buttons: [app.t(.PhotoTake), app.t(.PhotoKeep)] }
+    }
+}
+
+/// The new version of the picture, with another shape. What was drawn is where it was, in proportion.
+pub fn App.take_photo(mut app: App) needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read(app.studio.original) ?? []
+    let .Some(p) = read_pixels(bytes, 8192.0, 8192.0) else { return }
+    app.studio.drawing.resize(p.full_w, p.full_h)
+    app.studio.drawing.photo = move bytes
+    if app.studio.image is .Some(id) { app.spent.push(id) }
+    app.studio.image = .None
+    app.studio.pixels = .Some(move p)
+    let _ = app.save_drawing()
+}
+
+/// Close it, saving. False if that failed.
+pub fn App.close_studio(mut app: App) -> bool needs { std.sys.Fs } {
+    app.end_words()
+    if app.studio.drawing.drawn != app.studio.first && !app.save_drawing() { return false }
+    if app.studio.image is .Some(id) { app.spent.push(id) }
+    app.studio = Studio { ink: app.studio.ink, marker: app.studio.marker, thick: app.studio.thick }
+    app.cursor = .Default
+    app.focus = .Some(page_id())
+    app.look_version += 1
+    true
+}
+
+/// The picture itself is never written: what is drawn goes in another file next to it. With nothing drawn
+/// any more, the document has the picture again; the other file stays, or this could not be undone.
+priv fn App.save_drawing(mut app: App) -> bool needs { std.sys.Fs } {
+    let s = app.studio
+    let target = s.path.clone()
+    if s.drawing.drawn.is_empty() && file_exists(s.original) { target = s.original.clone() } else {
+        if s.path == s.original {
+            let name = std.path.join(folder_of(s.path), stem(s.path)).clone()
+            let n: u64 = 1
+            target = "$name.svg"
+            while file_exists(target) { n += 1; target = "$name-$n.svg" }
+        }
+        let done = try save_file(target, write_drawing(s.drawing), false, false)
+        if !(done is .Ok(_)) { app.tell(app.t(.SaveFailed), target); return false }
+    }
+    let (old, url, place, size) = (s.path.clone(), s.url.clone(), s.at, (s.drawing.w, s.drawing.h))
+    app.studio.first = app.studio.drawing.drawn.clone()
+    app.forget_picture(target)
+    app.set.sizes.known.insert(target.clone(), size)
+    if target == old { return true }
+    // The document may have been changed from outside in the meantime.
+    let at: Option<u64> = .None
+    for block in app.editor().main().inlines { for line in block { for p in line.pictures { if p.url == url && (at.is_none() || p.span.from == place) { at = .Some(p.span.from) } } } }
+    if at is .Some(from) && app.picture_from(from) is .Some(p) {
+        let next = p.clone()
+        next.url = encode_url(relative_from(app.editor().own_path(), target))
+        app.studio.url = next.url.clone()
+        app.tabs[app.active].editor.set_picture(from, next)
+    }
+    app.studio.path = move target
+    true
+}
+
+/// Where the picture is in the area under the bar, and how large each of its pixels.
+pub fn App.studio_place(app: App) -> (f32, f32, f32) {
+    let s = app.studio
+    let (w, h) = (app.width, app.height - STUDIO_BAR)
+    let k = if s.zoom > 0.0 { s.zoom } else { std.num.clamp(std.num.min((w - 40.0) / s.drawing.w, (h - 40.0) / s.drawing.h), 0.01, 1.0) }
+    let (pw, ph) = (s.drawing.w * k, s.drawing.h * k)
+    // Smaller than the window, it is in the middle.
+    (if pw <= w { (w - pw) / 2.0 } else { std.num.clamp(s.x, w - pw, 0.0) }, if ph <= h { (h - ph) / 2.0 } else { std.num.clamp(s.y, h - ph, 0.0) }, k)
+}
+
+/// What is at a place of the area stays there.
+priv fn App.zoom_at(mut app: App, x: f32, y: f32, by: f32) {
+    let (left, top, k) = app.studio_place()
+    let next = std.num.clamp(k * by, 0.05, 8.0)
+    // Not past the real size, without stopping there.
+    if (k < 0.999 && next > 1.0) || (k > 1.001 && next < 1.0) { next = 1.0 }
+    app.studio.zoom = next
+    app.studio.x = x - (x - left) / k * next
+    app.studio.y = y - (y - top) / k * next
+    let (a, b, _) = app.studio_place()
+    app.studio.x = a
+    app.studio.y = b
+}
+
+/// In the pixels of the picture, so that what is drawn looks alike on all of them.
+priv fn Studio.line_size(s: Studio, thick: u64) -> f32 { std.num.max(s.drawing.w, s.drawing.h) * [0.0035f32, 0.007, 0.013][thick] }
+priv fn Studio.words_size(s: Studio, thick: u64) -> f32 { std.num.max(s.drawing.w, s.drawing.h) * [0.028f32, 0.042, 0.065][thick] }
+
+/// How wide words are is not in the file.
+priv fn App.measure_words(mut app: App) needs { Metrics } {
+    for d in mut app.studio.drawing.drawn { if d.kind == .Words { d.x2 = d.x1 + std.num.max(d.size * 0.5, app.set.fonts.width(d.text, 100.0, UI_SEMIBOLD) * d.size / 100.0); d.y2 = d.y1 + d.size * 1.3 } }
+}
+
+/// A change begins, or is done: until then nothing is remembered.
+priv fn Studio.begin(mut s: Studio) { s.before = s.drawing.drawn.clone() }
+priv fn Studio.finish(mut s: Studio) {
+    if s.before == s.drawing.drawn { return }
+    s.undo.push(move std.mem.take(mut s.before))
+    s.redo.clear()
+}
+
+pub fn App.type_words(mut app: App, text: str) needs { Metrics } {
+    if !app.studio.typing { return }
+    if app.studio.chosen is .Some(i) { app.studio.drawing.drawn[i].text = text.clone(); app.measure_words() }
+}
+priv fn App.end_words(mut app: App) {
+    if !app.studio.typing { return }
+    app.studio.typing = false
+    if app.studio.chosen is .Some(i) && is_blank(app.studio.drawing.drawn[i].text) { let _ = try app.studio.drawing.drawn.remove(i); app.studio.chosen = .None }
+    app.studio.finish()
+    app.focus = .Some(studio_id())
+}
+priv fn App.write_words(mut app: App) { app.studio.typing = true; app.focus = .Some(studio_id().child("write").child("words")) }
+
+pub fn App.draw_command(mut app: App, what: DrawCommand) needs { std.sys.Fs, Metrics } {
+    if !app.studio.open { return }
+    let (w, h) = (app.width, app.height - STUDIO_BAR)
+    if what != .Enter && !(what is .Color(_)) && !(what is .Thick(_)) && app.studio.typing { app.end_words(); if what == .Escape { return } }
+    match what {
+        .Tool(tool) => { app.studio.tool = tool; app.studio.chosen = .None }
+        .Color(color) => {
+            let marker = app.studio.tool == .Highlight || (app.studio.chosen is .Some(i) && app.studio.drawing.drawn[i].kind == .Highlight)
+            if marker { app.studio.marker = color } else { app.studio.ink = color }
+            if app.studio.chosen is .Some(i) {
+                if !app.studio.typing { app.studio.begin() }
+                app.studio.drawing.drawn[i].color = color
+                if !app.studio.typing { app.studio.finish() }
+            }
+        }
+        .Thick(n) => {
+            app.studio.thick = n
+            if app.studio.chosen is .Some(i) && app.studio.drawing.drawn[i].kind != .Highlight {
+                let size = if app.studio.drawing.drawn[i].kind == .Words { app.studio.words_size(n) } else { app.studio.line_size(n) }
+                if !app.studio.typing { app.studio.begin() }
+                app.studio.drawing.drawn[i].size = size
+                app.measure_words()
+                if !app.studio.typing { app.studio.finish() }
+            }
+        }
+        .Delete => if app.studio.chosen is .Some(i) {
+            app.studio.begin()
+            let _ = try app.studio.drawing.drawn.remove(i)
+            app.studio.chosen = .None
+            app.studio.finish()
+        }
+        .Undo | .Redo => {
+            let last = if what == .Undo { try app.studio.undo.pop() } else { try app.studio.redo.pop() }
+            if move last is .Ok(drawn) {
+                let now = std.mem.replace(mut app.studio.drawing.drawn, move drawn)
+                if what == .Undo { app.studio.redo.push(move now) } else { app.studio.undo.push(move now) }
+                app.studio.chosen = .None
+            }
+        }
+        .Larger => app.zoom_at(w / 2.0, h / 2.0, 1.25)
+        .Smaller => app.zoom_at(w / 2.0, h / 2.0, 0.8)
+        .Whole => app.studio.zoom = 0.0
+        .Enter => { if app.studio.typing { app.end_words() } }
+        .Escape | .Done => { let _ = app.close_studio(); return }
+    }
+    if !app.studio.typing { app.focus = .Some(studio_id()) }
+}
+
+/// The handle of what is chosen that is near a place of the picture.
+priv fn App.handle_at(app: App, x: f32, y: f32, near: f32) -> Option<u64> {
+    let i = app.studio.chosen?
+    let all = app.studio.drawing.drawn[i].handles()
+    for n in 0..all.len() { if std.f32.abs(all[n].0 - x) <= near && std.f32.abs(all[n].1 - y) <= near { return .Some(n) } }
+    .None
+}
+
+pub fn App.on_studio(mut app: App, e: ui.InputEvent) needs { std.sys.Fs, Metrics } {
+    let (left, top, k) = app.studio_place()
+    let (x, y) = ((e.x - left) / k, (e.y - top) / k)
+    match e.kind {
+        .Down { button: .Left, clicks } => {
+            if app.studio.typing { app.end_words() }
+            if app.studio.fixed { app.studio.hold = .Pan { x: e.x, y: e.y }; return }
+            app.studio.begin()
+            if app.handle_at(x, y, 9.0 / k) is .Some(n) { app.studio.hold = .Handle(n); return }
+            let tool = app.studio.tool
+            if tool == .Choose {
+                app.studio.chosen = drawn_at(app.studio.drawing.drawn, x, y, 6.0 / k)
+                app.studio.hold = if app.studio.chosen.is_some() { .Thing { x, y } } else { .Pan { x: e.x, y: e.y } }
+                if clicks == 2 && app.studio.chosen is .Some(i) && app.studio.drawing.drawn[i].kind == .Words { app.studio.hold = .None; app.write_words() }
+                return
+            }
+            let size = match tool { .Highlight => 0.0, .Words => app.studio.words_size(app.studio.thick), _ => app.studio.line_size(app.studio.thick) }
+            // Words are written on the line that was clicked.
+            let up = if tool == .Words { size * 0.65 } else { 0.0 }
+            app.studio.drawing.drawn.push(Drawn { kind: tool, x1: x, y1: y - up, x2: x, y2: y, color: if tool == .Highlight { app.studio.marker } else { app.studio.ink }, size })
+            app.studio.chosen = .Some(app.studio.drawing.drawn.len() - 1)
+            if tool == .Words { app.studio.tool = .Choose; app.measure_words(); app.write_words() } else { app.studio.hold = .Handle(1) }
+        }
+        .Move => match app.studio.hold {
+            .Pan { x: from_x, y: from_y } => { app.studio.zoom = k; app.studio.x = left + e.x - from_x; app.studio.y = top + e.y - from_y; app.studio.hold = .Pan { x: e.x, y: e.y } }
+            .Thing { x: from_x, y: from_y } => if app.studio.chosen is .Some(i) {
+                let (dx, dy) = (x - from_x, y - from_y)
+                let d = app.studio.drawing.drawn[i].clone()
+                d.x1 += dx; d.x2 += dx; d.y1 += dy; d.y2 += dy
+                app.studio.drawing.drawn[i] = move d
+                app.studio.hold = .Thing { x, y }
+            }
+            .Handle(n) => if app.studio.chosen is .Some(i) { app.studio.drawing.drawn[i].pull(n, x, y, e.mods.shift) }
+            .None => app.cursor = if app.handle_at(x, y, 9.0 / k).is_some() || (app.studio.tool == .Choose && drawn_at(app.studio.drawing.drawn, x, y, 6.0 / k).is_some()) { .Pointer } else if app.studio.tool == .Words { .Text } else { .Default }
+        }
+        .Up { .. } | .Cancel => {
+            if app.studio.hold is .Handle(_) && app.studio.chosen is .Some(i) {
+                app.studio.drawing.drawn[i].tidy()
+                let d = app.studio.drawing.drawn[i]
+                // Only a click: nothing was drawn.
+                if (std.f32.abs(d.x2 - d.x1) + std.f32.abs(d.y2 - d.y1)) * k < 6.0 { let _ = try app.studio.drawing.drawn.remove(i); app.studio.chosen = .None } else { app.studio.tool = .Choose }
+            }
+            if app.studio.hold is .Handle(_) || app.studio.hold is .Thing { .. } { app.studio.finish() }
+            app.studio.hold = .None
+        }
+        .Wheel { dx, dy, .. } => {
+            if e.mods.cmd { app.zoom_at(e.x, e.y, if dy < 0.0 { 1.15 } else { 1.0 / 1.15 }); return }
+            app.studio.zoom = k
+            app.studio.x = left - (if e.mods.shift { dy } else { dx })
+            app.studio.y = top - (if e.mods.shift { dx } else { dy })
+            let (a, b, _) = app.studio_place()
+            app.studio.x = a
+            app.studio.y = b
+        }
+        .Key { key: .Delete, .. } | .Key { key: .Backspace, .. } => app.draw_command(.Delete)
+        .Leave => app.cursor = .Default
+        _ => {}
+    }
+}

@@ -138,6 +138,7 @@ pub fn App.context_menu(mut app: App, x: f32, y: f32, laid: Option<u64>, frag: O
             if frag is .Some(k) {
                 let f = l.frags[k]
                 if f.kind == .Image {
+                    items.push(item(app.t(.DrawOn), "", .DrawOn(f.from)))
                     items.push(item(app.t(.ImageLabelEdit), "", .PictureLabel(f.from)))
                     if app.picture_from(f.from) is .Some(p) && p.width > 0 { items.push(item(app.t(.ImageOriginalSize), "", .PictureOriginal(f.from))) }
                 }

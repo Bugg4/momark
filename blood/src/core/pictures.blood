@@ -47,7 +47,7 @@ pub fn read_image_tag(tag: str) -> Option<Picture> {
     if picture.url.is_empty() { .None } else { .Some(move picture) }
 }
 
-priv fn unescape_attribute(s: str) -> str {
+pub fn unescape_attribute(s: str) -> str {
     let out = ""
     let i: u64 = 0
     let from: u64 = 0

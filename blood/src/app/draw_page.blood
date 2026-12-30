@@ -169,7 +169,7 @@ priv fn draw_wide(app: App, mut v: ui.View<Msg>, i: u64, left: f32, width: f32, 
 
 /// Something of a known size at a place of the page. It does not take the mouse away from it.
 /// Margins cannot be negative: what begins outside is pushed out of a box that ends where it ends.
-priv fn placed(mut v: ui.View<Msg>, key: u64, x: f32, y: f32, w: f32, h: f32, body: |mut ui.View<Msg>| -> ()) {
+pub fn placed(mut v: ui.View<Msg>, key: u64, x: f32, y: f32, w: f32, h: f32, body: |mut ui.View<Msg>| -> ()) {
     if x + w <= 0.0 || y + h <= 0.0 { return }
     let pad = ui.Insets { left: std.num.max(x, 0.0), top: std.num.max(y, 0.0), right: 0.0, bottom: 0.0 }
     let wide: ui.Sizing = if x < 0.0 { .Fixed { pt: x + w } } else { .Fill }
@@ -187,7 +187,12 @@ priv fn draw_picture(app: App, mut v: ui.View<Msg>, i: u64, k: u64, x: f32, y: f
     let h = f.height * w / std.num.max(f.w, 1.0)
     let id = i * 4096 + k + 2000000
     placed(mut v, id, x, y - f.height, w, h) { mut v =>
-        if app.pictures.get_view(key) is .Some(shown) { v.image("picture", ui.Size { w, h }, shown.id) } else {
+        if app.pictures.get_view(key) is .Some(shown) {
+            v.stack("drawn", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }) { mut v =>
+                v.image("picture", ui.Size { w, h }, shown.id)
+                draw_drawn(app, mut v, shown.drawn, w, h, w / shown.w, .None)
+            }
+        } else {
             v.row("missing", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, align: .Center, justify: .Center, gap: 8.0, style: v.style(ui.Style { border_w: 1.0, border: .Some(app.ink(.Line)), radius: 4.0, clip_children: true }) }) { mut v =>
                 show_icon(app, mut v, .Image, .Muted, 18.0)
                 write_text(app, mut v, "name", base_name(decode_url(f.text)), 13.0, UI_REGULAR, .Muted)

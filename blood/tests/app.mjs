@@ -15,6 +15,14 @@ const TITLE = 'click 600 254\nwait 20\n'
 const BUTTON = 'click 900 218\nwait 30\n'
 
 const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100"/></svg>'
+// 400 by 200, then 800 by 400, then 200 by 400.
+const PHOTO = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAZAAAADICAIAAABJdyC1AAACBUlEQVR42u3UMQ0AAAgEsdeJMDQhCxUMJE2q4IZL9QC8EAkAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMCzAsFQDDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLMCwVAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAjAswLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCwAwwIwLMCwAAwLwLAAwwIwLADDAgwLwLAADAswLADDAjAswLAADAswLADDAjAswLAADAvAsADDAjAsAMMCDAvAsAAMCzAsAMMCMCzAsAAMC8CwAMMCMCwAwwIMC8CwAAwLMCyAOwseVzt4+FS2WQAAAABJRU5ErkJggg==', 'base64')
+const LARGER = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAyAAAAGQCAIAAADZR5NjAAAF60lEQVR42u3WMQ0AAAgEsdeJMDQhCw0kjE2q4KbLdAEA8CgSAAAYLAAAgwUAYLAAADBYAAAGCwDAYAEAYLAAAAwWAIDBAgDAYAEAGCwAAIMFAGCwAAAwWAAABgsAwGABAGCwAAAMFgCAwQIAwGABABgsAACDBQCAwQIAMFgAAAYLAMBgAQBgsAAADBYAgMECAMBgAQAYLAAAgwUAgMECADBYAAAGCwAAgwUAYLAAAAwWAIDBAgDAYAEAGCwAAIMFAIDBAgAwWAAABgsAAIMFAGCwAAAMFgAABgsAwGABABgsAACDBQCAwQIAMFgAAAYLAACDBQBgsAAADBYAAAYLAMBgAQAYLAAAgwUAgMECADBYAAAGCwAAgwUAYLAAAAwWAAAGCwDAYAEAGCwAAAwWAIDBAgAwWAAABgsAAIMFAGCwAAAMFgAABgsAwGABABgsAAAMFgCAwQIAMFgAABgsAACDBQBgsAAADBYAAAYLAMBgAQAYLAAADBYAgMECADBYAAAYLAAAgwUAYLAAADBYAAAGCwDAYAEAGCwAAAwWAIDBAgAwWAAAGCwAAIMFAGCwAAAwWAAABgsAwGABABgsAAAMFgCAwQIAMFgAABgsAACDBQBgsAAAMFgAAAYLAMBgAQBgsAAADBYAgMECADBYAAAYLAAAgwUAYLAAADBYAAAGCwDAYAEAYLAAAAwWAIDBAgDAYAEAGCwAAIMFAGCwAAAwWAAABgsAwGABAGCwAAAMFgCAwQIAwGABABgsAACDBQCAwQIAMFgAAAYLAMBgAQBgsAAADBYAgMECAMBgAQAYLAAAgwUAgMECADBYAAAGCwDAYKkAAGCwAAAMFgCAwQIAwGABABgsAACDBQCAwQIAMFgAAAYLAACDBQBgsAAADBYAgMECAMBgAQAYLAAAgwUAgMECADBYAAAGCwAAgwUAYLAAAAwWAAAGCwDAYAEAGCwAAIMFAIDBAgAwWAAABgsAAIMFAGCwAAAMFgAABgsAwGABABgsAAAMFgCAwQIAMFgAAAYLAACDBQBgsAAADBYAAAYLAMBgAQAYLAAADBYAgMECADBYAAAGSwUAAIMFAGCwAAAMFgAABgsAwGABABgsAAAMFgCAwQIAMFgAABgsAACDBQBgsAAADBYAAAYLAMBgAQAYLAAADBYAgMECADBYAAAYLAAAgwUAYLAAADBYAAAGCwDAYAEAGCwAAAwWAIDBAgAwWAAAGCwAAIMFAGCwAAAwWAAABgsAwGABAGCwAAAMFgCAwQIAMFgAABgsAACDBQBgsAAAMFgAAAYLAMBgAQBgsAAADBYAgMECADBYEgAAGCwAAIMFAGCwAAAwWAAABgsAwGABAGCwAAAMFgCAwQIAwGABABgsAACDBQBgsAAAMFgAAAYLAMBgAQBgsAAADBYAgMECAMBgAQAYLAAAgwUAgMECADBYAAAGCwDAYAEAYLAAAAwWAIDBAgDAYAEAGCwAAIMFAIDBAgAwWAAABgsAAIMFAGCwAAAMFgCAwQIAwGABABgsAACDBQCAwQIAMFgAAAYLAACDBQBgsAAADBYAAAYLAMBgAQAYLAAAgwUAgMECADBYAAAGCwAAgwUAYLAAAAwWAAAGCwDAYAEAGCwAAIMFAIDBAgAwWAAABgsAAIMFAGCwAAAMFgAABgsAwGABABgsAAAMFgCAwQIAMFgAAAYLAACDBQBgsAAADBYAAAYLAMBgAQAYLAAADBYAgMECADBYAAAYLAAAgwUAYLAAAAwWAAAGCwDAYAEAGCwAAAwWAIDBAgAwWAAAGCwAAIMFAGCwAAAwWAAABgsAwGABABgsAAAMFgCAwQIAMFgAABgsAACDBQBgsAAAMFgAAAYLAMBgAQAYLAAADBYAgMECADBYAAAYLAAAgwUAYLAAADBYAAAGCwDAYAEAYLAAAAwWAIDBAgAwWAAAGCwAAIMFAGCwAAAwWAAABgsAwGABAGCwAAAMFgCAwQIAwGABABgsAACDBQBgsAAAMFgAAAYLAMBgAQBwsTCm7d3HMTMnAAAAAElFTkSuQmCC', 'base64')
+const TALLER = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAMgAAAGQCAIAAABkkLjnAAACz0lEQVR42u3SQQkAAAgEwctpMDMZyxKCn4FJsGxqGs5FAoyFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2NhLBUwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxsJYKmAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMhbEkwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBbGUgFjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXG4sMCZ4c7eA2ki64AAAAASUVORK5CYII=', 'base64')
+const PHOTOS = { 'a.md': '![x](foto.png)\n', 'foto.png': PHOTO }
+const ARROW = 'wait 30\ndouble 500 220\nwait 60\nclick 63 26\nwait 20\ndrag 480 400 600 450\nwait 30\n'
+// The photo is shown at its size in the middle of a window of 1240 by 800.
+const DRAWN = /<path d="M60 74L180 124M/
 const SLOWLY = (...places) => places.map(([x, y], i) => `move ${x} ${y}\nwait 20\n${i ? '' : `down ${x} ${y}\nwait 20\n`}`).join('')
 
 /** `files` to start from, `steps` to play ({} is the folder), what the text or the files must be. */
@@ -193,6 +201,36 @@ const cases = {
   'what is selected stays selected when it becomes a list': { start: { 'a.md': '- [ ] x\n- [x] y\n' }, steps: 'key Shift+Down\ndo numbers\ntype @', text: '1. @y\n' },
   'points become numbers from 1': { start: { 'a.md': '- a\n- b\n- c\n' }, steps: 'do all\ndo numbers', text: '1. a\n2. b\n3. c\n' },
   'two lines become one title, and the cursor stays in its word': { start: { 'a.md': 'uno\\\ndue\n' }, steps: 'key Down Right\ndo h2\ntype @', text: '## uno d@ue\n' },
+  'an arrow on a photo goes in a file next to it': {
+    start: PHOTOS, steps: `${ARROW}key Escape\nwait 30\nkey Ctrl+s`,
+    files: { 'a.md': '![x](foto.svg)\n', 'foto.svg': (text) => DRAWN.test(text) && text.includes(PHOTO.toString('base64')), 'foto.png': (text) => text === PHOTO.toString('latin1') },
+  },
+  'and can be moved, and changed, later': {
+    start: PHOTOS, steps: `${ARROW}key Escape\nwait 60\nwait 60\ndouble 500 220\nwait 60\ndrag 540 425 560 435\nwait 20\ndrag 620 460 720 400\nwait 20\nclick 302 26\nwait 20\nkey Escape`,
+    files: { 'foto.svg': (text) => /<path d="M80 84L300 74M.*stroke="#1d6fe0"/.test(text) && text.split('<path').length === 2 },
+  },
+  'or undone, and then nothing is written': { start: PHOTOS, steps: `${ARROW}key Ctrl+z\nwait 20\nkey Escape\nwait 30\nkey Ctrl+s`, files: { 'a.md': PHOTOS['a.md'], 'foto.svg': null } },
+  'without drawings the document has the photo again': {
+    start: PHOTOS, steps: `${ARROW}key Escape\nwait 60\nwait 60\ndouble 500 220\nwait 60\nclick 540 425\nwait 20\nkey Del\nwait 20\nkey Escape\nwait 30\nkey Ctrl+s`, files: { 'a.md': PHOTOS['a.md'] },
+  },
+  'words on a photo': {
+    start: PHOTOS, steps: `wait 30\ndouble 500 220\nwait 60\nclick 168 26\nwait 20\nclick 500 400\nwait 30\ntype è <qui>\nkey Enter\nwait 20\nkey Escape`,
+    files: { 'foto.svg': (text) => />Ã¨ &#60;qui&#62;<\/text>/.test(text) },
+  },
+  'the other files of the folder are not written over': { start: { ...PHOTOS, 'foto.svg': 'mio' }, steps: `${ARROW}key Escape\nwait 30\nkey Ctrl+s`, files: { 'a.md': '![x](foto-2.svg)\n', 'foto.svg': 'mio' } },
+  'a larger version of the photo is taken by itself': {
+    start: { ...PHOTOS, 'larger.png': LARGER }, steps: `${ARROW}key Escape\nwait 30\nkey Ctrl+s\ncopy {}/larger.png {}/foto.png\ndouble 500 220\nwait 60\nkey Escape`,
+    files: { 'foto.svg': (text) => /<path d="M120 148L360 248M/.test(text) && text.includes(LARGER.toString('base64')) },
+  },
+  'one with another shape only if wanted': {
+    start: { ...PHOTOS, 'taller.png': TALLER }, steps: `${ARROW}key Escape\nwait 30\nkey Ctrl+s\ncopy {}/taller.png {}/foto.png\ndouble 500 220\nwait 60\nkey Escape\nwait 30\nkey Escape`,
+    files: { 'foto.svg': (text) => DRAWN.test(text) && text.includes(PHOTO.toString('base64')) },
+  },
+  'and then it is taken': {
+    start: { ...PHOTOS, 'taller.png': TALLER }, steps: `${ARROW}key Escape\nwait 30\nkey Ctrl+s\ncopy {}/taller.png {}/foto.png\ndouble 500 220\nwait 60\nanswer 0\nwait 30\nkey Escape`,
+    files: { 'foto.svg': (text) => text.includes('viewBox="0 0 200 400"') && text.includes(TALLER.toString('base64')) },
+  },
+  'closing the window while drawing loses nothing': { start: PHOTOS, steps: `${ARROW}do closewindow\nwait 30\nanswer 0\nwait 30`, files: { 'a.md': '![x](foto.svg)\n', 'foto.svg': (text) => DRAWN.test(text) } },
   'a picture of the window': { start: { 'a.md': '# T\n' }, steps: 'do settings\nshot {}/shot.png', files: { 'shot.png': (text) => text.length > 5000 } },
 }
 

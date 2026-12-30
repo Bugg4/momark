@@ -192,6 +192,23 @@ pub enum Say {
     CalloutImportant
     CalloutWarning
     CalloutCaution
+    DrawOn
+    DrawHint
+    DrawChoose
+    DrawArrow
+    DrawCircle
+    DrawHighlight
+    DrawWords
+    DrawColor
+    DrawThick
+    DrawDelete
+    DrawWhole
+    DrawDone
+    DrawFixed
+    PhotoTitle
+    PhotoDetail
+    PhotoTake
+    PhotoKeep
     CalloutChange
 }
 
@@ -386,6 +403,23 @@ pub fn say_en(what: Say) -> str {
         .CalloutImportant => "Important"
         .CalloutWarning => "Warning"
         .CalloutCaution => "Caution"
+        .DrawOn => "Draw on the image…"
+        .DrawHint => "Double-click to draw on it"
+        .DrawChoose => "Select and move"
+        .DrawArrow => "Arrow"
+        .DrawCircle => "Circle"
+        .DrawHighlight => "Highlighter"
+        .DrawWords => "Text"
+        .DrawColor => "Colour"
+        .DrawThick => "Thickness"
+        .DrawDelete => "Delete"
+        .DrawWhole => "Show all of it"
+        .DrawDone => "Done"
+        .DrawFixed => "This drawing was made by another program: it can only be looked at."
+        .PhotoTitle => "“{name}” has changed, and has another shape"
+        .PhotoDetail => "With the new one, what you drew may end up in the wrong place."
+        .PhotoTake => "Use the new one"
+        .PhotoKeep => "Keep the old one"
         .CalloutChange => "Click to change the kind of callout"
     }
 }
@@ -581,6 +615,23 @@ pub fn say_it(what: Say) -> str {
         .CalloutImportant => "Importante"
         .CalloutWarning => "Avviso"
         .CalloutCaution => "Attenzione"
+        .DrawOn => "Disegna sull'immagine…"
+        .DrawHint => "Doppio clic per disegnarci sopra"
+        .DrawChoose => "Seleziona e sposta"
+        .DrawArrow => "Freccia"
+        .DrawCircle => "Cerchio"
+        .DrawHighlight => "Evidenziatore"
+        .DrawWords => "Testo"
+        .DrawColor => "Colore"
+        .DrawThick => "Spessore"
+        .DrawDelete => "Elimina"
+        .DrawWhole => "Mostra tutta"
+        .DrawDone => "Fatto"
+        .DrawFixed => "Questo disegno è di un altro programma: si può solo guardare."
+        .PhotoTitle => "“{name}” è cambiata, e ha un'altra forma"
+        .PhotoDetail => "Con quella nuova, i disegni potrebbero finire nel posto sbagliato."
+        .PhotoTake => "Usa quella nuova"
+        .PhotoKeep => "Tieni quella di prima"
         .CalloutChange => "Clicca per cambiare il tipo di riquadro"
     }
 }

@@ -150,16 +150,18 @@ fn on(mut app: App, msg: Msg) needs { std.sys.Fs, std.sys.Env, std.sys.Process, 
     match msg {
         .Page(e) => app.on_page(e)
         .Term(e) => app.on_term(e)
+        .Studio(e) => app.on_studio(e)
         .Do(command) => {
             app.run(command)
             // Menus and buttons give the keyboard back.
-            if !app.ended && app.focus.is_none() && app.menu.is_none() && app.dialog == .None && !app.finding && !app.terminal.focused { app.focus = .Some(page_id()) }
+            if !app.ended && app.focus.is_none() && app.menu.is_none() && app.dialog == .None && !app.finding && !app.terminal.focused && !app.studio.open { app.focus = .Some(page_id()) }
         }
         .Typed { field, text } => match field {
             .Find => { app.query = text.clone(); app.mark = 0; app.look_for(); app.show_mark() }
             .LinkText | .Answer => app.field_a = text.clone()
             .LinkAddress => { app.field_b = text.clone(); app.wrong = false }
             .Search => app.search = text.clone()
+            .Drawn => app.type_words(text)
         }
         .EntryMenu { x, y, entry } => app.entry_menu(x, y, entry)
         .Pointer(_) => {}
@@ -183,7 +185,7 @@ fn housekeeping(mut app: App, mut sh: ui.Window, mut shells: Shells) -> bool nee
     if app.page_focus && blink_half(app.now, app.blink_from) != blink_half(app.checked_blink, app.blink_from) { changed = true }
     app.checked_blink = app.now
     // Other programs may have changed the files.
-    if app.now > app.checked + 1500000000 && app.drag == .None {
+    if app.now > app.checked + 1500000000 && app.drag == .None && !app.studio.open {
         app.checked = app.now
         let version = app.editor().version
         let chapters = app.editor().whole.parts.len()
@@ -200,55 +202,6 @@ fn housekeeping(mut app: App, mut sh: ui.Window, mut shells: Shells) -> bool nee
     if load_pictures(mut app, mut sh) { changed = true }
     if changed { app.apply_font(); app.prepare() }
     changed
-}
-
-/// Read the pictures of the document that were not read yet.
-fn load_pictures(mut app: App, mut sh: ui.Window) -> bool needs { std.sys.Fs, ui.WindowHost } {
-    let wanted: Vec<str> = []
-    if app.editor().source { return false }
-    for l in app.editor().page.laids {
-        for f in l.frags {
-            if f.kind != .Image { continue }
-            let key = picture_key(f.text, app.editor().whole.parts[l.part].path)
-            if !app.pictures.contains(key) && !app.failed.contains(key) && !wanted.contains(key) { wanted.push(move key) }
-        }
-    }
-    if wanted.is_empty() { return false }
-    for key in wanted {
-        let good = false
-        if is_picture(key) && !is_external(key) && read_picture(key) is .Some(p) {
-            let id = sh.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64())
-            if !id.is_none() {
-                app.set.sizes.known.insert(key.clone(), (p.full_w, p.full_h))
-                app.pictures.insert(key.clone(), Shown { id, w: p.full_w, h: p.full_h })
-                good = true
-            }
-        }
-        if !good { let _ = app.failed.insert(key.clone()) }
-    }
-    app.look_version += 1
-    true
-}
-
-struct Pixels { pixels: Vec<u8>, w: u32, h: u32, full_w: f32, full_h: f32 }
-
-fn read_picture(path: str) -> Option<Pixels> needs { std.sys.Fs } {
-    let bytes = std.sys.Fs.read(path) ?? []
-    if extension(path) == "svg" {
-        let made = try svg.render(bytes, 0, 0)
-        let .Ok(s) = made else { return .None }
-        return .Some(Pixels { pixels: s.pixels.clone(), w: s.width.to_u32(), h: s.height.to_u32(), full_w: s.width.to_f32(), full_h: s.height.to_f32() })
-    }
-    let made = try image.decode(bytes, image.Caps.default())
-    let .Ok(p) = made else { return .None }
-    let (w, h) = (p.w, p.h)
-    // Photos are much larger than the page.
-    if w > 1800 || h > 2400 {
-        let k = std.num.min(1800.0 / w.to_f32(), 2400.0 / h.to_f32())
-        let small = try image.resample(p, (w.to_f32() * k).to_u32(), (h.to_f32() * k).to_u32(), .Bilinear)
-        if small is .Ok(s) { return .Some(Pixels { pixels: s.pixels.clone(), w: s.w, h: s.h, full_w: w.to_f32(), full_h: h.to_f32() }) }
-    }
-    .Some(Pixels { pixels: p.pixels.clone(), w, h, full_w: w.to_f32(), full_h: h.to_f32() })
 }
 
 fn load_icons(mut app: App, mut sh: ui.Window) needs { ui.WindowHost } {

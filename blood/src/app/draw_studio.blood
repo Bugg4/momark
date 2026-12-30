@@ -1,0 +1,139 @@
+/// What is drawn on pictures, on the page and where it is made.
+namespace momark
+
+/// Over a picture of `w` by `h` points, `k` for each of its pixels; without one of them, that is being written.
+pub fn draw_drawn(app: App, mut v: ui.View<Msg>, drawn: Vec<Drawn>, w: f32, h: f32, k: f32, but: Option<u64>) {
+    for i in 0..drawn.len() {
+        let d = drawn[i]
+        if but == .Some(i) { continue }
+        let ink = ui.Color.from_rgb(d.color, if d.kind == .Highlight { HIGHLIGHT_ALPHA } else { 1.0 })
+        if d.kind == .Words {
+            let (up, _) = app.heights_of(d.size * k, UI_SEMIBOLD)
+            placed(mut v, i + 1000, d.x1 * k, d.base() * k - up, app.width * 4.0, d.size * k * 1.5) { mut v => v.text_box("words", d.text, .Hug, .Hug, v.style(ui.Style { font: ui.Font.sized(d.size * k, UI_SEMIBOLD), color: .Some(ink) })) }
+            continue
+        }
+        v.canvas("c$i", ui.Size { w, h }) { mut c, _ =>
+            let st = ui.canvas.StrokeStyle { width: d.size * k, ink, caps: ui.CAP_ROUND }
+            let (x1, y1, x2, y2) = (d.x1 * k, d.y1 * k, d.x2 * k, d.y2 * k)
+            match d.kind {
+                .Arrow => {
+                    let (a, b) = d.barbs()
+                    let tip = ui.canvas.Pt.new(x2, y2)
+                    c.line(ui.canvas.Pt.new(x1, y1), tip, st)
+                    c.line(ui.canvas.Pt.new(a.0 * k, a.1 * k), tip, st)
+                    c.line(ui.canvas.Pt.new(b.0 * k, b.1 * k), tip, st)
+                }
+                .Circle => {
+                    let (cx, cy, rx, ry) = ((x1 + x2) / 2.0, (y1 + y2) / 2.0, (x2 - x1) / 2.0, (y2 - y1) / 2.0)
+                    let (bx, by) = (rx * 0.5523, ry * 0.5523)
+                    c.cubic_bezier(ui.canvas.Pt.new(cx + rx, cy), ui.canvas.Pt.new(cx + rx, cy + by), ui.canvas.Pt.new(cx + bx, cy + ry), ui.canvas.Pt.new(cx, cy + ry), st)
+                    c.cubic_bezier(ui.canvas.Pt.new(cx, cy + ry), ui.canvas.Pt.new(cx - bx, cy + ry), ui.canvas.Pt.new(cx - rx, cy + by), ui.canvas.Pt.new(cx - rx, cy), st)
+                    c.cubic_bezier(ui.canvas.Pt.new(cx - rx, cy), ui.canvas.Pt.new(cx - rx, cy - by), ui.canvas.Pt.new(cx - bx, cy - ry), ui.canvas.Pt.new(cx, cy - ry), st)
+                    c.cubic_bezier(ui.canvas.Pt.new(cx, cy - ry), ui.canvas.Pt.new(cx + bx, cy - ry), ui.canvas.Pt.new(cx + rx, cy - by), ui.canvas.Pt.new(cx + rx, cy), st)
+                }
+                _ => {
+                    let (a, b) = (ui.canvas.Pt.new(x1, y1), ui.canvas.Pt.new(x2, y2))
+                    c.tri_solid(a, ui.canvas.Pt.new(x2, y1), b, ink, 0u32)
+                    c.tri_solid(a, b, ui.canvas.Pt.new(x1, y2), ink, 0u32)
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_studio(app: App, mut v: ui.View<Msg>) {
+    let s = app.studio
+    let (left, top, k) = app.studio_place()
+    v.col("studio", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(app.ink(.Desk)) }) }) { mut v =>
+        if app.dialog == .None {
+            let ctrl = ui.Mods { cmd: true }
+            v.key(.Escape, ui.Mods {}, .Do(.Draw(.Escape)))
+            v.key(.Enter, ui.Mods {}, .Do(.Draw(.Enter)))
+            let keys: [(u32, DrawCommand); 7] = [('z', .Undo), ('y', .Redo), ('+', .Larger), ('=', .Larger), ('-', .Smaller), ('0', .Whole), ('s', .Done)]
+            for x in keys { v.key(.Char { ch: x.0 }, ctrl, .Do(.Draw(x.1))) }
+            v.key(.Char { ch: 'z' }, ui.Mods { cmd: true, shift: true }, .Do(.Draw(.Redo)))
+            v.key(.Char { ch: 'Z' }, ui.Mods { cmd: true, shift: true }, .Do(.Draw(.Redo)))
+        }
+        draw_studio_bar(app, mut v, k)
+        let (w, h) = (app.width, app.height - STUDIO_BAR)
+        v.stack("area", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(app.ink(.Desk)), clip_children: true }) }) { mut v =>
+            let (pw, ph) = (s.drawing.w * k, s.drawing.h * k)
+            placed(mut v, 1, left, top, pw, ph) { mut v =>
+                v.stack("picture", ui.Box { w: .Fixed { pt: pw }, h: .Fixed { pt: ph } }) { mut v =>
+                    if s.image is .Some(id) { v.image("photo", ui.Size { w: pw, h: ph }, id) }
+                    draw_drawn(app, mut v, s.drawing.drawn, pw, ph, k, if s.typing { s.chosen } else { .None })
+                }
+            }
+            if s.chosen is .Some(i) {
+                let d = s.drawing.drawn[i]
+                let (x, y) = (left + d.x1 * k, top + d.y1 * k)
+                if s.typing {
+                    let size = d.size * k
+                    let style = v.style(ui.Style { bg: .Some(app.ink(.None)), color: .Some(ui.Color.from_rgb(d.color, if d.text.is_empty() { 0.4 } else { 1.0 })), caret_ink: .Some(ui.Color.from_rgb(d.color, 1.0)), font: ui.Font.sized(size, UI_SEMIBOLD), border_w: 1.0, border: .Some(app.ink(.Accent)), radius: 3.0, pad: ui.Insets.all(0.0) })
+                    // Its line is in the middle of the box: the letters must stand where they will stay.
+                    let (up, down) = app.heights_of(size, UI_SEMIBOLD)
+                    let rise = size - (size * 1.4 - up - down) / 2.0 - up
+                    let long = std.num.max((d.x2 - d.x1) * k + size * 1.5, 160.0)
+                    v.col("write", ui.Box { h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: std.num.max(0.0, x), top: std.num.max(0.0, y + rise), right: 0.0, bottom: 0.0 } }) }) { mut v => v.field("words", app.t(.DrawWords), d.text, ui.FieldSpec { w: .Fixed { pt: long }, h: .Fixed { pt: size * 1.4 }, style }) { move text => .Typed { field: .Drawn, text: move text } } }
+                } else {
+                    if d.kind == .Words { placed(mut v, 3, x - 3.0, y, (d.x2 - d.x1) * k + 6.0, (d.y2 - d.y1) * k) { mut v => v.rect("box", ui.Box { w: .Fixed { pt: (d.x2 - d.x1) * k + 6.0 }, h: .Fixed { pt: (d.y2 - d.y1) * k }, style: v.style(ui.Style { border_w: 1.0, border: .Some(app.ink(.Accent)), radius: 3.0 }) }) } }
+                    let all = d.handles()
+                    for n in 0..all.len() {
+                        placed(mut v, n + 10, left + all[n].0 * k - 6.0, top + all[n].1 * k - 6.0, 12.0, 12.0) { mut v => v.rect("handle", ui.Box { w: .Fixed { pt: 12.0 }, h: .Fixed { pt: 12.0 }, style: v.style(ui.Style { bg: .Some(app.ink(.Accent)), radius: 6.0, border_w: 2.0, border: .Some(app.ink(.Paper)) }) }) }
+                    }
+                }
+            }
+        }
+        v.on_input { move event =>
+            match event.kind {
+                .Key { key: .Delete, .. } | .Key { key: .Backspace, .. } => .Send(.Studio(move event))
+                .Key { .. } | .KeyUp { .. } | .Composing { .. } | .Text { .. } | .Focus | .Blur | .Mods => .Pass
+                _ => .Send(.Studio(move event))
+            }
+        }
+    }
+}
+
+priv fn draw_studio_bar(app: App, mut v: ui.View<Msg>, k: f32) {
+    let s = app.studio
+    v.row("bar", ui.Box { h: .Fixed { pt: STUDIO_BAR }, align: .Center, gap: 3.0, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(app.ink(.Paper)) }) }) { mut v =>
+        if s.fixed { write_text(app, mut v, "fixed", app.t(.DrawFixed), 14.0, UI_REGULAR, .Muted) } else {
+            let tools: [(Tool, Icon, Say); 5] = [(.Choose, .MousePointer2, .DrawChoose), (.Arrow, .MoveUpRight, .DrawArrow), (.Circle, .Circle, .DrawCircle), (.Highlight, .Highlighter, .DrawHighlight), (.Words, .Type, .DrawWords)]
+            for n in 0..5u64 { tool(app, mut v, "t$n", tools[n].1, app.t(tools[n].2), .Draw(.Tool(tools[n].0)), s.tool == tools[n].0) }
+            divider(app, mut v, "d1")
+            let marker = s.tool == .Highlight || (s.chosen is .Some(i) && s.drawing.drawn[i].kind == .Highlight)
+            let now = if s.chosen is .Some(i) { s.drawing.drawn[i].color } else if marker { s.marker } else { s.ink }
+            for n in 0..DRAW_COLORS.len() {
+                let on = DRAW_COLORS[n] == now
+                v.row_ix(n, ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 30.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 15.0, border_w: 2.0, border: .Some(app.ink(if on { .Accent } else { .None })) }) }) { mut v =>
+                    v.on_click(.Do(.Draw(.Color(DRAW_COLORS[n]))))
+                    v.describe_label("${app.t(.DrawColor)} ${n + 1}")
+                    v.rect("dot", ui.Box { w: .Fixed { pt: 20.0 }, h: .Fixed { pt: 20.0 }, style: v.style(ui.Style { radius: 10.0, bg: .Some(ui.Color.from_rgb(DRAW_COLORS[n], 1.0)), border_w: 1.0, border: .Some(app.ink(.Line)) }) })
+                }
+            }
+            divider(app, mut v, "d2")
+            for n in 0..3u64 {
+                let size = [4.0f32, 8.0, 13.0][n]
+                v.row("s$n", ui.Box { w: .Fixed { pt: 30.0 }, h: .Fixed { pt: 30.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 5.0, bg: if s.thick == n { .Some(app.ink(.AccentSoft)) } else { .None }, hover_bg: .Some(app.ink(if s.thick == n { .AccentSoft } else { .Hover })) }) }) { mut v =>
+                    v.on_click(.Do(.Draw(.Thick(n))))
+                    v.describe_label("${app.t(.DrawThick)} ${n + 1}")
+                    v.rect("dot", ui.Box { w: .Fixed { pt: size }, h: .Fixed { pt: size }, style: v.style(ui.Style { radius: size / 2.0, bg: .Some(app.ink(if s.thick == n { .Accent } else { .Text })) }) })
+                }
+            }
+            divider(app, mut v, "d3")
+            tool(app, mut v, "undo", .Undo2, "${app.t(.Undo)} (Ctrl+Z)", .Draw(.Undo), false, s.undo.is_empty())
+            tool(app, mut v, "redo", .Redo2, "${app.t(.Redo)} (Ctrl+Y)", .Draw(.Redo), false, s.redo.is_empty())
+            tool(app, mut v, "delete", .Trash2, app.t(.DrawDelete), .Draw(.Delete), false, s.chosen.is_none())
+        }
+        v.space()
+        tool(app, mut v, "smaller", .Minus, "${app.t(.ZoomOut)} (Ctrl+-)", .Draw(.Smaller))
+        v.row("percent", ui.Box { w: .Fixed { pt: 48.0 }, justify: .Center }) { mut v => write_text(app, mut v, "text", "${(k * 100.0 + 0.5).to_u64()}%", 13.0, UI_REGULAR, .Muted) }
+        tool(app, mut v, "larger", .Plus, "${app.t(.ZoomIn)} (Ctrl++)", .Draw(.Larger))
+        tool(app, mut v, "whole", .Maximize, "${app.t(.DrawWhole)} (Ctrl+0)", .Draw(.Whole))
+        divider(app, mut v, "d4")
+        v.row("done", ui.Box { w: .Hug, h: .Fixed { pt: 32.0 }, align: .Center, pad: ui.Insets.xy(16.0, 0.0), style: v.style(ui.Style { radius: 6.0, bg: .Some(app.ink(.Accent)) }) }) { mut v =>
+            v.on_click(.Do(.Draw(.Done)))
+            write_text(app, mut v, "text", app.t(.DrawDone), 14.0, UI_REGULAR, .Paper)
+        }
+    }
+}
