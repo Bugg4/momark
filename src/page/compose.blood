@@ -8,6 +8,8 @@ pub struct Page {
     /// Around the chapters.
     pub frames: Vec<Frame> = []
     pub height: f32 = 0.0
+    /// Its pictures were looked for: they are where they were until it is made again.
+    pub searched: bool = false
 }
 
 /// What the look of a page depends on, besides its text. A `plain` one does not show what is a chapter, or left

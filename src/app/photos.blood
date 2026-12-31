@@ -9,7 +9,7 @@ pub fn load_pictures(mut app: App, mut sh: ui.Window) -> bool needs { std.sys.Fs
     if app.width > 0.0 { app.sharpen(sh.pixel_size().w.to_f32() / app.width) }
     let new = app.studio.show_photo(mut sh)
     let wanted: Vec<str> = []
-    if app.editor().source { return new }
+    if app.editor().source || app.editor().page.searched { return new }
     for l in app.editor().page.laids {
         for f in l.frags {
             if f.kind != .Image { continue }
@@ -17,7 +17,7 @@ pub fn load_pictures(mut app: App, mut sh: ui.Window) -> bool needs { std.sys.Fs
             if !app.pictures.contains(key) && !app.failed.contains(key) && !wanted.contains(key) { wanted.push(move key) }
         }
     }
-    if wanted.is_empty() { return new }
+    if wanted.is_empty() { app.tabs[app.active].editor.page.searched = true; return new }
     for key in wanted {
         let good = false
         if is_picture(key) && !is_external(key) {
@@ -58,6 +58,7 @@ pub fn App.forget_picture(mut app: App, key: str) {
     if app.pictures.get_view(key) is .Some(shown) { app.spent.push(shown.id) }
     let _ = app.pictures.remove(key)
     let _ = app.failed.remove(key)
+    for t in mut app.tabs { t.editor.page.searched = false }
 }
 
 /// What was drawn, if the file is one of ours.
