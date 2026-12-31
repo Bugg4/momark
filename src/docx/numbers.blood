@@ -9,9 +9,23 @@ priv const FORMATS: [(momark.Pattern, str); 7] = [
 ]
 priv struct Level { index: u64, count: u64, format: str, alone: bool }
 
+/// Where the appendices start: chapters with other numbers, then only chapters with letters.
+pub fn find_appendix(heads: Vec<Head>, depths: Vec<u64>) -> Option<u64> {
+    let top: u64 = 6
+    for i in 0..heads.len() { if is_numbered(heads[i]) { top = std.num.min(top, depths[i]) } }
+    let found: Option<u64> = .None
+    let before = false
+    for i in 0..heads.len() {
+        if depths[i] != top || !is_numbered(heads[i]) { continue }
+        let .Some(number) = heads[i].number else { continue }
+        if number.format.format == "upperLetter" { if found.is_none() { found = .Some(i) } } else if found.is_some() { return .None } else { before = true }
+    }
+    if before { found } else { .None }
+}
+
 /// Choose the pattern most like the numbers that the headings have in Word, if they have any. False if it
 /// is not the same.
-pub fn choose_numbering(heads: Vec<Head>, depths: Vec<u64>) -> Option<(momark.Numbering, bool)> {
+pub fn choose_numbering(heads: [Head], depths: [u64]) -> Option<(momark.Numbering, bool)> {
     let numbered: u64 = 0
     let from: u64 = 6
     for i in 0..heads.len() { if is_numbered(heads[i]) { numbered += 1; from = std.num.min(from, depths[i]) } }

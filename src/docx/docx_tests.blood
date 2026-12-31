@@ -15,3 +15,15 @@ test "what is not a Word file is refused" {
     let made = try convert(std.bytes.of_str("not a zip"))
     assert made is .Err(_)
 }
+test "appendices have their own numbers" {
+    let heads: Vec<Head> = []
+    for x in ["decimal", "decimal", "", "upperLetter", "decimal", "upperLetter"] {
+        let block = heads.len()
+        heads.push(Head { block, number: if x.is_empty() { Option<ItemPlace>.None } else { .Some(ItemPlace { key: "", level: 0, ordered: true, format: ListLevel { format: x.clone(), text: "%1.%2" }, number: 1 }) } })
+    }
+    assert find_appendix(heads, [1, 2, 1, 1, 2, 1]) == .Some(3)
+    // Only letters: they are the numbers of the whole document.
+    assert find_appendix(heads, [2, 2, 1, 1, 2, 1]).is_none()
+    // A chapter with a number after them.
+    assert find_appendix(heads, [1, 2, 1, 1, 1, 1]).is_none()
+}

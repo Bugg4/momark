@@ -30,6 +30,9 @@ test "numbering" {
     assert format_number(1994, 'I') == "MCMXCIV" && format_number(28, 'a') == "ab"
     let o = Counter.new(.Some(Numbering { pattern: .Outline, from: 1 }))
     assert o.next(1) == "I." && o.next(2) == "A." && o.next(3) == "1."
+    // The appendices start again, with letters.
+    let w = read_whole("---\nmomark:\n  heading-numbering: 1.2.3\n---\n\n# a\n\n## b\n\n# c\n\n<!-- momark: appendix -->\n# d\n\n## e\n\n# f\n", "", .None, Map.new())
+    assert std.text.join([x.number.clone() for x in w.entries], " ") == "1. 1.1 2. A. A.1 B."
     assert suggest_start([1, 2, 3]) == 2 && suggest_start([1, 2, 1]) == 1
 }
 test "breaking lines" {

@@ -911,8 +911,8 @@ pub fn Editor.check(mut e: Editor, at: u64) {
 /// A comment above a heading, on or off.
 pub fn Editor.toggle_comment(mut e: Editor, block: u64, kind: u8) {
     let b = e.main().blocks[block].clone()
-    let comment = if kind == 1 { OMIT_COMMENT } else { UNNUMBERED_COMMENT }
-    let on = if kind == 1 { b.omitted } else { b.unnumbered }
+    let comment = if kind == 1 { OMIT_COMMENT } else if kind == 4 { APPENDIX_COMMENT } else { UNNUMBERED_COMMENT }
+    let on = if kind == 1 { b.omitted } else if kind == 4 { b.appendix } else { b.unnumbered }
     let start = line_start(e.text, b.span.from)
     if !on {
         let lead = continuation(b.path)

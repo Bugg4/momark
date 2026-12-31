@@ -186,6 +186,8 @@ pub enum Say {
     ChapterLoop
     ChapterEmpty
     ImportSelf
+    AppendixStart
+    AppendixRemove
     QuoteHint
     CalloutNote
     CalloutTip
@@ -437,6 +439,8 @@ pub fn say_en(what: Say) -> str {
         .ChapterLoop => "This file imports itself, so it is not shown again: {url}"
         .ChapterEmpty => "This chapter is empty."
         .ImportSelf => "A document cannot import itself."
+        .AppendixStart => "Appendices start here (A, B…)"
+        .AppendixRemove => "Appendices do not start here"
         .QuoteHint => "Quote or callout"
         .CalloutNote => "Note"
         .CalloutTip => "Tip"
@@ -689,6 +693,8 @@ pub fn say_it(what: Say) -> str {
         .ChapterLoop => "Questo file importa se stesso, quindi non viene mostrato di nuovo: {url}"
         .ChapterEmpty => "Questo capitolo è vuoto."
         .ImportSelf => "Un documento non può importare se stesso."
+        .AppendixStart => "Le appendici iniziano qui (A, B…)"
+        .AppendixRemove => "Le appendici non iniziano qui"
         .QuoteHint => "Citazione o riquadro"
         .CalloutNote => "Nota"
         .CalloutTip => "Suggerimento"

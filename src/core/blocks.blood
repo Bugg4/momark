@@ -65,6 +65,8 @@ pub struct Block {
     pub depth: u64 = 0
     pub omitted: bool = false
     pub unnumbered: bool = false
+    /// The appendices start here: their numbers are A, A.1…
+    pub appendix: bool = false
     /// The language of code.
     pub info: Span = Span {}
     pub fenced: bool = false
@@ -85,6 +87,7 @@ pub struct Block {
 
 pub const OMIT_COMMENT: str = "<!-- omit from toc -->"
 pub const UNNUMBERED_COMMENT: str = "<!-- momark: no number -->"
+pub const APPENDIX_COMMENT: str = "<!-- momark: appendix -->"
 pub const FIT_COMMENT: str = "<!-- momark: fit table -->"
 pub const INCLUDE_KEYWORD: str = "!include "
 
@@ -729,6 +732,7 @@ priv fn finish(move blocks: Vec<Block>, s: str) -> Vec<Block> {
                 let kind = comment_kind(s[out[i].lines[0].from..out[i].lines[0].to])
                 if b.kind == .Heading && kind == 1 { b.omitted = true }
                 if b.kind == .Heading && kind == 2 { b.unnumbered = true }
+                if b.kind == .Heading && kind == 4 { b.appendix = true }
                 if b.kind == .Table && kind == 3 { b.fit = true }
                 b.comments = Span { from: out[i].span.from, to: b.span.from }
             }
@@ -757,7 +761,7 @@ priv fn is_own_comment(b: Block, s: str) -> bool {
     b.lines.len() == 1 && comment_kind(s[b.lines[0].from..b.lines[0].to]) != 0
 }
 
-/// 1 to leave a heading out of the contents, 2 for no number, 3 for a table that wraps.
+/// 1 to leave a heading out of the contents, 2 for no number, 3 for a table that wraps, 4 where the appendices start.
 pub fn comment_kind(line: str) -> u8 {
     let text = lower(line.trim())
     if !text.starts_with("<!--") || !text.ends_with("-->") || text.len() < 7 { return 0 }
@@ -766,6 +770,7 @@ pub fn comment_kind(line: str) -> u8 {
         "omit from toc" | "omit in toc" => 1
         "momark: no number" | "momark:no number" => 2
         "momark: fit table" | "momark:fit table" => 3
+        "momark: appendix" | "momark:appendix" => 4
         _ => 0
     }
 }

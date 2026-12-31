@@ -102,6 +102,7 @@ priv fn follow(mut w: Whole, part: u64, mut chain: Vec<str>, chapters: Map<str, 
             let text = heading_text(w.parts[part], i, w.settings.casing[b.depth - 1])
             let depth = b.depth
             let omitted = b.omitted
+            if b.appendix { counter.start_appendix() }
             if !b.unnumbered { number = counter.next(depth) }
             w.entries.push(Entry { kind: .Heading, text: move text, depth, number: number.clone(), part, block: i, omitted })
         }

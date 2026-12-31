@@ -23,12 +23,16 @@ with all that is under it to a new file, imported in its place.
 
 The panel beside the document lists the same headings as `[toc]` (Ctrl+Shift+L). A second one, on the right
 (Ctrl+Shift+D), has the tree of the imported documents. From the menu of a heading it can be left out of the
-contents, or without a number. This writes a comment above it; other tools understand the first too:
+contents, or without a number, or be where the appendices start: from there the numbers are A, A.1, A.2, B… This
+writes a comment above it; other tools understand the first too:
 
 ```markdown
 <!-- omit from toc -->
 <!-- momark: no number -->
 ## Private notes
+
+<!-- momark: appendix -->
+## Tables of the measures
 ```
 
 The settings of the document (Ctrl+,) are in its front matter, only if they differ from the defaults:

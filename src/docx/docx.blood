@@ -57,7 +57,11 @@ pub fn convert(bytes: [u8]) -> Document fails { Bad } {
     for h in b.heads { if b.blocks[h.block].depth == 0 { titled = true } }
     if titled { for h in b.heads { b.blocks[h.block].depth = std.num.min(b.blocks[h.block].depth + 1, 6) } }
     let depths: Vec<u64> = [b.blocks[h.block].depth for h in b.heads]
-    if choose_numbering(b.heads, depths) is .Some(chosen) {
+    // The appendices have numbers of their own.
+    let appendix = find_appendix(b.heads, depths)
+    let chapters = appendix ?? b.heads.len()
+    if choose_numbering(b.heads[0..chapters], depths[0..chapters]) is .Some(chosen) {
+        if appendix is .Some(n) { b.blocks[b.heads[n].block].appendix = true }
         settings.numbering = .Some(chosen.0)
         if !chosen.1 { add_note(mut b.notes, .NoteNumbering, 1) }
         for h in b.heads { if !is_numbered(h) && b.blocks[h.block].depth >= chosen.0.from { b.blocks[h.block].unnumbered = true } }
@@ -123,7 +127,8 @@ priv fn write_blocks(all: Vec<Made>, ids: Vec<u64>, places: Map<str, str>, tight
         let text = match b.kind {
             .Para => write_pieces(b.pieces, false, places)
             .Heading => {
-                let mark = if b.unnumbered { "<!-- momark: no number -->\n" } else { "" }
+                let mark = if b.unnumbered { "${momark.UNNUMBERED_COMMENT}\n" } else { "" }
+                if b.appendix { mark.push("${momark.APPENDIX_COMMENT}\n") }
                 let words = write_pieces(b.pieces, false, places)
                 if words.ends_with("#") { words = "${words[0..words.len() - 1]}\\#" }
                 "$mark${std.text.repeat("#", b.depth)} $words"

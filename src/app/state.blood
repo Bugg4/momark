@@ -30,7 +30,7 @@ pub enum Command {
     Format(u16), Heading(u64), List(u64), Callout(Callout), CodeBlock, Rule, Table(TableEdit), InsertTable
     Link, RemoveLink, OpenLinkAt, Picture, Toc, Import
     NoteAdd, NoteEdit(str), NoteRemove(str)
-    GoEntry(u64), OpenPart(u64), RemoveChapter(u64), Omit(u64), Unnumber(u64), Split(u64)
+    GoEntry(u64), OpenPart(u64), RemoveChapter(u64), Omit(u64), Unnumber(u64), Appendix(u64), Split(u64)
     PictureLabel(u64), PictureOriginal(u64)
     Set(DocSettings), Autosave(u64)
     Fold(u64)

@@ -48,6 +48,13 @@ pub struct Counter { priv counts: Vec<u64> = [], priv numbering: Option<Numberin
 
 pub fn Counter.new(numbering: Option<Numbering>) -> Counter { Counter { numbering } }
 
+/// From here on the numbers are those of the appendices, which start again.
+pub fn Counter.start_appendix(mut c: Counter) {
+    let .Some(n) = c.numbering else { return }
+    c.counts.clear()
+    c.numbering = .Some(Numbering { pattern: .UpperDecimal, from: n.from })
+}
+
 /// The number of the next heading; empty for those above the first level with numbers.
 pub fn Counter.next(mut c: Counter, level: u64) -> str {
     let .Some(n) = c.numbering else { return "" }

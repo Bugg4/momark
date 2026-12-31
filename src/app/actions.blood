@@ -304,6 +304,7 @@ priv fn App.edit(mut app: App, command: Command) needs { Metrics } {
         .RemoveChapter(block) => if app.editor().at == 0 { app.tabs[i].editor.remove_block(block) }
         .Omit(block) => app.tabs[i].editor.toggle_comment(block, 1)
         .Unnumber(block) => app.tabs[i].editor.toggle_comment(block, 2)
+        .Appendix(block) => app.tabs[i].editor.toggle_comment(block, 4)
         .PictureLabel(at) => if app.picture_from(at) is .Some(p) { app.field_a = p.alt.clone(); app.dialog = .Label { at }; app.focus = .Some(ui.key(ROOT).child("dialog").child("box").child("a")) }
         .PictureOriginal(at) => if app.picture_from(at) is .Some(p) { let next = p.clone(); next.width = 0; app.tabs[i].editor.set_picture(at, next) }
         _ => {}

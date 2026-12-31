@@ -86,9 +86,10 @@ priv fn App.all_actions(app: App, fonts: bool) -> Vec<Doable> {
     // Of the title that the cursor is in.
     let title: Option<u64> = if e.source { .None } else { e.block_at(e.head) }
     if title is .Some(b) && e.main().blocks[b].kind != .Heading { title = .None }
-    let (omitted, plain) = if title is .Some(b) { (e.main().blocks[b].omitted, e.main().blocks[b].unnumbered) } else { (false, false) }
+    let (omitted, plain, appendix) = if title is .Some(b) { (e.main().blocks[b].omitted, e.main().blocks[b].unnumbered, e.main().blocks[b].appendix) } else { (false, false, false) }
     app.add(mut out, .GroupParagraph, item(app.t(if omitted { .TocInclude } else { .TocExclude }), "", if title is .Some(b) { .Omit(b) } else { .None }))
     app.add(mut out, .GroupParagraph, item(app.t(if plain { .NumberAdd } else { .NumberRemove }), "", if title is .Some(b) && s.numbering.is_some() { .Unnumber(b) } else { .None }))
+    app.add(mut out, .GroupParagraph, item(app.t(if appendix { .AppendixRemove } else { .AppendixStart }), "", if title is .Some(b) && s.numbering.is_some() { .Appendix(b) } else { .None }))
     app.add(mut out, .GroupParagraph, item(app.t(.Split), "", if title is .Some(b) && e.section_of(b).is_some() { .Split(b) } else { .None }))
     app.add(mut out, .GroupInsert, item(app.t(.Link), "Ctrl+K", .Link))
     app.add(mut out, .GroupInsert, item(app.t(.LinkOpen), "", .OpenLinkAt))

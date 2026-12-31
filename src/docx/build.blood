@@ -7,7 +7,7 @@ pub enum Kind { Para, Math, Heading, Code, Toc, Quote, List, Item, Table, Note }
 /// `depth` 0 is the title: Word keeps it apart from the headings.
 pub struct Made {
     pub kind: Kind, pub kids: Vec<u64> = [], pub pieces: Vec<Piece> = [], pub text: str = ""
-    pub depth: u64 = 0, pub unnumbered: bool = false
+    pub depth: u64 = 0, pub unnumbered: bool = false, pub appendix: bool = false
     pub ordered: bool = false, pub start: u64 = 1, pub spread: bool = false
     pub rows: Vec<Vec<Vec<Piece>>> = [], pub aligns: Vec<momark.Align> = []
 }
