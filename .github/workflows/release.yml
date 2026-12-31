@@ -161,7 +161,11 @@ jobs:
         with:
           pattern: '{linux,windows}'
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" momark.exe momark-linux-x86_64.tar.gz --verify-tag --generate-notes --title "MoMark ${GITHUB_REF_NAME#v}"
+      - run: |
+          version=${GITHUB_REF_NAME#v}
+          mv momark.exe "momark-windows-$version.exe"
+          mv momark-linux-x86_64.tar.gz "momark-linux-$version.tar.gz"
+          gh release create "$GITHUB_REF_NAME" "momark-windows-$version.exe" "momark-linux-$version.tar.gz" --verify-tag --generate-notes --title "MoMark $version"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

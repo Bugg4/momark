@@ -11,8 +11,7 @@ chapters and should not have to know what Markdown is.
   <img alt="MoMark with a document open: its contents on the left, the page with a formula and a diagram in the middle, the imported chapters on the right" src="docs/screenshot.png">
 </picture>
 
-**[Download for Windows](https://github.com/Bugg4/momark/releases/latest/download/momark.exe)** ·
-**[Download for Linux](https://github.com/Bugg4/momark/releases/latest/download/momark-linux-x86_64.tar.gz)** ·
+**[Download for Windows or Linux](https://github.com/Bugg4/momark/releases/latest)** ·
 [All versions](https://github.com/Bugg4/momark/releases)
 
 ## What makes it different
@@ -64,9 +63,9 @@ one to the next.
 Any 64-bit PC will do, also one from 2010: without a good enough graphics card, the processor draws,
 and keeps up.
 
-- **Windows 10 or 11:** open the downloaded file. It is not signed, so Windows warns about an unknown publisher: choose
+- **Windows 10 or 11:** open `momark-windows-….exe`. It is not signed, so Windows warns about an unknown publisher: choose
   **More info**, then **Run anyway**. It never asks for an administrator.
-- **Linux:** from 2024 on, such as Ubuntu 24.04 or Debian 13. Unpack it anywhere and run `momark/momark`. The file dialogs need `zenity`.
+- **Linux:** from 2024 on, such as Ubuntu 24.04 or Debian 13. Unpack `momark-linux-….tar.gz` anywhere and run `momark/momark`. The file dialogs need `zenity`.
 
 MoMark starts in Italian. For English: **Visualizza → English**.
 
