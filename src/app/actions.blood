@@ -219,7 +219,7 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
         .TerminalShow(n) => { app.terminal.active = n; app.focus = .Some(term_id()) }
         .TerminalClose(id) => for t in mut app.terminal.list { if t.id == id { t.closing = true } }
         .ZoomIn | .ZoomOut | .ZoomReset => {
-            app.session.zoom = match command { .ZoomIn => std.num.min(app.session.zoom + 1, 10), .ZoomOut => std.num.max(app.session.zoom - 1, -10), _ => 0 }
+            app.session.zoom = match command { .ZoomIn => std.num.min(app.session.zoom + 1, ZOOM_MOST), .ZoomOut => std.num.max(app.session.zoom - 1, ZOOM_LEAST), _ => 0 }
             app.session_due = app.now
         }
         .Language(locale) => {

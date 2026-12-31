@@ -23,6 +23,8 @@ const LARGER = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAyAAAAGQCAIAAADZR5NjAAAF60lE
 const TALLER = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAMgAAAGQCAIAAABkkLjnAAACz0lEQVR42u3SQQkAAAgEwctpMDMZyxKCn4FJsGxqGs5FAoyFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2NhLBUwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxsJYKmAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMhbEkwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBbGUgFjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXG4sMCZ4c7eA2ki64AAAAASUVORK5CYII=', 'base64')
 const PHOTOS = { 'a.md': '![x](foto.png)\n', 'foto.png': PHOTO }
 const DRAWN_PIE = 'prima\n\n```mermaid\npie\n    "Casa" : 50\n    "Cibo" : 30\n```\n\ndopo\n'
+let sizeBefore = 0
+const widthOf = (png) => Buffer.from(png, 'latin1').readUInt32BE(16)
 const ARROW = 'wait 30\ndouble 500 220\nwait 60\nclick 125 66\nwait 20\ndrag 480 400 600 450\nwait 30\n'
 // The photo is shown at its size in the middle of a window of 1240 by 800.
 const DRAWN = /<path d="M60 74L180 124M/
@@ -339,6 +341,10 @@ const cases = {
       'data/before/session.json': (folder) => JSON.stringify({ recent: ['/x.md'], windows: [{ active: 1, tabs: [{ path: join(folder, 'mio.md'), position: { top: 3, cursor: { block: 0 } } }, { path: null, draft: 'mai salvato' }] }] }),
     },
     open: [], steps: 'key Ctrl+Home\ntype X\ntext {}/one\nkey Ctrl+1\ntype Y\ntext {}/two', files: { one: 'Xmai salvato', two: 'Ymio\n' },
+  },
+  'the zoom changes what is in the window, not its size': {
+    start: { 'a.md': '# T\n' }, steps: 'wait 30\nshot {}/before.png\nkey Ctrl++ Ctrl++ Ctrl++\nwait 30\nshot {}/large.png\nkey Ctrl+0 Ctrl+- Ctrl+- Ctrl+- Ctrl+- Ctrl+- Ctrl++\nwait 30\nshot {}/small.png',
+    files: { 'before.png': (png) => (sizeBefore = widthOf(png)) > 0, 'large.png': (png) => Math.abs(widthOf(png) - sizeBefore) <= 3, 'small.png': (png) => Math.abs(widthOf(png) - sizeBefore) <= 3 },
   },
   'a picture of the window': { start: { 'a.md': '# T\n' }, steps: 'do settings\nshot {}/shot.png', files: { 'shot.png': (text) => text.length > 5000 } },
 }

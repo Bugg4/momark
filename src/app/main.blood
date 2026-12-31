@@ -95,6 +95,10 @@ fn live(mut app: App, mut sh: ui.Window) -> u8 needs { std.os.Libc, std.sys.Stdi
     let text = ui.OutlineText {}
     let title = ""
     let zoom: i64 = 0
+    let scale: f32 = 1.0
+    // The size of the window at 100%. It is kept because that in points is rounded, more at each step.
+    let whole = (app.width, app.height)
+    let ready = false
     let cursor: ui.PointerCursor = .Default
     let steps = read_script(script)
     app.scripted = !script.is_empty()
@@ -103,12 +107,24 @@ fn live(mut app: App, mut sh: ui.Window) -> u8 needs { std.os.Libc, std.sys.Stdi
     app.focus = .Some(page_id())
     while open && !app.ended {
         app.now = std.perf.now_ns()
-        // The size of the window, and how large everything is in it.
-        if app.session.zoom != zoom {
-            zoom = app.session.zoom
-            let scale: f64 = 1.0
+        // How large everything is in the window, once its size is known.
+        if ready && app.session.zoom != zoom {
+            let now = w.vp()
+            if now.w > 0.0 && (now.w != app.width || now.h != app.height) { whole = (now.w * scale, now.h * scale) }
+            zoom = std.num.clamp(app.session.zoom, ZOOM_LEAST, ZOOM_MOST)
+            app.session.zoom = zoom
+            scale = 1.0
             for _ in 0..(if zoom < 0 { 0 - zoom } else { zoom }) { scale = if zoom > 0 { scale * 1.0954 } else { scale / 1.0954 } }
             let _ = sh.set_ui_scale((scale * 1000.0).to_u64())
+            // This keeps the size in points, and the window with it: on Wayland what is drawn would no longer be as
+            // large as the window. The window must stay as it is, with more or fewer points in it.
+            let _ = sh.set_min_size(520.0 / scale, 400.0 / scale)
+            app.width = std.f32.ceil(whole.0 / scale - 0.01)
+            app.height = std.f32.ceil(whole.1 / scale - 0.01)
+            sh.set_logical_size(app.width.to_u32(), app.height.to_u32())
+            w.input_with(mut app, .Resize { width: app.width, height: app.height }, draw, receive)
+            app.prepare()
+            w.invalidate()
         }
         if housekeeping(mut app, mut sh, mut shells) { w.invalidate() }
         let name = "${if app.unsaved(app.active) { "• " } else { "" }}${app.name_of(app.tab())} – MoMark"
@@ -121,6 +137,7 @@ fn live(mut app: App, mut sh: ui.Window) -> u8 needs { std.os.Libc, std.sys.Stdi
         if size.w > 0.0 && (size.w != app.width || size.h != app.height) {
             app.width = size.w
             app.height = size.h
+            whole = (size.w * scale, size.h * scale)
             app.prepare()
             w.invalidate()
             continue
@@ -133,6 +150,7 @@ fn live(mut app: App, mut sh: ui.Window) -> u8 needs { std.os.Libc, std.sys.Stdi
             continue
         }
         if step < steps.len() {
+            ready = true
             if !play(steps[step], mut app, mut sh, mut w) { break }
             step += 1
             continue
@@ -141,6 +159,7 @@ fn live(mut app: App, mut sh: ui.Window) -> u8 needs { std.os.Libc, std.sys.Stdi
         let wait: u64 = if app.terminal.open { 12 } else if app.drag == .Text { 16 } else { 60 }
         let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0u64, 32u64)
         open = sh.poll_inputs_with(wait, mut into, mut w, mut app, text, draw, receive)
+        ready = true
         handle(mut app, mut w)
         if !open && !app.ended {
             // The button of the window: first the questions about what is not saved.
