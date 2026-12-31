@@ -17,6 +17,8 @@ pub struct Studio {
     pub original: str = ""
     /// Made by another program: only to look at.
     pub fixed: bool = false
+    /// Only to look at because that was asked: see `App.show_large`.
+    pub look: bool = false
     pub drawing: Drawing = Drawing { w: 1.0, h: 1.0, crop: Area { w: 1.0, h: 1.0 }, link: "", photo: [] }
     pub first: Sketch = Sketch {}
     pub before: Sketch = Sketch {}
@@ -45,7 +47,7 @@ pub fn Studio.show_photo(mut s: Studio, mut sh: ui.Window) -> bool needs { ui.Wi
     true
 }
 
-pub fn App.open_studio(mut app: App, at: u64) needs { std.sys.Fs, Metrics } {
+pub fn App.open_studio(mut app: App, at: u64, look: bool = false) needs { std.sys.Fs, Metrics } {
     let .Some(picture) = app.picture_from(at) else { return }
     let path = picture_key(picture.url, app.editor().own_path())
     if is_external(path) || !is_picture(path) { return }
@@ -65,6 +67,7 @@ pub fn App.open_studio(mut app: App, at: u64) needs { std.sys.Fs, Metrics } {
     if s.drawing.photo.is_empty() { s.drawing = Drawing { w: p.full_w, h: p.full_h, crop: Area { w: p.full_w, h: p.full_h }, link: encode_url(base_name(path)), photo: move bytes } }
     s.pixels = .Some(move p)
     s.first = s.drawing.sketch()
+    if look { s.look = true; s.fixed = true; s.view.loose = true; ask = false }
     app.studio = move s
     app.measure_words()
     app.hint = ""
@@ -285,7 +288,7 @@ pub fn App.on_studio(mut app: App, e: ui.InputEvent) needs { std.sys.Fs, Metrics
             if tool == .Words { app.studio.tool = .Choose; app.measure_words(); app.write_words() } else { app.studio.hold = .Handle(1) }
         }
         .Move => match app.studio.hold {
-            .Pan { x: from_x, y: from_y } => { app.studio.view = Viewer { zoom: k, x: left + e.x - from_x, y: top + e.y - from_y }; app.studio.hold = .Pan { x: e.x, y: e.y } }
+            .Pan { x: from_x, y: from_y } => { app.studio.view = Viewer { loose: app.studio.look, zoom: k, x: left + e.x - from_x, y: top + e.y - from_y }; app.studio.hold = .Pan { x: e.x, y: e.y } }
             .Thing { x: from_x, y: from_y } => if app.studio.chosen is .Some(i) {
                 let (dx, dy) = (x - from_x, y - from_y)
                 let d = app.studio.drawing.drawn[i].clone()
@@ -311,9 +314,9 @@ pub fn App.on_studio(mut app: App, e: ui.InputEvent) needs { std.sys.Fs, Metrics
         }
         .Wheel { dx, dy, .. } => {
             if e.mods.cmd { app.zoom_at(e.x, e.y, if dy < 0.0 { 1.15 } else { 1.0 / 1.15 }); return }
-            app.studio.view = Viewer { zoom: k, x: left - (if e.mods.shift { dy } else { dx }), y: top - (if e.mods.shift { dx } else { dy }) }
+            app.studio.view = Viewer { loose: app.studio.look, zoom: k, x: left - (if e.mods.shift { dy } else { dx }), y: top - (if e.mods.shift { dx } else { dy }) }
             let (a, b, _) = app.studio_place()
-            app.studio.view = Viewer { zoom: k, x: a, y: b }
+            app.studio.view = Viewer { loose: app.studio.look, zoom: k, x: a, y: b }
         }
         .Key { key: .Delete, .. } | .Key { key: .Backspace, .. } => app.draw_command(.Delete)
         .Leave => app.cursor = .Default

@@ -160,6 +160,7 @@ pub enum Way { Left, Right, Up, Down, LineStart, LineEnd, WordLeft, WordRight, P
 
 pub fn Editor.go(mut e: Editor, at: u64, extend: bool) {
     e.opened = false
+    e.shut = .None
     e.head = at
     if !extend { e.anchor = at }
     e.picked = .None

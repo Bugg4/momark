@@ -38,7 +38,7 @@ pub enum Command {
     Fold(u64)
     OpenMenu(Menu), CloseMenu
     /// Draw on the picture that starts there; the rest is for the window that does it.
-    DrawOn(u64), Draw(DrawCommand), Bench(BenchCommand), EditApart(u64), ShowPicture(u64), ShowPart(u64)
+    DrawOn(u64), Draw(DrawCommand), Show(u64), Showing(ShowCommand), ShowPicture(u64), ShowPart(u64)
     /// The buttons of a question.
     Answer(u64)
     None
@@ -105,7 +105,7 @@ pub struct App {
     /// Images of the window that nothing shows any more.
     pub spent: Vec<ui.ImageId> = []
     pub studio: Studio = Studio {}
-    pub bench: Bench = Bench {}
+    pub showing: Showing = Showing {}
     /// The font that the document faces have now.
     pub font: str = "?"
     pub fonts: Vec<str> = []
@@ -210,17 +210,16 @@ pub const BAR_H: f32 = 45.0
 pub const TOP: f32 = 111.0
 
 pub fn App.narrow(app: App) -> bool { app.width < 900.0 }
-pub fn App.left_w(app: App) -> f32 { if app.bench.inside { app.width * SHEET_MARGIN } else if app.zen { 0.0 } else if app.session.contents_open { std.num.clamp(app.width * 0.22, 190.0, 280.0) } else { 41.0 } }
+pub fn App.left_w(app: App) -> f32 { if app.zen { 0.0 } else if app.session.contents_open { std.num.clamp(app.width * 0.22, 190.0, 280.0) } else { 41.0 } }
 pub fn App.right_w(app: App) -> f32 { if app.zen { 0.0 } else if app.session.imports_open && !app.narrow() { std.num.clamp(app.width * 0.18, 170.0, 230.0) } else { 41.0 } }
-pub fn App.area_w(app: App) -> f32 { if app.bench.inside { return app.bench_left() }; std.num.max(app.width - app.left_w() - app.right_w(), 200.0) }
+pub fn App.area_w(app: App) -> f32 { std.num.max(app.width - app.left_w() - app.right_w(), 200.0) }
 /// Where the page begins.
-pub fn App.top(app: App) -> f32 { if app.bench.inside { app.height * SHEET_MARGIN + SHEET_BAR } else if app.zen { 0.0 } else { TOP } }
-pub fn App.area_h(app: App) -> f32 { if app.bench.inside { return app.sheet_h() - SHEET_BAR }; std.num.max(app.height - (if app.zen { 0.0 } else { TOP + app.terminal.height_now() }), 80.0) }
+pub fn App.top(app: App) -> f32 { if app.zen { 0.0 } else { TOP } }
+pub fn App.area_h(app: App) -> f32 { std.num.max(app.height - (if app.zen { 0.0 } else { TOP + app.terminal.height_now() }), 80.0) }
 
 /// Where the text starts in the page area, and how wide it is.
 pub fn App.column(app: App) -> (f32, f32) {
     let area = app.area_w()
-    if app.bench.inside { return (BENCH_NUMBERS, area - BENCH_NUMBERS - 24.0) }
     if app.editor().source { return (64.0, area - 64.0 - 30.0) }
     let pad = std.num.clamp(app.width * 0.07, 48.0, 72.0)
     let whole = std.num.min(area - 14.0, 848.0)
@@ -239,7 +238,7 @@ pub fn App.refresh(mut app: App) needs { Metrics } {
     app.tabs[app.active].editor.wake()
     let (_, width) = app.column()
     let words = app.words()
-    let look = Look { width, version: app.look_version, plain: app.zen, raw: app.bench.inside }
+    let look = Look { width, version: app.look_version, plain: app.zen }
     app.tabs[app.active].editor.refresh(mut app.set, look, words)
     let most = app.scroll_most()
     let scroll = app.tabs[app.active].editor.scroll

@@ -13,7 +13,7 @@ pub struct Page {
 /// What the look of a page depends on, besides its text. A `plain` one does not show what is a chapter, or left
 /// out of the contents: nothing but the document.
 @derive(Copy, Eq)
-pub struct Look { pub width: f32, pub size: f32 = 17.0, pub version: u64 = 0, pub plain: bool = false, pub raw: bool = false }
+pub struct Look { pub width: f32, pub size: f32 = 17.0, pub version: u64 = 0, pub plain: bool = false }
 
 const HEADINGS: [f32; 6] = [2.0, 1.5, 1.22, 1.05, 0.95, 0.95]
 const ITEM_INDENT: f32 = 28.0

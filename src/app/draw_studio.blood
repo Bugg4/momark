@@ -126,7 +126,7 @@ pub fn draw_studio(app: App, mut v: ui.View<Msg>) {
 priv fn draw_studio_bar(app: App, mut v: ui.View<Msg>, k: f32) {
     let s = app.studio
     v.row("bar", ui.Box { h: .Fixed { pt: SHEET_BAR }, align: .Center, gap: 3.0, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(app.ink(.Paper)) }) }) { mut v =>
-        if s.fixed { write_text(app, mut v, "fixed", app.t(.DrawFixed), 14.0, UI_REGULAR, .Muted) } else {
+        if s.look { write_text(app, mut v, "name", base_name(s.path), 15.0, UI_SEMIBOLD, .Text) } else if s.fixed { write_text(app, mut v, "fixed", app.t(.DrawFixed), 14.0, UI_REGULAR, .Muted) } else {
             let tools: [(Tool, Icon, Say); 6] = [(.Choose, .MousePointer2, .DrawChoose), (.Arrow, .MoveUpRight, .DrawArrow), (.Circle, .Circle, .DrawCircle), (.Highlight, .Highlighter, .DrawHighlight), (.Words, .Type, .DrawWords), (.Crop, .Crop, .DrawCrop)]
             for n in 0..6u64 { tool(app, mut v, "t$n", tools[n].1, app.t(tools[n].2), .Draw(.Tool(tools[n].0)), s.tool == tools[n].0) }
             divider(app, mut v, "d1")
@@ -137,7 +137,7 @@ priv fn draw_studio_bar(app: App, mut v: ui.View<Msg>, k: f32) {
             tool(app, mut v, "delete", .Trash2, app.t(.DrawDelete), .Draw(.Delete), false, s.chosen.is_none())
         }
         v.space()
-        draw_sheet_end(app, mut v, k, .Draw(.Smaller), .Draw(.Larger), .Draw(.Whole), .Draw(.Done))
+        draw_sheet_end(app, mut v, k, .Draw(.Smaller), .Draw(.Larger), .Draw(.Whole), .Draw(.Done), app.t(if s.look { .SheetClose } else { .DrawDone }))
     }
 }
 

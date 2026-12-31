@@ -94,7 +94,6 @@ pub fn App.load_math_fonts(app: App) needs { std.sys.Process, ui.WindowHost } {
 
 /// The font that the document asks for.
 pub fn App.apply_font(mut app: App) needs { std.sys.Process, ui.WindowHost } {
-    if app.bench.inside { return }
     let wanted = app.editor().whole.settings.font.clone()
     if wanted == app.font { return }
     let files = files_of(if wanted.is_empty() { own_family() } else { wanted.clone() })

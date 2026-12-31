@@ -239,7 +239,7 @@ priv fn paint_block(app: App, mut v: ui.View<Msg>, i: u64, x: f32, y: f32) {
         let (up, down) = app.heights_of(g.size, g.face)
         let _ = v.paint_text(g.text, ui.PaintText { at: rect(x + g.x, y + g.y - up, g.w + 40.0, up + down), color: ink, font: ui.Font.sized(g.size, g.face) })
     } }
-    if app.caret is .Some(c) && c.laid == i && app.page_focus && !app.bench.open && blink_half(app.now, app.blink_from) == 0 {
+    if app.caret is .Some(c) && c.laid == i && app.page_focus && blink_half(app.now, app.blink_from) == 0 {
         let _ = v.paint_rect(ui.PaintRect { at: rect(x + c.x - 0.75, y + c.y, 1.5, c.h), fill: app.ink(.Text) })
     }
     if own && l.lines.len() == 1 && l.frags.is_empty() && app.tab().blank() && !e.source && !app.zen && e.text.is_empty() {

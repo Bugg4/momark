@@ -173,18 +173,11 @@ fn on(mut app: App, msg: Msg) needs { std.sys.Fs, std.sys.Env, std.sys.Process, 
         .Page(e) => app.on_page(e)
         .Term(e) => app.on_term(e)
         .Studio(e) => app.on_studio(e)
-        .BenchText(e) => app.on_bench_text(e)
-        .BenchView(e) => app.on_bench_view(e)
-        .Split(on) => app.cursor = if on { .ResizeEW } else { .Default }
-        .SplitTo { x, done } => {
-            app.session.split = std.num.clamp((x - app.width * SHEET_MARGIN) / app.sheet_w(), 0.15, 0.85)
-            app.cursor = if done { .Default } else { .ResizeEW }
-            if done { app.session_due = app.now }
-        }
+        .Showing(e) => app.on_showing(e)
         .Do(command) => {
             app.run(command)
             // Menus and buttons give the keyboard back.
-            if !app.ended && app.focus.is_none() && app.menu.is_none() && app.dialog == .None && !app.finding && !app.terminal.focused && !app.studio.open { app.focus = .Some(if app.bench.open { bench_id() } else { page_id() }) }
+            if !app.ended && app.focus.is_none() && app.menu.is_none() && app.dialog == .None && !app.finding && !app.terminal.focused && !app.studio.open && !app.showing.open { app.focus = .Some(page_id()) }
         }
         .Typed { field, text } => match field {
             .Find => { app.query = text.clone(); app.mark = 0; app.look_for(); app.show_mark() }
@@ -225,7 +218,7 @@ fn housekeeping(mut app: App, mut sh: ui.Window, mut shells: Shells) -> bool nee
     if app.page_focus && blink_half(app.now, app.blink_from) != blink_half(app.checked_blink, app.blink_from) { changed = true }
     app.checked_blink = app.now
     // Other programs may have changed the files.
-    if app.now > app.checked + 1500000000 && app.drag == .None && !app.studio.open && !app.bench.open {
+    if app.now > app.checked + 1500000000 && app.drag == .None && !app.studio.open && !app.showing.open {
         app.checked = app.now
         let version = app.editor().version
         let chapters = app.editor().whole.parts.len()

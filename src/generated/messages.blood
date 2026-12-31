@@ -241,8 +241,8 @@ pub enum Say {
     NoteFigures
     Formula
     FormulaBlock
-    ApartHint
-    ApartEdit
+    SheetClose
+    ShowLarge
     DiagramOf
     DiagramFlow
     DiagramPie
@@ -506,8 +506,8 @@ pub fn say_en(what: Say) -> str {
         .NoteFigures => "lists of figures or tables, left out ({count})"
         .Formula => "Formula"
         .FormulaBlock => "Formula on its own line"
-        .ApartHint => "Click to change it"
-        .ApartEdit => "Change it on its own…"
+        .SheetClose => "Close"
+        .ShowLarge => "Show"
         .DiagramOf => "Diagram"
         .DiagramFlow => "Boxes and arrows"
         .DiagramPie => "Pie chart"
@@ -772,8 +772,8 @@ pub fn say_it(what: Say) -> str {
         .NoteFigures => "elenchi di figure o tabelle, esclusi ({count})"
         .Formula => "Formula"
         .FormulaBlock => "Formula su una riga sua"
-        .ApartHint => "Clicca per modificare"
-        .ApartEdit => "Modifica a parte…"
+        .SheetClose => "Chiudi"
+        .ShowLarge => "Mostra"
         .DiagramOf => "Diagramma"
         .DiagramFlow => "Riquadri e frecce"
         .DiagramPie => "Grafico a torta"

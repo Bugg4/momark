@@ -6,11 +6,7 @@ pub enum Msg {
     Page(ui.InputEvent)
     Term(ui.InputEvent)
     Studio(ui.InputEvent)
-    /// The source on a sheet, how it looks, and the line between them.
-    BenchText(ui.InputEvent)
-    BenchView(ui.InputEvent)
-    Split(bool)
-    SplitTo { x: f32, done: bool }
+    Showing(ui.InputEvent)
     Do(Command)
     Typed { field: FieldId, text: str }
     EntryMenu { x: f32, y: f32, entry: u64 }
@@ -199,7 +195,7 @@ priv fn App.page_key(mut app: App, key: ui.KeyIn, mods: ui.Mods) needs { std.sys
         .Tab => {
             if app.editor().source || app.in_code() { app.tabs[i].editor.insert("  ") } else if !app.tabs[i].editor.next_cell(mods.shift) { let _ = app.tabs[i].editor.indent_item(mods.shift) }
         }
-        .Escape => { if app.drag is .Move { .. } || app.drag is .Picture { .. } { app.stop_drag() } else if app.finding { app.run(.FindClose) } else { let at = app.editor().head; app.tabs[i].editor.go(at, false) }; return }
+        .Escape => { if app.drag is .Move { .. } || app.drag is .Picture { .. } { app.stop_drag() } else if app.finding { app.run(.FindClose) } else if app.editor().open.is_some() { app.tabs[i].editor.close_source(); app.refresh() } else { let at = app.editor().head; app.tabs[i].editor.go(at, false) }; return }
         _ => return
     }
     app.after_typing()
@@ -280,9 +276,12 @@ priv fn App.press(mut app: App, x: f32, y: f32, clicks: u32, mods: ui.Mods, left
                 app.follow_note(part, text, false)
                 return
             }
-            if (f.formula > 0 || f.diagram > 0) && !app.zen && !mods.shift && part == app.editor().at {
-                let at = if f.kind == .Math { f.from } else { app.editor().main().blocks[block].span.from }
-                app.open_bench(at)
+            // Its source opens above it.
+            if f.kind == .Math && !app.zen && !mods.shift && part == app.editor().at && app.editor().main().blocks[block].kind == .Code {
+                let at = app.editor().main().blocks[block].lines[0].from
+                app.tabs[i].editor.go(at, false)
+                app.leave_hole()
+                app.show_cursor()
                 return
             }
             if f.link > 0 && (mods.cmd || app.zen) { app.open_link_of(u.laid, k); return }
@@ -313,6 +312,10 @@ priv fn App.press(mut app: App, x: f32, y: f32, clicks: u32, mods: ui.Mods, left
     }
     let px = x - left
     let py = y + app.editor().scroll - PAGE_TOP
+    // Beside the source of a formula or a diagram, or on what is drawn below it: it closes.
+    if !mods.shift && !app.zen && app.editor().open_block() is .Some(block) && !app.editor().on_source(block, px, py) {
+        if app.tabs[i].editor.place_near(px, py, mut app.set) is .Some(at) && app.editor().block_at(at) == .Some(block) { app.tabs[i].editor.close_source(); return }
+    }
     // Below the last block, where nothing can be written: a new paragraph.
     let e = app.editor()
     if app.zen && py > e.page.height { return }
@@ -462,7 +465,6 @@ priv fn App.point_on(mut app: App, x: f32, y: f32) {
             for k in 0..p.blocks.len() { if p.blocks[k].lines.len() > 0 && p.note_name(k) == label { hint = plain_text(joined(p.text, p.blocks[k], " ")) } }
             app.hint = move hint
         }
-        if app.editor().page.laids[u.laid].frags[k].formula > 0 || app.editor().page.laids[u.laid].frags[k].diagram > 0 { app.cursor = .Pointer; app.hint = app.t(.ApartHint) }
         if link > 0 { if app.ctrl { app.cursor = .Pointer }; app.hint = app.t(.LinkHint) }
     }
     if kind == .Open { return }
@@ -480,7 +482,11 @@ priv fn App.right_button(mut app: App, x: f32, y: f32) needs { Metrics } {
     let under = app.under(x, y)
     // The cursor goes there, unless what is selected was clicked.
     let own = under is .Some(u) && (app.editor().source || (app.editor().is_own(app.editor().page.laids[u.laid])))
-    if own || app.editor().source {
+    // What is drawn stays so: the menu is about it.
+    let drawn = own && !app.editor().source && under is .Some(u) && u.frag is .Some(k) && app.editor().page.laids[u.laid].frags[k].kind == .Math
+    if drawn {
+        if under is .Some(u) { let b = app.editor().page.laids[u.laid].block; if app.editor().main().blocks[b].kind == .Code { let at = app.editor().main().blocks[b].lines[0].from; app.tabs[i].editor.go(at, false); app.tabs[i].editor.picked = .Some(b); app.refresh() } }
+    } else if own || app.editor().source {
         let py = y + app.editor().scroll - PAGE_TOP
         if app.tabs[i].editor.place_near(x - left, py, mut app.set) is .Some(at) {
             let s = app.editor().selection()
@@ -489,7 +495,7 @@ priv fn App.right_button(mut app: App, x: f32, y: f32) needs { Metrics } {
     }
     let again = app.under(x, y)
     let (laid, frag): (Option<u64>, Option<u64>) = match again { .Some(u) => (.Some(u.laid), u.frag), .None => (.None, .None) }
-    app.context_menu(app.left_w() + x, app.top() + y, laid, frag)
+    app.context_menu(app.left_w() + x, TOP + y, laid, frag)
 }
 
 /// Recent documents that are not open now, for an empty page.

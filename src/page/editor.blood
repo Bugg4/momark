@@ -43,6 +43,8 @@ pub struct Editor {
     pub look: Look = Look { width: 700.0 }
     /// The page was made for this text.
     pub fresh: bool = false
+    /// The end of a formula that was closed, while the cursor is still next to it.
+    pub shut: Option<u64> = .None
     /// The formula whose source is shown.
     pub open: Option<Span> = .None
     pub source: bool = false
@@ -310,11 +312,54 @@ priv fn Editor.after_history(mut e: Editor) {
 
 /// The formula that the cursor is in, or next to.
 priv fn Editor.formula_around(e: Editor) -> Option<Span> {
-    if e.has_selection() || e.picked.is_some() { return .None }
+    if e.picked.is_some() || e.shut == .Some(e.head) { return .None }
     let i = e.block_at(e.head)?
     let b = e.main().blocks[i]
-    if b.kind == .Code && b.math { return .Some(b.span) }
-    for line in e.main().inlines[i] { for p in line.pieces { if p.kind == .Math && p.span.from <= e.head && p.span.to >= e.head { return .Some(p.span) } } }
+    // Also while some of it is selected, if nothing else is.
+    let s = e.selection()
+    if b.kind == .Code && b.math { return if s.from >= b.span.from && s.to <= b.span.to { .Some(b.span) } else { .None } }
+    for line in e.main().inlines[i] { for p in line.pieces { if p.kind == .Math && p.span.from <= s.from && p.span.to >= s.to { return .Some(p.span) } } }
+    .None
+}
+
+/// The block whose source is open above what is drawn.
+pub fn Editor.open_block(e: Editor) -> Option<u64> {
+    let .Some(span) = e.open else { return .None }
+    let i = e.block_at(span.from)?
+    let b = e.main().blocks[i]
+    if b.kind == .Code && b.math && b.span == span { .Some(i) } else { .None }
+}
+
+/// Whether a place of the page is on that source, and not beside it or below.
+pub fn Editor.on_source(e: Editor, block: u64, x: f32, y: f32) -> bool {
+    for l in e.page.laids { if e.is_own(l) && l.block == block { for s in l.shapes {
+        if s.fill == .Desk && x >= s.x && x <= s.x + s.w && y >= l.y + s.y && y <= l.y + s.y + s.h { return true }
+    } } }
+    false
+}
+
+/// What is drawn takes the place of its source. A block stays chosen; next to a formula in a line one goes on writing.
+pub fn Editor.close_source(mut e: Editor) {
+    let .Some(span) = e.open else { return }
+    if e.open_block() is .Some(i) { let at = e.main().blocks[i].span.from; let first = e.main().blocks[i].lines; e.go(if first.is_empty() { at } else { first[0].from }, false); e.picked = .Some(i); return }
+    e.go(span.to, false)
+    e.shut = .Some(span.to)
+}
+
+/// All the text of the code that the cursor is in.
+pub fn Editor.code_around(e: Editor) -> Option<Span> {
+    if e.source || e.picked.is_some() { return .None }
+    let b = e.main().blocks[e.block_at(e.head)?]
+    if b.kind != .Code || b.lines.is_empty() { return .None }
+    .Some(Span { from: b.lines[0].from, to: b.lines[b.lines.len() - 1].to })
+}
+
+/// Of what is drawn at a place of the text: whether it is a diagram, whether it is written large, and its source.
+pub fn Editor.drawn_text(e: Editor, at: u64) -> Option<(bool, bool, str)> {
+    let i = e.block_at(at)?
+    let b = e.main().blocks[i]
+    if b.kind == .Code && b.math { return .Some((b.diagram, true, source_of(e.text, b))) }
+    for line in e.main().inlines[i] { for p in line.pieces { if p.kind == .Math && p.span.from <= at && p.span.to >= at { return .Some((false, p.index == 1, p.shown.clone())) } } }
     .None
 }
 
@@ -352,8 +397,7 @@ priv fn compose_source(mut set: Setter, s: str, look: Look, move old: Page) -> P
             laid = std.mem.replace(mut old.laids[i], Laid {})
             shift(mut laid, at)
         } else {
-            // What is not Markdown has no marks to tell apart.
-            let line: Vec<(Span, Ink)> = if look.raw { [(Span { from: at, to: end }, .Text)] } else { color_source(s, Span { from: at, to: end }, kind == 1) }
+            let line = color_source(s, Span { from: at, to: end }, kind == 1)
             laid.h = lay_source(mut set, mut laid, s, line, at, end, size, look.width)
             let text = "$number"
             let w = set.fonts.width(text, size * 0.85, MONO)

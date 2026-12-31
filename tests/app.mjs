@@ -126,24 +126,21 @@ const cases = {
     steps: 'wait 60\nkey Ctrl+End\ntype Fine', files: { 'a.md': (found) => found.includes('justify') },
   },
   'a formula of its own, with two dollars and Enter': { steps: 'type $$\nkey Enter\ntype a^2\nkey Enter\ntype +b\nkey Enter Enter Enter\ntype dopo', text: '$$\na^2\n+b\n$$\n\ndopo', loose: true },
-  'a diagram to start from is changed on its sheet, and is one step to undo': {
-    steps: 'type prima\nkey Enter\ndo diagram\nwait 20\ntype \nkey Enter\ntype C --> D\nkey Escape\nwait 20\ntype dopo', loose: true,
-    text: 'prima\n\n```mermaid\nflowchart TD\n    A[Inizio] --> B{Va bene?}\n    B -->|S\xc3\xac| C[Fine]\n    B -->|No| A\n    C --> D\n```\n\ndopo',
+  'a diagram to start from, and its text is changed': {
+    steps: 'type prima\nkey Enter\ndo diagram\nwait 20\ntype \nkey Enter\ntype C --> D\nkey Enter Enter Enter\ntype dopo', loose: true,
+    text: 'prima\n\n```mermaid\nflowchart TD\n    A[Inizio] --> B{Va bene?}\n    B -->|S\xc3\xac| C[Fine]\n    B -->|No| A\nC --> D\n```\n\ndopo',
   },
-  'the sheet of a diagram undoes by itself': { start: { 'a.md': DRAWN_PIE }, steps: 'wait 40\nclick 620 400\nwait 30\ntype 0\nkey Ctrl+z\nkey Escape\nwait 20\nkey Ctrl+s', files: { 'a.md': DRAWN_PIE } },
-  'and there one chooses, cuts and pastes': {
-    start: { 'a.md': DRAWN_PIE }, steps: 'wait 40\nclick 620 400\nwait 30\nkey Up End\ntype 9\nkey Shift+Home\nkey Ctrl+x\nkey Ctrl+v\nkey Ctrl+Enter\nwait 20\nkey Ctrl+s',
-    files: { 'a.md': DRAWN_PIE.replace('50', '509') },
+  'a click on a diagram opens its source, Ctrl+A takes all of it, Esc closes it': {
+    start: { 'a.md': DRAWN_PIE }, steps: 'wait 40\nclick 620 400\nwait 30\nkey Ctrl+a\ntype pie\nkey Escape\nwait 20\nkey Down\ntype X\nkey Ctrl+s', files: { 'a.md': 'prima\n\n```mermaid\npie\n```\n\ndopoX\n' },
   },
-  'a diagram that is not changed stays as it was written': { start: { 'a.md': DRAWN_PIE }, steps: 'wait 40\nclick 620 400\nwait 30\nclick 20 400\nwait 20\nkey Ctrl+Home\ntype X\nkey Ctrl+s', files: { 'a.md': `X${DRAWN_PIE}` } },
-  'a formula in a quote is changed on its sheet': {
-    start: { 'a.md': '> uno\n>\n> $$\n> x\n> $$\n' }, steps: 'wait 40\nkey Ctrl+Home\ndo apart\nwait 20\ndo formulas\nkey Escape\nwait 20\nkey Down Down\ndo apart\nwait 20\ntype +1\nkey Enter\ntype +2\nkey Escape\nwait 20\nkey Ctrl+s',
-    files: { 'a.md': '> uno\n>\n> $$\n> x+1\n> +2\n> $$\n' },
+  'twice, Ctrl+A takes all the document': { start: { 'a.md': 'uno\n\n```\ndue\n\ntre\n```\n\nfine\n' }, steps: 'key Ctrl+Home Down Down\nkey Ctrl+a\ntype X\nkey Ctrl+a Ctrl+a\ntype Y', text: 'Y\n' },
+  'a click beside the source closes it, and changes nothing': {
+    start: { 'a.md': DRAWN_PIE }, steps: 'wait 40\nclick 620 400\nwait 30\nclick 300 230\nwait 20\nkey Del\nkey Ctrl+z\nkey Ctrl+Home\ntype X\nkey Ctrl+s', files: { 'a.md': `X${DRAWN_PIE}` },
   },
-  'a formula of the line is changed on its sheet': {
-    start: { 'a.md': 'sia $x$ qui\n' }, steps: 'wait 40\nkey Home Right Right Right Right Right\ndo apart\nwait 20\ntype ^2\nkey Enter\ntype + 1\nkey Escape\nwait 20\nkey Ctrl+s', files: { 'a.md': 'sia $x^2 + 1$ qui\n' },
+  'after Esc one goes on writing next to a formula': { start: { 'a.md': 'sia $x$ qui\n' }, steps: 'key Home Right Right Right Right Right\nwait 20\nkey Escape\ntype !\nkey Ctrl+s', files: { 'a.md': 'sia $x$! qui\n' } },
+  'a diagram is shown large, and nothing changes': {
+    start: { 'a.md': DRAWN_PIE }, steps: 'wait 40\nright 620 400\nwait 20\nkey Escape\ndo show\nwait 20\ndrag 600 400 700 450\ntype X\nkey Escape\nwait 20\nkey Ctrl+Home\ntype Y\nkey Ctrl+s', files: { 'a.md': `Y${DRAWN_PIE}` },
   },
-  'a new formula that is left empty goes away': { steps: 'type prima\nkey Enter\ndo formulas\nwait 20\nkey Escape\nwait 20\ntype dopo', text: 'prima\n\ndopo', loose: true },
   'a formula in the line, from its key, and around what is selected': {
     steps: 'type sia \ndo formula\ntype x^2\nkey Right\ntype  e y\nkey Shift+Left\ndo formula\nkey End\ntype .', text: 'sia $x^2$ e $y$.',
   },

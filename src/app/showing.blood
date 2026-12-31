@@ -1,0 +1,130 @@
+/// A formula or a diagram seen large, on a sheet over the page: see sheet.blood. Pictures are in `Studio`, with nothing
+/// to draw with.
+namespace momark
+
+@derive(Copy, Eq)
+pub enum ShowCommand { Larger, Smaller, Whole, Done }
+
+pub struct Showing {
+    pub open: bool = false
+    /// One of the two.
+    pub diagram: Option<momark.diagram.Drawing> = .None
+    pub formula: Option<momark.math.Formula> = .None
+    pub view: Viewer = Viewer { loose: true }
+    pub hold: Option<(f32, f32)> = .None
+}
+
+/// How large formulas are at 100%.
+pub const SHOWN_LETTERS: f32 = 24.0
+pub fn showing_id() -> ui.Id { ui.key(ROOT).child("over").child("sheet").child("area") }
+
+/// Before it is made larger.
+pub fn Showing.size(s: Showing) -> (f32, f32) {
+    if s.diagram is .Some(d) { return (std.num.max(d.w, 1.0), std.num.max(d.h, 1.0)) }
+    if s.formula is .Some(f) {
+        let w = f.shape.w + (if f.has_tag { f.tag.w + 2.0 } else { 0.0 })
+        let h = std.num.max(f.shape.h, f.tag.h) + std.num.max(f.shape.d, f.tag.d)
+        return (std.num.max(w * SHOWN_LETTERS, 1.0), std.num.max(h * SHOWN_LETTERS, 1.0))
+    }
+    (1.0, 1.0)
+}
+/// Where it is on the sheet, and how large.
+pub fn App.showing_place(app: App) -> (f32, f32, f32) {
+    let (w, h) = app.showing.size()
+    let (room_w, room_h) = app.sheet_room()
+    app.showing.view.place(w, h, room_w, room_h, 3.0)
+}
+
+/// What is at a place of the text: a picture, a diagram or a formula.
+pub fn App.show_large(mut app: App, at: u64) needs { std.sys.Fs, Metrics } {
+    if app.picture_from(at).is_some() { app.open_studio(at, true); return }
+    let .Some(found) = app.editor().drawn_text(at) else { return }
+    let s = Showing { open: true }
+    if found.0 {
+        let (_, width) = app.column()
+        let (d, wrong) = app.set.diagram(found.2, width)
+        if !wrong.is_empty() { return }
+        s.diagram = .Some(move d)
+    } else {
+        let (f, wrong) = app.set.formula(found.2, found.1)
+        if !wrong.is_empty() { return }
+        s.formula = .Some(move f)
+    }
+    app.showing = move s
+    app.hint = ""
+    app.cursor = .Default
+    app.focus = .Some(showing_id())
+}
+
+pub fn App.show_command(mut app: App, what: ShowCommand) {
+    if !app.showing.open { return }
+    let (w, h) = app.sheet_room()
+    match what {
+        .Larger => app.zoom_shown(w / 2.0, h / 2.0, 1.25)
+        .Smaller => app.zoom_shown(w / 2.0, h / 2.0, 0.8)
+        .Whole => app.showing.view.zoom = 0.0
+        .Done => { app.showing = Showing {}; app.cursor = .Default; app.focus = .Some(page_id()) }
+    }
+}
+priv fn App.zoom_shown(mut app: App, x: f32, y: f32, by: f32) {
+    let (w, h) = app.showing.size()
+    let (room_w, room_h) = app.sheet_room()
+    app.showing.view.zoom_at(w, h, room_w, room_h, 3.0, x, y, by)
+}
+
+pub fn App.on_showing(mut app: App, e: ui.InputEvent) {
+    let (left, top, k) = app.showing_place()
+    match e.kind {
+        .Down { button: .Left, clicks } => { if clicks == 2 { app.showing.view.zoom = 0.0 } else { app.showing.hold = .Some((e.x, e.y)) } }
+        .Move => {
+            app.cursor = .Pointer
+            if app.showing.hold is .Some(from) {
+                app.showing.view = Viewer { zoom: k, x: left + e.x - from.0, y: top + e.y - from.1, loose: true }
+                app.showing.hold = .Some((e.x, e.y))
+            }
+        }
+        .Up { .. } | .Cancel => app.showing.hold = .None
+        .Leave => app.cursor = .Default
+        .Wheel { dx, dy, .. } => {
+            if e.mods.cmd { app.zoom_shown(e.x, e.y, if dy < 0.0 { 1.15 } else { 1.0 / 1.15 }); return }
+            app.showing.view = Viewer { zoom: k, x: left - (if e.mods.shift { dy } else { dx }), y: top - (if e.mods.shift { dx } else { dy }), loose: true }
+            let (x, y, _) = app.showing_place()
+            app.showing.view = Viewer { zoom: k, x, y, loose: true }
+        }
+        _ => {}
+    }
+}
+
+pub fn draw_showing(app: App, mut v: ui.View<Msg>) {
+    let s = app.showing
+    let (left, top, k) = app.showing_place()
+    let (w, h) = app.sheet_room()
+    draw_sheet_over(app, mut v, .Showing(.Done)) { mut v =>
+        if app.dialog == .None {
+            let ctrl = ui.Mods { cmd: true }
+            v.key(.Escape, ui.Mods {}, .Do(.Showing(.Done)))
+            let keys: [(u32, ShowCommand); 4] = [('+', .Larger), ('=', .Larger), ('-', .Smaller), ('0', .Whole)]
+            for x in keys { v.key(.Char { ch: x.0 }, ctrl, .Do(.Showing(x.1))) }
+        }
+        v.row("bar", ui.Box { h: .Fixed { pt: SHEET_BAR }, align: .Center, gap: 3.0, pad: ui.Insets.xy(16.0, 0.0), style: v.style(ui.Style { bg: .Some(app.ink(.Hover)) }) }) { mut v =>
+            write_text(app, mut v, "title", app.t(if s.diagram.is_some() { .DiagramOf } else { .Formula }), 15.0, UI_SEMIBOLD, .Text)
+            v.space()
+            draw_sheet_end(app, mut v, k, .Showing(.Smaller), .Showing(.Larger), .Showing(.Whole), .Showing(.Done), app.t(.SheetClose))
+        }
+        v.stack("area", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(app.ink(.Paper)), clip_children: true }) }) { mut v =>
+            if s.formula is .Some(f) {
+                let size = k * SHOWN_LETTERS
+                let base = top + std.num.max(f.shape.h, f.tag.h) * size
+                put_formula(app, mut v, f, left, base, size, .Text)
+                if f.has_tag { put_formula(app, mut v, momark.math.Formula { shape: f.tag.clone(), tag: momark.math.Box {} }, left + (f.shape.w + 2.0) * size, base, size, .Text) }
+            }
+            if s.diagram is .Some(d) { draw_diagram(app, mut v, 1, d, left, top, k) }
+        }
+        v.on_input { move event =>
+            match event.kind {
+                .Key { .. } | .KeyUp { .. } | .Composing { .. } | .Text { .. } | .Focus | .Blur | .Mods => .Pass
+                _ => .Send(.Showing(move event))
+            }
+        }
+    }
+}

@@ -60,3 +60,16 @@ pub fn draw_sheet_over(app: App, mut v: ui.View<Msg>, done: Command, body: |mut 
         }
     }
 }
+
+/// How large it is seen, and the way out.
+pub fn draw_sheet_end(app: App, mut v: ui.View<Msg>, k: f32, smaller: Command, larger: Command, whole: Command, done: Command, name: str) {
+    tool(app, mut v, "smaller", .Minus, "${app.t(.ZoomOut)} (Ctrl+-)", smaller)
+    v.row("percent", ui.Box { w: .Fixed { pt: 48.0 }, justify: .Center }) { mut v => write_text(app, mut v, "text", "${(k * 100.0 + 0.5).to_u64()}%", 13.0, UI_REGULAR, .Muted) }
+    tool(app, mut v, "larger", .Plus, "${app.t(.ZoomIn)} (Ctrl++)", larger)
+    tool(app, mut v, "whole", .Maximize, "${app.t(.DrawWhole)} (Ctrl+0)", whole)
+    divider(app, mut v, "d4")
+    v.row("done", ui.Box { w: .Hug, h: .Fixed { pt: 32.0 }, align: .Center, pad: ui.Insets.xy(16.0, 0.0), style: v.style(ui.Style { radius: 6.0, bg: .Some(app.ink(.Accent)) }) }) { mut v =>
+        v.on_click(.Do(done.clone()))
+        write_text(app, mut v, "text", name.clone(), 14.0, UI_REGULAR, .Paper)
+    }
+}
