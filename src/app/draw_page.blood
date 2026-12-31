@@ -72,7 +72,8 @@ priv fn draw_paths(mut v: ui.View<Msg>, d: momark.diagram.Drawing, layer: u64, k
                 let m = d.marks[next]
                 if m.layer != layer { next += 1; continue }
                 let threes = m.corners.len() / 3
-                // `next_from` counts triangles, then lines.
+                // `next_from` counts triangles, then the lines that cover their sides, then its own lines.
+                let seams = m.seams.len() / 2
                 while next_from < threes && corners < ui.canvas.CTX_TRIS {
                     let (a, b, z) = (m.corners[next_from * 3], m.corners[next_from * 3 + 1], m.corners[next_from * 3 + 2])
                     c.tri_solid(ui.canvas.Pt.new(a.0 * k, a.1 * k), ui.canvas.Pt.new(b.0 * k, b.1 * k), ui.canvas.Pt.new(z.0 * k, z.1 * k), tint(m.fill), if next_from < m.shared.len() { m.shared[next_from] * ui.engine.TRI_SHARP_AB } else { 0u32 })
@@ -83,13 +84,20 @@ priv fn draw_paths(mut v: ui.View<Msg>, d: momark.diagram.Drawing, layer: u64, k
                 let by: u64 = if m.dashed { 2 } else { 1 }
                 let count = if m.points.len() < 2 { 0 } else if m.dashed { m.points.len() / 2 } else { m.points.len() - 1 }
                 let st = ui.canvas.StrokeStyle { width: std.num.max(m.width * k, 0.75), ink: tint(m.stroke), caps: if m.dashed { 0u32 } else { ui.CAP_ROUND } }
-                while next_from < threes + count && lines < ui.canvas.CTX_STROKES {
-                    let i = (next_from - threes) * by
+                while next_from < threes + seams && lines < ui.canvas.CTX_STROKES {
+                    let (a, b) = (m.seams[(next_from - threes) * 2], m.seams[(next_from - threes) * 2 + 1])
+                    c.line(ui.canvas.Pt.new(a.0 * k, a.1 * k), ui.canvas.Pt.new(b.0 * k, b.1 * k), ui.canvas.StrokeStyle { width: 1.0, ink: tint(m.fill) })
+                    lines += 1
+                    next_from += 1
+                }
+                if next_from < threes + seams { break }
+                while next_from < threes + seams + count && lines < ui.canvas.CTX_STROKES {
+                    let i = (next_from - threes - seams) * by
                     c.line(ui.canvas.Pt.new(m.points[i].0 * k, m.points[i].1 * k), ui.canvas.Pt.new(m.points[i + 1].0 * k, m.points[i + 1].1 * k), st)
                     lines += 1
                     next_from += 1
                 }
-                if next_from < threes + count { break }
+                if next_from < threes + seams + count { break }
                 next += 1
                 next_from = 0
             }
