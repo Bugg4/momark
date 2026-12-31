@@ -27,3 +27,16 @@ test "appendices have their own numbers" {
     // A chapter with a number after them.
     assert find_appendix(heads, [1, 2, 1, 1, 1, 1]).is_none()
 }
+priv fn mark(what: str) -> str { "<w:r><w:fldChar w:fldCharType=\"$what\"/></w:r>" }
+priv fn line(text: str) -> str { "<w:r><w:t>$text</w:t></w:r>" }
+priv fn code(text: str) -> str { "${mark("begin")}<w:r><w:instrText>$text</w:instrText></w:r>${mark("separate")}" }
+test "lists made by Word are known by their field" {
+    let page = "${code("PAGEREF x")}${line("8")}${mark("end")}"
+    let whole = parse(std.bytes.of_str("<w:body><w:p>${code(" TOC \\h")}${line("One")}$page</w:p><w:p>${line("Two")}$page${mark("end")}</w:p><w:p>${line("text")}</w:p><w:p>${code("TOC \\c")}${line("Figure")}${mark("end")}</w:p></w:body>"))?
+    let found = contents_fields(whole)
+    let got: Vec<str> = [if found.lookup(p) is .Some(figures) { if figures { "figures" } else { "contents" } } else { "text" } for p in whole.all(0, "w:p")]
+    assert std.text.join(got, " ") == "contents contents text figures"
+    // Without its end it could take the whole document away.
+    let broken = parse(std.bytes.of_str("<w:body><w:p>${code("TOC")}${line("One")}</w:p><w:p>${line("text")}</w:p></w:body>"))?
+    assert contents_fields(broken).len() == 0
+}

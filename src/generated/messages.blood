@@ -238,6 +238,7 @@ pub enum Say {
     PhotoDetail
     PhotoTake
     PhotoKeep
+    NoteFigures
     Formula
     FormulaBlock
     FormulaWrong
@@ -491,6 +492,7 @@ pub fn say_en(what: Say) -> str {
         .PhotoDetail => "With the new one, what you drew may end up in the wrong place."
         .PhotoTake => "Use the new one"
         .PhotoKeep => "Keep the old one"
+        .NoteFigures => "lists of figures or tables, left out ({count})"
         .Formula => "Formula"
         .FormulaBlock => "Formula on its own line"
         .FormulaWrong => "Not clear in this formula: {what}"
@@ -745,6 +747,7 @@ pub fn say_it(what: Say) -> str {
         .PhotoDetail => "Con quella nuova, i disegni potrebbero finire nel posto sbagliato."
         .PhotoTake => "Usa quella nuova"
         .PhotoKeep => "Tieni quella di prima"
+        .NoteFigures => "elenchi di figure o tabelle, esclusi ({count})"
         .Formula => "Formula"
         .FormulaBlock => "Formula su una riga sua"
         .FormulaWrong => "Non chiaro in questa formula: {what}"

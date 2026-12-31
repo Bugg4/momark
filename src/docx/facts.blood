@@ -8,6 +8,8 @@ pub struct Info {
     pub list: Option<ItemPlace> = .None
     /// A line of a table of contents made by Word.
     pub is_contents: bool = false
+    /// A line of a list of figures or tables made by Word.
+    pub is_figures: bool = false
     /// The title above it.
     pub is_contents_title: bool = false
     pub is_title: bool = false, pub is_quote: bool = false, pub is_code: bool = false
@@ -37,13 +39,16 @@ pub fn read_infos(t: Tree, s: Styles, mut notes: Vec<Note>) -> Map<u64, Info> {
     for p in paragraphs { if heading_level(t, s, p).is_some() && !momark.is_blank(t.text_of(p)) { has_headings = true; break } }
     if !has_headings { guess = guess_headings(t, s, paragraphs); add_note(mut notes, .NoteGuessedHeadings, guess.len()) }
 
+    let fields = contents_fields(t)
     for p in paragraphs {
         let name = s.name(t, p)
+        let field = fields.lookup(p)
         let info = Info {
             is_contents_title: name == "toc heading" || name.starts_with("titolo sommario"), is_title: name == "title"
             is_quote: name == "quote" || name == "intense quote" || name == "block text"
             is_code: name == "source code" || name == "html preformatted" || name == "preformatted text"
-            is_contents: (name.len() == 5 && name.starts_with("toc ") && momark.is_digit(name.byte(4))) || name == "table of figures" || is_contents_line(t, p)
+            is_contents: (name.len() == 5 && name.starts_with("toc ") && momark.is_digit(name.byte(4))) || field == .Some(false) || is_contents_line(t, p)
+            is_figures: name == "table of figures" || field == .Some(true)
         }
         if s.list_place(t, p) is .Some(place) { if s.list_level(place) is .Some(format) {
             info.continues = format.format == "bullet" && momark.is_blank(format.text)
@@ -60,6 +65,34 @@ pub fn read_infos(t: Tree, s: Styles, mut notes: Vec<Note>) -> Map<u64, Info> {
         } }
         if !info.is_title && !info.is_contents_title { info.heading = if guess.lookup(p) is .Some(n) { .Some(n) } else { heading_level(t, s, p) } }
         out.insert(p, move info)
+    }
+    out
+}
+
+/// The paragraphs with what Word wrote for a field `TOC`, and whether it is one of figures. Without its end
+/// the field is broken, and says nothing.
+priv fn contents_fields(t: Tree) -> Map<u64, bool> {
+    let out: Map<u64, bool> = Map.new()
+    let codes: Vec<str> = []
+    let found: Vec<u64> = []
+    // How many fields are open where the one of the contents starts to show.
+    let from: u64 = 0
+    for id in 1..t.nodes.len() {
+        if t.is(id, "w:instrText") && codes.len() > 0 && from == 0 { codes[codes.len() - 1].push(t.nodes[id].text) }
+        if t.is(id, "w:t") && from > 0 && !momark.is_blank(t.nodes[id].text) { if t.closest(id, "w:p") is .Some(p) { found.push(p) } }
+        if !t.is(id, "w:fldChar") { continue }
+        let what = t.attr(id, "w:fldCharType")
+        if what == "begin" { codes.push("") }
+        if what == "separate" && codes.len() > 0 && from == 0 && codes[codes.len() - 1].trim().starts_with("TOC") { from = codes.len() }
+        if what == "end" && codes.len() > 0 {
+            if from == codes.len() {
+                let figures = codes[from - 1].contains("\\c")
+                for p in found { out.insert(p, figures) }
+                found.clear()
+                from = 0
+            }
+            let _ = try codes.pop()
+        }
     }
     out
 }

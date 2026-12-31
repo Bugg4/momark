@@ -121,6 +121,7 @@ const OWN_WORDS = {
   photoDetail: ['With the new one, what you drew may end up in the wrong place.', 'Con quella nuova, i disegni potrebbero finire nel posto sbagliato.'],
   photoTake: ['Use the new one', 'Usa quella nuova'],
   photoKeep: ['Keep the old one', 'Tieni quella di prima'],
+  note_figures: ['lists of figures or tables, left out ({count})', 'elenchi di figure o tabelle, esclusi ({count})'],
   note_equations: ['equations with something that is not clear here ({count})', 'equazioni con qualcosa che qui non è chiaro ({count})'],
   formula: ['Formula', 'Formula'],
   formulaBlock: ['Formula on its own line', 'Formula su una riga sua'],

@@ -30,7 +30,7 @@ pub struct Builder {
     pub listed: Vec<u64> = [], priv labels: Map<str, u64> = Map.new()
     /// The heading that each bookmark is in.
     pub places: Map<str, u64> = Map.new()
-    priv has_contents: bool = false
+    priv has_contents: bool = false, priv has_figures: bool = false
     priv equations: Teller = Teller {}
     // While a paragraph is read: the fields that are open, with the address of links, and what goes after it.
     priv fields: Vec<str> = [], priv code: str = "", priv beside: Vec<u64> = [], priv marks: Vec<str> = []
@@ -319,8 +319,16 @@ priv fn Builder.paragraph(mut b: Builder, part: u64, node: u64, move pieces: Vec
     let none = Info {}
     let marks = move std.mem.take(mut b.marks)
     let known = part == 0 && b.infos.contains(node)
-    let (is_contents, is_title_of, is_title, is_quote, is_code, continues, level) = if known && b.infos.get_view(node) is .Some(i) { (i.is_contents, i.is_contents_title, i.is_title, i.is_quote, i.is_code, i.continues, i.heading) } else { (false, false, false, false, false, false, none.heading) }
+    let (is_contents, is_figures, is_title_of, is_title, is_quote, is_code, continues, level) = if known && b.infos.get_view(node) is .Some(i) { (i.is_contents, i.is_figures, i.is_contents_title, i.is_title, i.is_quote, i.is_code, i.continues, i.heading) } else { (false, false, false, false, false, false, false, none.heading) }
     let place: Option<ItemPlace> = if known && b.infos.get_view(node) is .Some(i) { i.list.clone() } else { .None }
+    if is_figures {
+        // Its title has nothing to say without it.
+        let titled = out.len() > 0 && b.heads.len() > 0 && b.heads[b.heads.len() - 1].block == out[out.len() - 1]
+        if titled { let _ = try out.pop(); let _ = try b.heads.pop() }
+        if titled || !b.has_figures { add_note(mut b.notes, .NoteFigures, 1) }
+        b.has_figures = true
+        return
+    }
     if is_contents {
         if !b.has_contents { out.push(b.add(Made { kind: .Toc })) }
         b.has_contents = true
