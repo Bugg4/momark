@@ -24,6 +24,8 @@ test "wrong words, in the language of the paragraph" {
         assert wrong_in(mut s, "Non sò perche il computer è spento, l'amicco dice di si.", .Both) == "sò perche l'amicco"
         assert wrong_in(mut s, "The colour of the color isn't what they've organised or organized, recieve it.", .Both) == "recieve"
         assert wrong_in(mut s, "Abbiamo parlato di machine learning e di come funziona oggi.", .Both) == ""
+        assert wrong_in(mut s, "Premi Ctrl+Alt+Canc, poi Esc o Maiusc e PagGiù con il tasto Invio.", .Both) == ""
+        assert wrong_in(mut s, "Press Ctrl-Shift-Esc, then PgDn and Backspace to go on.", .Both) == ""
         assert wrong_in(mut s, "The house is big and they said buongiorno to everyone.", .English) == "buongiorno"
         s.set_own(["Rossi", "zorblax"])
         assert wrong_in(mut s, "Zorblax e l'ingegner Rossi vanno al mare con ZORBLAX.", .Both) == ""

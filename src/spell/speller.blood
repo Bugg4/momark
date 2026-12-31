@@ -27,6 +27,11 @@ priv const ELIDED: [str; 53] = [
 ]
 /// Words that are cut: "un po'", "va' via".
 priv const CUT: [str; 16] = ["po", "mo", "be", "di", "fa", "va", "da", "sta", "to", "ca", "ve", "te", "ne", "de", "co", "a"]
+/// What is written on the keys of a keyboard, Italian or English, as in "Ctrl+Alt+Canc". They are right in every language.
+priv const KEY_NAMES: [str; 38] = [
+    "ctrl", "alt", "altgr", "shift", "maiusc", "esc", "tab", "canc", "del", "delete", "ins", "insert", "invio", "enter", "return", "backspace", "home", "end", "fine", "fn", "cmd", "win", "opt", "meta", "super"
+    "pag", "pagsu", "paggiù", "pggiù", "pgsu", "pgup", "pgdn", "pageup", "pagedown", "capslock", "numlock", "stamp", "prtsc"
+]
 /// Mistakes that are not of one letter.
 priv const MEANT: [(str, str); 12] = [
     ("pò", "po'"), ("qual'è", "qual è"), ("qual'era", "qual era"), ("cè", "c'è"), ("c'e", "c'è"), ("cera", "c'era"), ("nonchè", "nonché"), ("dò", "do"), ("sò", "so"), ("stò", "sto"), ("quì", "qui"), ("quà", "qua")
@@ -126,7 +131,7 @@ pub fn bare(word: str) -> str {
 
 /// In which languages the word is right.
 priv fn Speller.look(s: Speller, word: str, tail: bool) -> u8 {
-    if is_name(word) || s.own.contains(std.text.lower(word)) { return ALL }
+    if is_name(word) || s.own.contains(std.text.lower(word)) || has_word(KEY_NAMES, std.text.lower(word)) { return ALL }
     let out: u8 = 0
     if s.italian is .Some(d) { if d.has(word) || (tail && has_word(CUT, std.text.lower(word))) { out |= ITALIAN } }
     if s.english is .Some(d) && d.has(word) { out |= ENGLISH }
