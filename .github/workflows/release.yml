@@ -19,18 +19,28 @@ jobs:
   linux:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # The Ubuntu of GitHub's computers has libraries for processors with AVX2 only, and a part of them goes in the
+    # program. The usual one is for all.
+    container: ubuntu:26.04
+    defaults:
+      run:
+        shell: bash
     steps:
+      - name: What the window needs, a renderer without a graphics card, and an old processor
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates curl git unzip binutils clang-20 lld-20 qemu-user \
+            mesa-vulkan-drivers fonts-dejavu-core fonts-liberation fontconfig \
+            libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libdbus-1-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev
+          ln -sf /usr/bin/clang-20 /usr/local/bin/clang
+          ln -sf /usr/bin/ld.lld-20 /usr/local/bin/ld.lld
+          git config --global --add safe.directory '*'
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 26
-      - name: What the window needs, and a renderer without a graphics card
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends clang-20 lld-20 mesa-vulkan-drivers fonts-dejavu-core fonts-liberation \
-            libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libdbus-1-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev
-          sudo ln -sf /usr/bin/clang-20 /usr/local/bin/clang
-          sudo ln -sf /usr/bin/ld.lld-20 /usr/local/bin/ld.lld
       - name: Blood
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood.tar.gz" "https://github.com/anomalyco/blood/releases/download/v$BLOOD/blood-$BLOOD-linux-x86_64.tar.gz"
@@ -45,9 +55,7 @@ jobs:
       - run: ./build.sh check
       - run: ./build.sh
       - name: On a processor of 2007, without a graphics card
-        run: |
-          if objdump -d out/momark --no-show-raw-insn | grep -m1 '%ymm'; then echo 'It needs AVX'; exit 1; fi
-          tools/old-computer.sh
+        run: tools/old-computer.sh
       - name: With its renderer, in a folder
         run: |
           mkdir -p release/momark && cp -r out/momark out/math out/dictionaries .tools/lib/libwgpu_native.so release/momark/

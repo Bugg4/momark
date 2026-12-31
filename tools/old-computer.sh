@@ -1,23 +1,16 @@
 #!/bin/sh
-# Runs out/momark as on a computer of 2007: a processor without AVX, and no graphics card. In a container of Docker,
-# because the libraries of the system that builds it may be for new processors only, as those of GitHub's Ubuntu are.
-# What was built on a newer system than the one of the container does not start there: it is made for GitHub.
+# Runs out/momark as on a computer of 2007: a processor without AVX, and no graphics card. For GitHub, but it works
+# on any Linux with qemu-user, Mesa's Vulkan driver for the processor, and libraries for every x86-64: not on an
+# Ubuntu of the "amd64v3" kind.
 set -eu
 cd "$(dirname "$0")/.."
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
-mkdir "$work/momark"
-cp -r "${MOMARK:-out/momark}" out/math out/dictionaries .tools/lib/libwgpu_native.so examples/lighthouse.md examples/lighthouse "$work/momark"
-printf 'wait 100\nshot /work/old.png\n' > "$work/steps"
-docker run --rm -v "$work:/work" ubuntu:26.04 sh -euc '
-  trap "chmod -R a+rwX /work" EXIT
-  export DEBIAN_FRONTEND=noninteractive
-  { apt-get update -qq
-    apt-get install -y -qq --no-install-recommends qemu-user mesa-vulkan-drivers libvulkan1 fonts-dejavu-core fontconfig \
-      libwayland-client0 libwayland-cursor0 libxkbcommon0 libxkbcommon-x11-0 libxcb1 libxcb-randr0 libdbus-1-3 libfreetype6 libharfbuzz0b libfontconfig1
-  } > /work/install.txt 2>&1 || { tail -20 /work/install.txt; exit 1; }
-  cd /work/momark
-  MOMARK_USER_DATA=/work/data MOMARK_DARK=0 timeout 120 qemu-x86_64 -cpu phenom -E LD_LIBRARY_PATH=/work/momark \
-    ./momark --headless-daemon --script /work/steps lighthouse.md > /work/said.txt 2>&1 || { cat /work/said.txt; echo "It ended badly"; exit 1; }'
+# Not even a few of them: they may come from a library of the system that is in the program.
+new=$(objdump -d out/momark --no-show-raw-insn | awk '$2 ~ /^(v[a-z0-9]+|sarx|shlx|shrx|rorx|andn|bzhi|mulx|movbe|popcnt|lzcnt|pshufb|ptest|round[sp][sd])$/ && $2 !~ /^ver[rw]$/ { n[$2]++ } END { for (i in n) printf "%s ", i }')
+[ -z "$new" ] || { echo "It has instructions of newer processors: $new" >&2; exit 1; }
+printf 'wait 100\nshot %s/old.png\n' "$work" > "$work/steps"
+env -u DISPLAY -u WAYLAND_DISPLAY MOMARK_USER_DATA="$work/data" MOMARK_DARK=0 timeout 120 qemu-x86_64 -cpu phenom -E LD_LIBRARY_PATH="$PWD/.tools/lib" \
+  out/momark --headless-daemon --script "$work/steps" "$PWD/examples/lighthouse.md" > "$work/said.txt" 2>&1 || { cat "$work/said.txt"; echo "It ended badly" >&2; exit 1; }
 if grep 'ui wgpu error' "$work/said.txt"; then exit 1; fi
 # An empty window makes a much smaller picture.
 size=$(stat -c %s "$work/old.png")
