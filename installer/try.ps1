@@ -11,7 +11,11 @@ function Picture($file) {
   $image.Save("$PWD/test-results/$file.png")
 }
 function Setup($why, $more = @()) {
-  $setup = Start-Process release/momark.exe -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', "/LOG=$PWD\test-results\$why.log") + $more) -Wait -PassThru
+  $setup = Start-Process release/momark.exe -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', "/LOG=$PWD\test-results\$why.log") + $more) -PassThru
+  # Not with -Wait, which waits for the MoMark that it opens too.
+  # Its number is kept only if this was asked for while it ran.
+  $null = $setup.Handle
+  if (-not $setup.WaitForExit(120000)) { throw "The installer does not end: $why" }
   $setup.ExitCode
 }
 
