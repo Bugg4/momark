@@ -33,6 +33,7 @@ test "numbering" {
     // The appendices start again, with letters.
     let w = read_whole("---\nmomark:\n  heading-numbering: 1.2.3\n---\n\n# a\n\n## b\n\n# c\n\n<!-- momark: appendix -->\n# d\n\n## e\n\n# f\n", "", .None, Map.new())
     assert std.text.join([x.number.clone() for x in w.entries], " ") == "1. 1.1 2. A. A.1 B."
+    assert [x.appendix for x in w.entries] == [false, false, false, true, false, false]
     assert suggest_start([1, 2, 3]) == 2 && suggest_start([1, 2, 1]) == 1
 }
 test "breaking lines" {

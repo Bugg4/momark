@@ -251,23 +251,34 @@ priv fn draw_contents(app: App, mut v: ui.View<Msg>) {
         let least: u64 = 6
         for item in list { least = std.num.min(least, item.depth) }
         v.scroll("list", ui.Box { h: .Fixed { pt: app.area_h() - 44.0 }, pad: ui.Insets { left: 8.0, top: 4.0, right: 8.0, bottom: 24.0 } }) { mut v =>
+            // Where the appendices start, also if that title is not listed: before the first one after it.
+            let numbered = app.editor().whole.settings.numbering.is_some()
+            let seen: u64 = 0
             for item in list {
+                let start: Option<u64> = .None
+                for n in seen..item.entry + 1 { if entries[n].appendix && numbered { start = .Some(n) } }
+                seen = item.entry + 1
+                if start is .Some(n) { contents_line(app, mut v, n + 1000000, n, item.depth - least) { mut v => write_text(app, mut v, "text", app.t(.Appendices), 14.0, UI_REGULAR, .Text, .Fill) } }
                 let e = entries[item.entry]
-                let glow = app.glow == .Some(item.entry)
-                let style = v.style(ui.Style { radius: 5.0, bg: if glow { .Some(app.ink(.AccentSoft)) } else { .None }, hover_bg: .Some(app.ink(.Hover)), clip_children: true })
-                v.row_ix(item.entry, ui.Box { h: .Fixed { pt: 28.3 }, align: .Center, gap: 5.0, pad: ui.Insets { left: 8.0 + (item.depth - least).to_f32() * 14.0, top: 0.0, right: 8.0, bottom: 0.0 }, style }) { mut v =>
+                contents_line(app, mut v, item.entry, item.entry, item.depth - least) { mut v =>
                     if e.kind == .Figure { show_icon(app, mut v, .Image, .Muted, 14.0) }
                     if !e.number.is_empty() { write_text(app, mut v, "number", e.number, 14.0, UI_REGULAR, .Muted) }
                     write_text(app, mut v, "text", if e.kind == .Contents { app.t(.Toc) } else { e.text.clone() }, 14.0, UI_REGULAR, .Text, .Fill)
                 }
-                v.on_input_masked(ui.InputMask.of(.Down)) { move event =>
-                    match event.kind {
-                        .Down { button: .Right, .. } => .Send(.EntryMenu { x: event.rect.x + event.x, y: event.rect.y + event.y, entry: item.entry })
-                        .Down { button: .Left, .. } => .Send(.Do(.GoEntry(item.entry)))
-                        _ => .Pass
-                    }
-                }
             }
+        }
+    }
+}
+
+/// A line of the contents, which goes to an entry; the right button has its menu.
+priv fn contents_line(app: App, mut v: ui.View<Msg>, key: u64, entry: u64, depth: u64, body: |mut ui.View<Msg>| -> ()) {
+    let style = v.style(ui.Style { radius: 5.0, bg: if key == entry && app.glow == .Some(entry) { .Some(app.ink(.AccentSoft)) } else { .None }, hover_bg: .Some(app.ink(.Hover)), clip_children: true })
+    v.row_ix(key, ui.Box { h: .Fixed { pt: 28.3 }, align: .Center, gap: 5.0, pad: ui.Insets { left: 8.0 + depth.to_f32() * 14.0, top: 0.0, right: 8.0, bottom: 0.0 }, style }) { mut v => body(mut v) }
+    v.on_input_masked(ui.InputMask.of(.Down)) { move event =>
+        match event.kind {
+            .Down { button: .Right, .. } => .Send(.EntryMenu { x: event.rect.x + event.x, y: event.rect.y + event.y, entry })
+            .Down { button: .Left, .. } => .Send(.Do(.GoEntry(entry)))
+            _ => .Pass
         }
     }
 }

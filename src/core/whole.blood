@@ -47,6 +47,8 @@ pub struct Entry {
     pub part: u64 = 0
     pub block: u64 = 0
     pub omitted: bool = false
+    /// The appendices start here.
+    pub appendix: bool = false
 }
 
 pub struct Whole {
@@ -101,10 +103,10 @@ priv fn follow(mut w: Whole, part: u64, mut chain: Vec<str>, chapters: Map<str, 
             let b = w.parts[part].blocks[i]
             let text = heading_text(w.parts[part], i, w.settings.casing[b.depth - 1])
             let depth = b.depth
-            let omitted = b.omitted
+            let (omitted, appendix) = (b.omitted, b.appendix)
             if b.appendix { counter.start_appendix() }
             if !b.unnumbered { number = counter.next(depth) }
-            w.entries.push(Entry { kind: .Heading, text: move text, depth, number: number.clone(), part, block: i, omitted })
+            w.entries.push(Entry { kind: .Heading, text: move text, depth, number: number.clone(), part, block: i, omitted, appendix })
         }
         let figures: Vec<str> = []
         for line in w.parts[part].inlines[i] {
