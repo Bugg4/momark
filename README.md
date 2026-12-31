@@ -30,6 +30,25 @@ chapters and should not have to know what Markdown is.
   The settings of a document are a few readable lines at its top.
 - **A small native program.** No browser inside, no account, and nothing leaves your computer.
 
+## A closer look
+
+**Chapters, each in its own file, on one page.** The frames show which file each part comes from; the numbers go on from
+one to the next.
+
+![Two imported chapters in their place on the page, with a table and a warning](docs/chapters.png)
+
+**The picture editor.** A double click on a picture opens it. What you draw is kept apart from the photo.
+
+![A picture of a lighthouse with an arrow, a circle and words drawn on it](docs/pictures.png)
+
+| The command bar: a few letters are enough | Spelling: suggestions, and a dictionary of your own |
+| --- | --- |
+| ![The command bar, with the commands found by "num hea"](docs/commands.png) | ![The menu of a wrong word](docs/spelling.png) |
+
+**Formulas and diagrams.** Click on one to see what it is made of, and it changes while you write.
+
+<img alt="The source of a diagram, and the diagram below it" src="docs/diagrams.png" width="720">
+
 ## And what you would expect
 
 - Formulas, in the TeX of GitHub, and all the diagrams of [Mermaid](https://mermaid.js.org)
