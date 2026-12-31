@@ -1,7 +1,7 @@
 /// MoMark, a simple WYSIWYG Markdown editor. The version of a release is the one here.
 Package {
     name: "momark"
-    version: "0.6.4"
+    version: "0.6.5"
     src: "src"
     entry: "momark.main"
     windows: Windows { product: "MoMark", description: "MoMark", icon: "installer/momark.ico" }
