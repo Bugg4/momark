@@ -24,6 +24,8 @@ pub struct Mark {
     pub corners: Vec<(f32, f32)> = []
     /// Of each triangle, the sides that it shares with another: 1, 2 and 4. Softened as the others are, they would show.
     pub shared: Vec<u32> = []
+    /// It is only behind another with the same shape: all its sides are softened.
+    pub behind: bool = false
     pub text: str = "", pub size: f32 = 0.0, pub bold: bool = false, pub italic: bool = false
     /// In degrees, clockwise, around the start of the words; only until `draw_turned`.
     pub turn: f32 = 0.0
@@ -59,7 +61,7 @@ priv fn shared_sides(corners: Vec<(f32, f32)>) -> Vec<u32> {
 
 /// Each mark goes in the first layer where it is above those before it that it touches.
 pub fn Drawing.arrange(mut d: Drawing) {
-    for m in mut d.marks { if m.corners.len() > 3 { m.shared = shared_sides(m.corners) } }
+    for m in mut d.marks { if m.corners.len() > 3 && !m.behind { m.shared = shared_sides(m.corners) } }
     let rooms: Vec<(f32, f32, f32, f32)> = [m.room() for m in d.marks]
     for i in 0..d.marks.len() {
         let own = d.marks[i].kind.turn_of()

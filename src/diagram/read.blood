@@ -136,6 +136,8 @@ priv fn Reader.add(mut r: Reader, s: Style, line: Line, fills: bool = true) {
             r.out.marks.push(Mark { kind: .Path, fill: s.stroke, corners: ribbon(points, s.width * s.scale()) })
         } else { mark.points = move points }
     }
+    // On Windows single points stay empty where thin triangles meet: the same colour is behind them.
+    if mark.points.len() > 0 && mark.corners.len() > 24 && mark.fill.alpha > 0.99 { r.out.marks.push(Mark { kind: .Path, fill: mark.fill, corners: mark.corners.clone(), behind: true }) }
     if mark.points.len() > 0 || mark.corners.len() > 0 { r.out.marks.push(move mark) }
 }
 
