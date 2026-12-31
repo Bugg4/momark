@@ -23,6 +23,10 @@ then compare them with ours: the layout in `src/math` is written by hand, and a 
 Mermaid is taken whole, and so are the dictionaries: English from [SCOWL](http://wordlist.aspell.net), Italian from
 LibreOffice, which is under the GPL 3 and so stays a file next to the program, with its licence. QuickJS is a release of its own: `quickjs-amalgam.zip`, unpacked in `vendor/mermaid`.
 
+## Pictures of the README
+
+`tools/screenshots.sh` takes them all again, light and dark, after a change to how the program looks.
+
 ## Release a version
 
 Write it in `package.blood`, commit, and push a tag with the same number: `git tag v0.3.0 && git push origin main v0.3.0`.

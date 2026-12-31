@@ -35,19 +35,19 @@ chapters and should not have to know what Markdown is.
 **Chapters, each in its own file, on one page.** The frames show which file each part comes from; the numbers go on from
 one to the next.
 
-![Two imported chapters in their place on the page, with a table and a warning](docs/chapters.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/chapters-dark.png"><img alt="Two imported chapters in their place on the page, with a table and a warning" src="docs/chapters.png"></picture>
 
 **The picture editor.** A double click on a picture opens it. What you draw is kept apart from the photo.
 
-![A picture of a lighthouse with an arrow, a circle and words drawn on it](docs/pictures.png)
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/pictures-dark.png"><img alt="A picture of a lighthouse with an arrow, a circle and words drawn on it" src="docs/pictures.png"></picture>
 
 | The command bar: a few letters are enough | Spelling: suggestions, and a dictionary of your own |
 | --- | --- |
-| ![The command bar, with the commands found by "num hea"](docs/commands.png) | ![The menu of a wrong word](docs/spelling.png) |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/commands-dark.png"><img alt="The command bar, with the commands found by &quot;num hea&quot;" src="docs/commands.png"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/spelling-dark.png"><img alt="The menu of a wrong word" src="docs/spelling.png"></picture> |
 
 **Formulas and diagrams.** Click on one to see what it is made of, and it changes while you write.
 
-<img alt="The source of a diagram, and the diagram below it" src="docs/diagrams.png" width="720">
+<picture><source media="(prefers-color-scheme: dark)" srcset="docs/diagrams-dark.png"><img alt="The source of a diagram, and the diagram below it" src="docs/diagrams.png" width="720"></picture>
 
 ## And what you would expect
 
