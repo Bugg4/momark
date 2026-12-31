@@ -313,7 +313,8 @@ pub fn App.on_studio(mut app: App, e: ui.InputEvent) needs { std.sys.Fs, Metrics
             app.studio.hold = .None
         }
         .Wheel { dx, dy, .. } => {
-            if e.mods.cmd { app.zoom_at(e.x, e.y, if dy < 0.0 { 1.15 } else { 1.0 / 1.15 }); return }
+            // There is nothing to draw: the mouse moves it, and the wheel is only for this.
+            if e.mods.cmd || app.studio.look { app.zoom_at(e.x, e.y, wheel_zoom(dy)); return }
             app.studio.view = Viewer { loose: app.studio.look, zoom: k, x: left - (if e.mods.shift { dy } else { dx }), y: top - (if e.mods.shift { dx } else { dy }) }
             let (a, b, _) = app.studio_place()
             app.studio.view = Viewer { loose: app.studio.look, zoom: k, x: a, y: b }

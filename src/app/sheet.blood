@@ -34,6 +34,9 @@ pub fn Viewer.place(v: Viewer, w: f32, h: f32, room_w: f32, room_h: f32, most: f
     (if pw <= room_w { (room_w - pw) / 2.0 } else { std.num.clamp(v.x, room_w - pw, 0.0) }, if ph <= room_h { (room_h - ph) / 2.0 } else { std.num.clamp(v.y, room_h - ph, 0.0) }, k)
 }
 
+/// As much as the wheel turns: little by little with a touchpad.
+pub fn wheel_zoom(dy: f32) -> f32 { std.num.clamp(std.f32.exp(0.0 - dy * 0.0015), 0.8, 1.25) }
+
 /// What is at a place of the room stays there.
 pub fn Viewer.zoom_at(mut v: Viewer, w: f32, h: f32, room_w: f32, room_h: f32, most: f32, x: f32, y: f32, by: f32) {
     let (left, top, k) = v.place(w, h, room_w, room_h, most)

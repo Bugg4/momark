@@ -8,7 +8,7 @@ momark:
 
 # Le novità di MoMark
 
-Questo documento serve a provare tutto quello che si è aggiunto: le formule, i diagrammi, i titoli in maiuscolo e le appendici. Fai clic su una formula o su un diagramma: sopra si apre il testo da cui nasce, e si vede subito che cosa cambia mentre scrivi. Esc, o un clic fuori, lo chiude. Con il tasto destro, **Mostra** lo apre in grande: si sposta con il mouse e si ingrandisce con Ctrl e la rotella.
+Questo documento serve a provare tutto quello che si è aggiunto: le formule, i diagrammi, i titoli in maiuscolo e le appendici. Fai clic su una formula o su un diagramma: sopra si apre il testo da cui nasce, e si vede subito che cosa cambia mentre scrivi. Esc, o un clic fuori, lo chiude. Con il tasto destro, **Mostra** lo apre in grande: si sposta con il mouse e si ingrandisce con la rotella.
 
 [toc]
 
@@ -163,7 +163,7 @@ classDiagram
         +String nome
         +verso()
     }
-    Animale <|-- Gatto
+    Animale <|-- Gatti
     Animale <|-- Cane
     Cane "1" *-- "4" Zampa
 ```

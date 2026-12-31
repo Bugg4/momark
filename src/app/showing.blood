@@ -85,12 +85,7 @@ pub fn App.on_showing(mut app: App, e: ui.InputEvent) {
         }
         .Up { .. } | .Cancel => app.showing.hold = .None
         .Leave => app.cursor = .Default
-        .Wheel { dx, dy, .. } => {
-            if e.mods.cmd { app.zoom_shown(e.x, e.y, if dy < 0.0 { 1.15 } else { 1.0 / 1.15 }); return }
-            app.showing.view = Viewer { zoom: k, x: left - (if e.mods.shift { dy } else { dx }), y: top - (if e.mods.shift { dx } else { dy }), loose: true }
-            let (x, y, _) = app.showing_place()
-            app.showing.view = Viewer { zoom: k, x, y, loose: true }
-        }
+        .Wheel { dy, .. } => app.zoom_shown(e.x, e.y, wheel_zoom(dy))
         _ => {}
     }
 }

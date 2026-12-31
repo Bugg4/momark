@@ -71,8 +71,8 @@ headings (`upper`, `lower`, `sentence`, `title`, for each level) are only shown,
   program; some to start from are in the command bar (Ctrl+Space). `examples/novita.md` has many.
 - A click on a formula or a diagram opens its source above it, and it changes while one writes. Ctrl+A takes all the
   source (twice, all the document); Esc or a click outside close it. **Show**, in the menu of the right button, opens a
-  formula, a diagram or a picture on a sheet over the page, to be moved with the mouse and seen larger (Ctrl and the
-  wheel; Ctrl+0 for all of it). A double click on a picture opens one to draw on it.
+  formula, a diagram or a picture on a sheet over the page, to be moved with the mouse and seen larger (the wheel;
+  Ctrl+0 for all of it). A double click on a picture opens one to draw on it.
 - Notes, underline (`<ins>`), callouts as on GitHub (`> [!NOTE]`), and tables that scroll sideways or wrap
   (`<!-- momark: fit table -->`).
 - A Word document (`.docx`) that is opened becomes a Markdown copy, with its pictures in `images/`.
