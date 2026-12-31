@@ -26,13 +26,13 @@ jobs:
       run:
         shell: bash
     steps:
-      - name: What the window needs, a renderer without a graphics card, and an old processor
+      - name: What the window needs, and an old processor
         env:
           DEBIAN_FRONTEND: noninteractive
         run: |
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends ca-certificates curl git unzip binutils clang-20 lld-20 qemu-user \
-            mesa-vulkan-drivers fonts-dejavu-core fonts-liberation fontconfig \
+            fonts-dejavu-core fonts-liberation fontconfig \
             libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev libdbus-1-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev
           ln -sf /usr/bin/clang-20 /usr/local/bin/clang
           ln -sf /usr/bin/ld.lld-20 /usr/local/bin/ld.lld

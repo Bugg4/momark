@@ -15,6 +15,9 @@ It needs Blood 0.0.28, a later version may not build this without changes, and N
 - **Windows**: LLVM, and the C++ tools of Visual Studio with the Windows SDK; the commands run in Git Bash. The
   installer is made with Inno Setup: `iscc /DVersion=0.3.0 installer\momark.iss`.
 
+The build makes its own copy of Blood's window library, `ui`, in `.tools`, and adds to it the renderer of `drawing/`
+(`tools/ui.sh`). Before the first `./build.sh`, `blood` does not find it.
+
 ## Newer libraries
 
 `tools/update.sh latest` takes again what comes from other projects: the icons of Lucide, hyphenation, and of KaTeX
@@ -54,6 +57,7 @@ document also saves the chapters that were changed.
 | `src/spell` | The spell checker, for dictionaries of [Hunspell](https://hunspell.github.io) (`assets/dictionaries`) |
 | `src/docx` | Word documents, read from their XML |
 | `src/generated` | Icons, words of the interface, hyphenation and old symbol fonts, by `tools/generate.mjs`; `tools/update.sh` takes newer ones |
+| `drawing` | Draws the window with the processor where the graphics card cannot: no Vulkan on Linux, or on Windows no Direct3D 12 with shaders of version 6. `soft.h` gives the same picture as the shaders of `ui`, and draws again only what changed. `MOMARK_DRAWING=processor` or `=card` chooses |
 | `tests/app.mjs` | Keys and clicks on the running program |
 | `testdata/docx` | Word files with what the Electron version makes of them (`tools/docx-samples.mjs`) |
 | `src/diagram` | Diagrams: the SVG that Mermaid makes, drawn by the window |

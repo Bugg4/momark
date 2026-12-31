@@ -6,13 +6,13 @@ Package {
     entry: "momark.main"
     windows: Windows { product: "MoMark", description: "MoMark", icon: "installer/momark.ico" }
     deps: [
-        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui", source: .Path { path: ".tools/ui" }, allow_ffi: true }
         Dep { name: "desktop", source: .Path { path: "vendor/desktop" }, allow_ffi: true }
         Dep { name: "mermaid", source: .Path { path: "vendor/mermaid" }, allow_ffi: true }
         Dep { name: "text.font", source: .Blood }
-        Dep { name: "ui.tokens", source: .Blood }
+        Dep { name: "ui.tokens", source: .Path { path: ".tools/ui.tokens" } }
         Dep { name: "pty", source: .Blood, allow_ffi: true }
-        Dep { name: "vt", source: .Blood }
+        Dep { name: "vt", source: .Path { path: ".tools/vt" } }
         Dep { name: "svg", source: .Blood }
         Dep { name: "image", source: .Blood }
         Dep { name: "zip", source: .Blood }
