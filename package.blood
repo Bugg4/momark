@@ -11,6 +11,7 @@ Package {
         Dep { name: "mermaid", source: .Path { path: "vendor/mermaid" }, allow_ffi: true }
         Dep { name: "text.font", source: .Blood }
         Dep { name: "ui.tokens", source: .Path { path: ".tools/ui.tokens" } }
+        Dep { name: "ui.doc", source: .Path { path: ".tools/ui.doc" } }
         Dep { name: "pty", source: .Blood, allow_ffi: true }
         Dep { name: "vt", source: .Path { path: ".tools/vt" } }
         Dep { name: "svg", source: .Blood }

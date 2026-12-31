@@ -72,12 +72,11 @@ pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) ->
         // The only mouse there is has one button: the list of the imported files is asked directly.
         "partmenu" => { on(mut app, .PartMenu { x: numbers[1], y: numbers[2], part: numbers[0].to_u64() }); w.invalidate() }
         // A letter with Alt, as Linux tells it to the window: as if it was written.
+        // The right button, as the system tells it to the window.
+        "rightdown" => { let _ = sh.post_event(ui.engine.EV_DOWN, 65536u32, (numbers[0] * 16.0).to_i32(), (numbers[1] * 16.0).to_i32()); poll_once(mut app, mut sh, mut w) }
         "alt" => {
             let _ = sh.post_event(ui.engine.EV_TEXT, 4u32, 0, char_at(rest, 0).to_i32())
-            let events: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
-            let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0u64, 32u64)
-            let _ = sh.poll_inputs_with(20, mut into, mut w, mut app, ui.OutlineText {}, draw, receive)
-            handle(mut app, mut w)
+            poll_once(mut app, mut sh, mut w)
         }
         // As if the minutes before saving had gone by.
         "later" => for f in mut app.files { if !f.path.is_empty() { f.due = 1 } }
@@ -119,4 +118,12 @@ priv fn command_named(name: str, s: DocSettings, at: u64) -> Command {
         "numbering" => .Category(2), "formula" => .Formula(false), "formulas" => .Formula(true), "diagram" => .Diagram(0), "show" => .Show(at), "capitals" => .Set(with_casing(s, 1, .Upper)), "all" => .SelectAll, "justify" => .Set(DocSettings { justify: true, ..s.clone() }), "georgia" => .Set(DocSettings { font: "Liberation Serif", ..s.clone() }), "fonts" => .OpenMenu(.Fonts), "word" => .ImportWord, "showpicture" => .ShowPicture(0), "closewindow" => .CloseWindow
         _ => .None
     }
+}
+
+/// What was posted to the window, as in the loop of `live`.
+priv fn poll_once(mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Chooser, Metrics, ui.WindowHost } {
+    let events: buf<ui.engine.HostEvent> = std.buf.filled<ui.engine.HostEvent>(32, ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0, b: 0, t_ns: 0u64 })
+    let into: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0u64, 32u64)
+    let _ = sh.poll_inputs_with(20, mut into, mut w, mut app, ui.OutlineText {}, draw, receive)
+    handle(mut app, mut w)
 }

@@ -105,7 +105,7 @@ pub fn draw_studio(app: App, mut v: ui.View<Msg>) {
                     let (up, down) = app.heights_of(size, UI_SEMIBOLD)
                     let rise = size - (size * 1.4 - up - down) / 2.0 - up
                     let long = std.num.max((d.x2 - d.x1) * k + size * 1.5, 160.0)
-                    v.col("write", ui.Box { h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: std.num.max(0.0, x), top: std.num.max(0.0, y + rise), right: 0.0, bottom: 0.0 } }) }) { mut v => v.field("words", app.t(.DrawWords), d.text, ui.FieldSpec { w: .Fixed { pt: long }, h: .Fixed { pt: size * 1.4 }, style }) { move text => .Typed { field: .Drawn, text: move text } } }
+                    v.col("write", ui.Box { h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left: std.num.max(0.0, x), top: std.num.max(0.0, y + rise), right: 0.0, bottom: 0.0 } }) }) { mut v => v.field("words", app.t(.DrawWords), d.text, ui.FieldSpec { w: .Fixed { pt: long }, h: .Fixed { pt: size * 1.4 }, style }) { move text => .Typed { field: .Drawn, text: move text } }; field_menu(app, mut v, "words", .Drawn) }
                 } else {
                     if d.kind == .Words { placed(mut v, 3, x - 3.0, y, (d.x2 - d.x1) * k + 6.0, (d.y2 - d.y1) * k) { mut v => v.rect("box", ui.Box { w: .Fixed { pt: (d.x2 - d.x1) * k + 6.0 }, h: .Fixed { pt: (d.y2 - d.y1) * k }, style: v.style(ui.Style { border_w: 1.0, border: .Some(app.ink(.Accent)), radius: 3.0 }) }) } }
                     let all = d.handles()

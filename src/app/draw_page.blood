@@ -379,6 +379,18 @@ priv fn draw_table_tools(app: App, mut v: ui.View<Msg>, block: u64, w: f32, h: f
 pub fn entry_box(app: App, mut v: ui.View<Msg>, key: str, label: str, value: str, field: FieldId, w: ui.Sizing) {
     let style = v.style(ui.Style { bg: .Some(app.ink(.Paper)), border_w: 1.0, border: .Some(app.ink(.Line)), radius: 6.0, color: .Some(app.ink(if value.is_empty() { .Muted } else { .Text })), caret_ink: .Some(app.ink(.Text)), font: ui.Font.sized(14.0, UI_REGULAR), pad: ui.Insets.xy(10.0, 0.0) })
     v.field(key, label, value, ui.FieldSpec { w, h: .Fixed { pt: 34.0 }, style }) { move text => .Typed { field, text: move text } }
+    field_menu(app, mut v, key, field)
+}
+
+/// The right button in the box that was just made.
+pub fn field_menu(app: App, mut v: ui.View<Msg>, key: str, field: FieldId) {
+    let id = v.scope_id().child(key)
+    v.on_input_masked(ui.InputMask.of(.Down)) { move event =>
+        match event.kind { .Down { button: .Right, .. } => .Send(.FieldMenu { x: event.rect.x + event.x, y: event.rect.y + event.y, field, id })
+            .Down { button: .Left, clicks } if clicks > 1 => .Send(.FieldWord { all: clicks > 2 })
+            _ => .Pass
+        }
+    }
 }
 
 priv fn draw_find(app: App, mut v: ui.View<Msg>, w: f32) {

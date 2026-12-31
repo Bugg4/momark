@@ -205,6 +205,23 @@ const cases = {
   'and closes MoMark when all is saved': {
     start: { 'a.md': 'uno\n' }, steps: 'update ready 9.9.9\nwait 30\nclick 1130 758\nwait 30\ntype y\nkey Ctrl+s', files: { 'a.md': 'uno\n' },
   },
+  'in a box the cursor stays where one writes': {
+    start: { 'a.md': 'uno\n' }, steps: 'key End\nkey Ctrl+Alt+f\nwait 30\ntype ciao mondo\nwait 20\nclick 456 282\nwait 20\ntype X\nwait 20\ntype Y\nwait 20\ntype Z\nwait 20\nkey Enter',
+    text: (text) => text.includes(': ciaoXYZ mondo'),
+  },
+  'and what is chosen there with the mouse is written over': {
+    start: { 'a.md': 'uno\n' }, steps: 'key End\nkey Ctrl+Alt+f\nwait 30\ntype ciao mondo\nwait 20\ndown 429 282\nwait 20\nmove 440 282\nwait 20\nmove 456 282\nwait 20\nup 456 282\nwait 20\ntype X\nwait 20\nkey Enter',
+    text: (text) => text.includes(': X mondo'),
+  },
+  'two clicks in a box choose a word': {
+    start: { 'a.md': 'uno\n' }, steps: 'key End\nkey Ctrl+Alt+f\nwait 30\ntype ciao mondo\nwait 20\nclick 480 282\nwait 20\nclick 480 282\nwait 20\ntype X\nwait 20\nkey Enter',
+    text: (text) => text.includes(': ciao X'),
+  },
+  'the right button cuts and pastes in a box, and the keys undo it': {
+    start: { 'a.md': 'uno\n' }, steps: `key End\nkey Ctrl+Alt+f\nwait 30\ntype ciao mondo\nwait 20\nkey Shift+Left Shift+Left Shift+Left Shift+Left Shift+Left\nwait 20\nrightdown 500 282\nwait 30\nclick 560 303\nwait 20\nwait 20
+key Home\nwait 20\nrightdown 500 282\nwait 30\nclick 560 359\nwait 20\nwait 20\nkey Ctrl+z\nwait 20\nkey Ctrl+y\nwait 20\ntype !\nwait 20\nkey Enter`,
+    text: (text) => text.includes(': mondo!ciao'),
+  },
   'a table copied from a page divides the paragraph, and is undone at once': {
     start: { 'a.md': 'uno due\n\nfine\n', 'c.html': '<table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>' },
     steps: 'key Right Right Right\npaste {}/c.html\nkey Ctrl+s\nwait 20\nkey Ctrl+z',

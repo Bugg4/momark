@@ -10,6 +10,10 @@ pub enum Msg {
     Do(Command)
     Typed { field: FieldId, text: str }
     EntryMenu { x: f32, y: f32, entry: u64 }
+    /// The right button in a box to write in.
+    FieldMenu { x: f32, y: f32, field: FieldId, id: ui.Id }
+    /// Two clicks in it choose a word, three all.
+    FieldWord { all: bool }
     PartMenu { x: f32, y: f32, part: u64 }
     /// A name to show under the pointer.
     Pointer(ui.InputEvent)

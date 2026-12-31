@@ -27,6 +27,7 @@ pub enum Command {
     /// The command bar, and its other lists.
     Palette(Listing), PaletteMove(i64), PaletteScroll(bool), PaletteRun(u64)
     Settings, Category(u64), CloseDialog, Submit
+    InField(FieldDeed)
     About, Site, UpdateLook, UpdateNow, UpdateLater, UpdateAuto
     Zen, ToggleSource, ShowSource(bool), ToggleContents, ToggleImports, Terminal, TerminalNew, TerminalShow(u64), TerminalClose(u64)
     ZoomIn, ZoomOut, ZoomReset, Language(Locale)
@@ -54,6 +55,10 @@ pub enum Menu { File, Edit, View, Help, Style, Quote, More, Fonts, TocDepth, Num
 pub struct MenuItem { pub label: str, pub key: str = "", pub command: Command = .None, pub checked: bool = false, pub off: bool = false, pub line: bool = false, pub face_of: str = "", pub icon: Option<IconKey> = .None }
 pub struct OpenMenu { pub menu: Menu, pub x: f32, pub y: f32, pub width: f32 = 0.0, pub items: Vec<MenuItem> }
 
+/// What the menu of a box does.
+@derive(Copy, Eq) pub enum FieldDeed { Cut, Copy, Paste, All }
+/// The box that has it, and what was selected: the menu takes the keyboard away.
+@derive(Copy) pub struct FieldAt { pub field: FieldId, pub id: ui.Id, pub anchor: u64, pub caret: u64 }
 @derive(Copy, Eq) pub enum FieldId { Find, LinkText, LinkAddress, Answer, Search, Drawn, Command }
 
 @derive(Eq)
@@ -142,6 +147,11 @@ pub struct App {
     pub marks_for: str = ""
     pub notice: str = ""
     pub updates: Updates = Updates {}
+    pub in_field: Option<FieldAt> = .None
+    pub deed: Option<FieldDeed> = .None
+    /// What is selected in the box that is written in, and where the mouse was pressed in it.
+    pub chosen_text: Option<FieldAt> = .None
+    pub pressed_text: Option<(FieldAt, f32)> = .None
     pub logo: Option<ui.ImageId> = .None
     pub notice_until: u64 = 0
     pub flash: Vec<Mark> = []

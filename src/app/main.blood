@@ -120,6 +120,8 @@ fn live(mut app: App, mut sh: ui.Window) -> u8 needs { std.os.Libc, std.sys.Stdi
     while open && !app.ended {
         app.now = std.perf.now_ns()
         app.updates.wall = seconds()
+        app.see_field(mut w)
+        if app.deed.is_some() && app.focus.is_none() { app.in_field_do(mut w); handle(mut app, mut w) }
         // How large everything is in the window, once its size is known.
         if ready && app.choices.zoom != zoom {
             let now = w.vp()
@@ -188,13 +190,129 @@ fn live(mut app: App, mut sh: ui.Window) -> u8 needs { std.os.Libc, std.sys.Stdi
 
 /// The window only collects what happens: its callbacks cannot reach files or programs.
 pub fn receive(mut app: App, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    // The box looks at its text again before the rest is done: with the old one it would think that it was changed by
+    // others, and put the cursor at the end.
+    if msg is .Typed { field, text } { app.set_field(field, text) }
     app.inbox.push(move msg)
     move cmds
 }
 
+/// The text of a box.
+fn App.set_field(mut app: App, field: FieldId, text: str) {
+    match field {
+        .Find => app.query = text.clone(), .LinkText | .Answer => app.field_a = text.clone(), .LinkAddress => app.field_b = text.clone()
+        .Search => app.search = text.clone(), .Command => app.palette.query = text.clone()
+        .Drawn => if app.studio.typing && app.studio.chosen is .Some(i) { app.studio.drawing.drawn[i].text = text.clone() }
+    }
+}
+fn App.field_text(app: App, field: FieldId) -> str {
+    match field {
+        .Find => app.query.clone(), .LinkText | .Answer => app.field_a.clone(), .LinkAddress => app.field_b.clone()
+        .Search => app.search.clone(), .Command => app.palette.query.clone()
+        .Drawn => if app.studio.chosen is .Some(i) { app.studio.drawing.drawn[i].text.clone() } else { "" }
+    }
+}
+
+/// The box with an identity, of those that there are now.
+fn App.box_with(app: App, id: ui.Id) -> Option<FieldId> {
+    let box = ui.key(ROOT).child("dialog").child("box")
+    if app.dialog == .Settings { return if id == box.child("side").child("search") { .Some(.Search) } else { .None } }
+    if app.dialog == .Palette { return if id == box.child("query") { .Some(.Command) } else { .None } }
+    if app.dialog != .None { return if id == box.child("a") { .Some(.LinkText) } else if id == box.child("b") { .Some(.LinkAddress) } else { .None } }
+    if app.studio.typing && id == studio_id().child("write").child("words") { return .Some(.Drawn) }
+    if app.finding && id == page_id().child("find").child("bar").child("query") { .Some(.Find) } else { .None }
+}
+
+/// The boxes of the window are written in with the keys only: this adds the mouse. What is selected is remembered, as
+/// the right button takes it away before anyone is told; and while the left one is held, the text up to it is chosen.
+fn App.see_field(mut app: App, mut w: ui.Scene<Msg>) needs { Metrics } {
+    let id = w.eph.focus
+    let .Some(field) = app.box_with(id) else { app.pressed_text = .None; return }
+    let now = FieldAt { field, id, anchor: 0, caret: 0 }
+    if w.eph.selection is .Some(s) && s.field == id { now.anchor = s.anchor.to_u64(); now.caret = s.head.to_u64() } else if w.eph.caret is .Some(c) && c.field == id { now.anchor = c.at.to_u64(); now.caret = now.anchor } else { return }
+    app.chosen_text = .Some(now)
+    if w.eph.press != id { app.pressed_text = .None; return }
+    let x = w.eph.pointer_x
+    let .Some(from) = app.pressed_text else { app.pressed_text = .Some((FieldAt { anchor: now.caret, ..now }, x)); return }
+    if std.f32.abs(x - from.1) < 2.0 && now.anchor == now.caret { return }
+    let text = app.field_text(field)
+    let (size, face): (f32, u8) = if field == .Drawn && app.studio.chosen is .Some(i) { (app.studio.drawing.drawn[i].size * app.studio_place().2, UI_SEMIBOLD) } else { (14.0, UI_REGULAR) }
+    // From where it was pressed, so that it does not matter how far the text has slid.
+    let start = std.num.min(from.0.anchor, text.len())
+    let wanted = app.set.fonts.width(text[0..start], size, face) + x - from.1
+    let at: u64 = 0
+    let before: f32 = 0.0
+    while at < text.len() {
+        let next = next_place(text, at)
+        let after = app.set.fonts.width(text[0..next], size, face)
+        if wanted < (before + after) / 2.0 { break }
+        at = next
+        before = after
+    }
+    if at != now.caret || start != now.anchor { let _ = w.edit_field_with(mut app, id, ui.FieldChange { operation: .Select, selection: ui.doc.Selection { anchor: start, caret: at } }, draw, receive); w.invalidate() }
+}
+
+fn App.choose_word(mut app: App, mut w: ui.Scene<Msg>, all: bool) {
+    let .Some(at) = app.chosen_text else { return }
+    let text = app.field_text(at.field)
+    let word = if all { Span { from: 0, to: text.len() } } else { word_in(text, std.text.floor_char_boundary(text, std.num.min(at.caret, text.len()))) }
+    w.input_with(mut app, .Focus { id: at.id }, draw, receive)
+    let _ = w.edit_field_with(mut app, at.id, ui.FieldChange { operation: .Select, selection: ui.doc.Selection { anchor: word.from, caret: word.to } }, draw, receive)
+}
+
+/// The menu of a box, where the right button was pressed.
+fn App.open_field_menu(mut app: App, x: f32, y: f32, field: FieldId, id: ui.Id) {
+    let text = app.field_text(field)
+    let at = FieldAt { field, id, anchor: text.len(), caret: text.len() }
+    if app.chosen_text is .Some(c) && c.id == id { at = FieldAt { anchor: c.anchor, caret: c.caret, ..at } }
+    app.in_field = .Some(at)
+    let none = at.anchor == at.caret
+    let items: Vec<MenuItem> = [
+        MenuItem { label: app.t(.Cut), key: "Ctrl+X", command: .InField(.Cut), off: none }, MenuItem { label: app.t(.Copy), key: "Ctrl+C", command: .InField(.Copy), off: none }
+        item(app.t(.Paste), "Ctrl+V", .InField(.Paste)), MenuItem { label: app.t(.SelectAll), key: "Ctrl+A", command: .InField(.All), off: text.is_empty() }
+    ]
+    app.menu = .Some(OpenMenu { menu: .Context, x, y, items: move items })
+}
+
+/// Through the box itself, so that it can be undone there.
+fn App.in_field_do(mut app: App, mut w: ui.Scene<Msg>) needs { ui.WindowHost } {
+    // The menu must be gone from the screen, and the box have the keyboard again.
+    let (.Some(at), .Some(deed)) = (app.in_field, app.deed) else { return }
+    if app.box_with(at.id).is_none() { app.deed = .None; return }
+    if w.eph.focus != at.id { return }
+    app.in_field = .None
+    app.deed = .None
+    let text = app.field_text(at.field)
+    let from = std.text.floor_char_boundary(text, std.num.min(at.anchor, text.len()))
+    let to = std.text.floor_char_boundary(text, std.num.min(at.caret, text.len()))
+    let selection = if deed == .All { ui.doc.Selection { anchor: 0, caret: text.len() } } else { ui.doc.Selection { anchor: from, caret: to } }
+    let _ = w.edit_field_with(mut app, at.id, ui.FieldChange { operation: .Select, selection }, draw, receive)
+    w.invalidate()
+    if deed == .Cut || deed == .Copy {
+        let chosen = text[selection.start()..selection.end()].clone()
+        if chosen.is_empty() { return }
+        if app.scripted { app.clip = chosen.clone() } else if ui.WindowHost.clipboard_write(app.handle, std.bytes.of_str(chosen)) == 0 { return }
+        if deed == .Cut { let _ = w.edit_field_with(mut app, at.id, ui.FieldChange { operation: .Cut, selection }, draw, receive) }
+    } else if deed == .Paste {
+        let copied = if app.scripted { app.clip.clone() } else { read_clipboard(app.handle) }
+        if !copied.is_empty() { let _ = w.edit_field_with(mut app, at.id, ui.FieldChange { operation: .Paste, selection, text: copied }, draw, receive) }
+    }
+}
+
 pub fn handle(mut app: App, mut w: ui.Scene<Msg>) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Chooser, Metrics, ui.WindowHost } {
     if !app.inbox.is_empty() { w.invalidate() }
-    for msg in move std.mem.take(mut app.inbox) { if !app.ended { on(mut app, msg) } }
+    // Some of it makes more.
+    while !app.inbox.is_empty() {
+        for msg in move std.mem.take(mut app.inbox) {
+            if app.ended { continue }
+            match msg {
+                .FieldMenu { x, y, field, id } => app.open_field_menu(x, y, field, id)
+                .FieldWord { all } => app.choose_word(mut w, all)
+                .Do(.InField(deed)) => { app.menu = .None; app.deed = .Some(deed); if app.in_field is .Some(at) { app.focus = .Some(at.id) } }
+                _ => on(mut app, msg)
+            }
+        }
+    }
 }
 
 fn on(mut app: App, msg: Msg) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Chooser, Metrics, ui.WindowHost } {
@@ -222,7 +340,7 @@ fn on(mut app: App, msg: Msg) needs { std.sys.Fs, std.sys.Env, std.sys.Process, 
         }
         .PartMenu { x, y, part } => app.menu = .Some(OpenMenu { menu: .Context, x, y, items: app.part_items(part) })
         .EntryMenu { x, y, entry } => app.entry_menu(x, y, entry)
-        .Pointer(_) => {}
+        .Pointer(_) | .FieldMenu { .. } | .FieldWord { .. } => {}
         .Edge(on) => app.cursor = if on { .ResizeNS } else { .Default }
         .EdgeTo { y, done } => {
             app.choices.terminal_height = app.height - y + TERM_EDGE / 2.0

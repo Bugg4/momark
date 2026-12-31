@@ -408,7 +408,7 @@ priv fn App.copied(app: App) -> str {
     e.text[s.from..s.to].clone()
 }
 
-priv fn read_clipboard(handle: u64) -> str needs { ui.WindowHost } {
+pub fn read_clipboard(handle: u64) -> str needs { ui.WindowHost } {
     let bytes: Vec<u8> = Vec.filled(4194304, 0u8)
     let n = ui.WindowHost.clipboard_read(handle, mut bytes.view_of_mut())
     if n == 0 || n > bytes.len() { return "" }
