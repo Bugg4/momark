@@ -22,13 +22,13 @@ case "${1:-}" in
   dev) blood build --dev -o $program ;;
   check)
     blood build --dev -o $program
-    # Side by side; both must be good.
+    # Side by side; all must be good. The last is as on a computer without a graphics card.
     blood test & parts=$!
+    MOMARK_DRAWING=processor node tests/app.mjs & drawn=$!
     good=0
     node tests/app.mjs || good=1
     wait $parts || good=1
-    # Again as on a computer without a graphics card, if this one has it.
-    MOMARK_DRAWING=processor node tests/app.mjs || good=1
+    wait $drawn || good=1
     exit $good ;;
   *) echo "What is $1?" >&2; exit 1 ;;
 esac
