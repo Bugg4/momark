@@ -30,7 +30,7 @@ const ICONS = `ellipsis file-plus folder-open save undo-2 redo-2 bold italic und
 list-checks quote square-code link image table minus table-of-contents file-input search settings text-align-start
 text-align-center text-align-end move-horizontal wrap-text trash-2 x plus check chevron-down chevron-right chevron-up
 file-text file-x panel-left-close panel-left-open panel-right-close panel-right-open type mouse-pointer-2 move-up-right circle highlighter crop rotate-ccw maximize app-window info lightbulb
-message-square-warning triangle-alert octagon-alert`.split(/\s+/)
+message-square-warning triangle-alert octagon-alert spell-check`.split(/\s+/)
 const path = (d) => ['path', { d }]
 const cells = (rows) => ['rect', { x: '3', y: '3', width: rows ? '18' : '10', height: rows ? '10' : '18', rx: '1' }]
 // Not in Lucide, see src/renderer/components/table-icons.ts.
@@ -148,6 +148,22 @@ const OWN_WORDS = {
   casingLower: ['all lowercase', 'tutto minuscolo'],
   casingFirst: ['Only the first letter', 'Solo la prima lettera'],
   casingTitle: ['Each Word of a Title', 'Ogni Parola del Titolo'],
+  spelling: ['Spelling', 'Ortografia'],
+  spellingNote: ['For all documents, on this computer.', 'Per tutti i documenti, su questo computer.'],
+  spellingShow: ['Check spelling', 'Controlla l\'ortografia'],
+  spellingShowHint: ['Wrong words have a red line under them; the right button says what to do.', 'Le parole sbagliate hanno una riga rossa sotto; il tasto destro dice cosa fare.'],
+  spellingLanguage: ['Language', 'Lingua'],
+  spellingLanguageHint: ['Automatic: that of each paragraph.', 'Automatica: quella di ogni paragrafo.'],
+  spellingAuto: ['Automatic', 'Automatica'],
+  spellingLearned: ['My dictionary', 'Il mio dizionario'],
+  spellingLearnedHint: ['The words you added. Click one to remove it.', 'Le parole che hai aggiunto. Clicca su una per toglierla.'],
+  spellingIgnored: ['Ignored in this document', 'Ignorate in questo documento'],
+  spellingIgnoredHint: ['They are written in the document. Click one to remove it.', 'Sono scritte nel documento. Clicca su una per toglierla.'],
+  spellingNoWords: ['No words', 'Nessuna parola'],
+  spellingNone: ['No suggestions', 'Nessun suggerimento'],
+  spellingLearn: ['Add “{word}” to the dictionary', 'Aggiungi “{word}” al dizionario'],
+  spellingIgnore: ['Ignore in this document', 'Ignora in questo documento'],
+  spellingNotKept: ['The dictionary could not be saved', 'Non è stato possibile salvare il dizionario'],
   calloutChange: ['Click to change the kind of callout', 'Clicca per cambiare il tipo di riquadro'],
 }
 keys.push(...Object.keys(OWN_WORDS).filter((key) => !keys.includes(key)))

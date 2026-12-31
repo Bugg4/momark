@@ -10,7 +10,7 @@ priv const SECTION_H: f32 = 70.0
 /// A setting, and what changes it.
 priv struct Setting { category: u64, label: Say, hint: Say, menu: Option<Menu> = .None, value: str = "", on: bool = false, toggle: Command = .None, off: bool = false }
 
-priv const CATEGORIES: [(Say, Icon); 4] = [(.SettingsAppearance, .Type), (.Toc, .TableOfContents), (.SettingsHeadings, .ListOrdered), (.SettingsGeneral, .AppWindow)]
+priv const CATEGORIES: [(Say, Icon); 5] = [(.SettingsAppearance, .Type), (.Toc, .TableOfContents), (.SettingsHeadings, .ListOrdered), (.SettingsGeneral, .AppWindow), (.Spelling, .SpellCheck)]
 
 priv fn App.settings_shown(app: App) -> Vec<Setting> {
     let s = app.editor().whole.settings
@@ -30,6 +30,10 @@ priv fn App.settings_shown(app: App) -> Vec<Setting> {
         Setting { category: 3, label: .Language, hint: .LanguageHint, menu: .Some(.Language), value: if app.locale == .It { "Italiano" } else { "English" } }
         Setting { category: 3, label: .TocPanelShow, hint: .TocPanelHint, on: app.choices.contents_open, toggle: .ToggleContents }
         Setting { category: 3, label: .ImportsPanelShow, hint: .ImportsPanelHint, on: app.choices.imports_open, toggle: .ToggleImports }
+        Setting { category: 4, label: .SpellingShow, hint: .SpellingShowHint, on: app.choices.spelling, toggle: .Spelling }
+        Setting { category: 4, label: .SpellingLanguage, hint: .SpellingLanguageHint, menu: .Some(.SpellingLanguage), value: app.spelling_name(app.choices.spelling_language), off: !app.choices.spelling }
+        Setting { category: 4, label: .SpellingLearned, hint: .SpellingLearnedHint, menu: .Some(.Learned), value: "${app.spelling.learned.len()}" }
+        Setting { category: 4, label: .SpellingIgnored, hint: .SpellingIgnoredHint, menu: .Some(.Ignored), value: "${s.ignored.len()}" }
     ]
     let words = fold(app.search).split_whitespace()
     let out: Vec<Setting> = []
@@ -120,7 +124,7 @@ priv fn draw_settings(app: App, mut v: ui.View<Msg>, style: ui.StyleId) {
             write_text(app, mut v, "title", app.t(.Settings), 18.0, UI_SEMIBOLD, .Text, .Fill)
             v.rect("gap", ui.Box { h: .Fixed { pt: 8.0 } })
             entry_box(app, mut v, "search", app.t(.SettingsSearch), app.search, .Search, .Fill)
-            for n in 0..4u64 {
+            for n in 0..CATEGORIES.len() {
                 if n == 0 || n == 3 {
                     v.col("g$n", ui.Box { pad: ui.Insets { left: 8.0, top: 14.0, right: 0.0, bottom: 4.0 } }) { mut v => write_text(app, mut v, "text", app.t(if n == 0 { .SettingsDocument } else { .SettingsProgram }), 12.5, UI_SEMIBOLD, .Muted, .Fill) }
                 }
@@ -143,7 +147,7 @@ priv fn draw_settings(app: App, mut v: ui.View<Msg>, style: ui.StyleId) {
                     v.row("h$last", ui.Box { h: .Fixed { pt: SECTION_H } }) { mut v =>
                         v.col("words", ui.Box { gap: 3.0, pad: ui.Insets.xy(0.0, 8.0) }) { mut v =>
                             write_text(app, mut v, "title", app.t(CATEGORIES[last].0), 17.0, UI_SEMIBOLD, .Text, .Fill)
-                            write_text(app, mut v, "note", app.t(if last == 3 { .SettingsProgramNote } else { .SettingsDocumentNote }), 13.0, UI_REGULAR, .Muted, .Fill)
+                            write_text(app, mut v, "note", app.t(if last == 4 { .SpellingNote } else if last == 3 { .SettingsProgramNote } else { .SettingsDocumentNote }), 13.0, UI_REGULAR, .Muted, .Fill)
                         }
                         if i == 0 { tool(app, mut v, "close", .X, app.t(.CloseSettings), .CloseDialog) }
                     }

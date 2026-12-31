@@ -37,6 +37,8 @@ Source: "..\out\momark.exe"; DestDir: "{app}"; DestName: "MoMark-editor.exe"; Fl
 Source: "..\out\vcruntime140.dll"; DestDir: "{app}"; Flags: ignoreversion
 ; The fonts of formulas.
 Source: "..\out\math\*"; DestDir: "{app}\math"; Flags: ignoreversion
+; Those of the spell checker, with their licences.
+Source: "..\out\dictionaries\*"; DestDir: "{app}\dictionaries"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\MoMark"; Filename: "{app}\MoMark-editor.exe"

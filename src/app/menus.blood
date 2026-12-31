@@ -56,6 +56,7 @@ pub fn App.menu_items(app: App, menu: Menu) -> Vec<MenuItem> {
             items.push(choice(app.t(.TocPanel), app.choices.contents_open, .ToggleContents))
             items.push(choice(app.t(.Imports), app.choices.imports_open, .ToggleImports))
             items.push(item(app.t(.Terminal), app.t(.TerminalKey), .Terminal))
+            items.push(choice(app.t(.Spelling), app.choices.spelling, .Spelling))
             items.push(line())
             items.push(item(app.t(.NextTab), "Ctrl+Tab", .NextTab))
             items.push(item(app.t(.PreviousTab), "Ctrl+Shift+Tab", .PreviousTab))
@@ -95,6 +96,16 @@ pub fn App.menu_items(app: App, menu: Menu) -> Vec<MenuItem> {
         .Casing => for c in CASINGS { items.push(choice(app.t(casing_name(c)), s.casing[app.case_level - 1] == c, .Set(with_casing(s, app.case_level, c)))) }
         .Autosave => for n in [0u64, 1, 2, 5, 10, 15] { items.push(choice(app.minutes(n), app.choices.autosave == n, .Autosave(n))) }
         .Language => { items.push(choice("Italiano", app.locale == .It, .Language(.It))); items.push(choice("English", app.locale == .En, .Language(.En))) }
+        .SpellingLanguage => for x in ["", "it", "en"] { items.push(choice(app.spelling_name(x), app.choices.spelling_language == x, .SpellingLanguage(x.clone()))) }
+        // A click takes a word away.
+        .Learned => {
+            for w in app.spelling.learned { items.push(choice(w, true, .Learn { word: w.clone(), on: false })) }
+            if items.is_empty() { items.push(MenuItem { label: app.t(.SpellingNoWords), off: true }) }
+        }
+        .Ignored => {
+            for w in s.ignored { items.push(choice(w, true, .Set(DocSettings { ignored: [x.clone() for x in s.ignored if x != w], ..s.clone() }))) }
+            if items.is_empty() { items.push(MenuItem { label: app.t(.SpellingNoWords), off: true }) }
+        }
         .Context => {}
     }
     items
@@ -113,6 +124,7 @@ pub fn pattern_sample(p: Pattern) -> str {
     let c = Counter.new(.Some(Numbering { pattern: p }))
     "${c.next(1)}  →  ${c.next(2)}  →  ${c.next(3)}"
 }
+pub fn App.spelling_name(app: App, language: str) -> str { match language { "it" => "Italiano", "en" => "English", _ => app.t(.SpellingAuto) } }
 pub fn App.minutes(app: App, n: u64) -> str {
     if n == 0 { app.t(.AutosaveOff) } else if n == 1 { app.t(.AutosaveMinute) } else { app.with(.AutosaveMinutes, "minutes", "$n") }
 }
@@ -154,10 +166,11 @@ pub fn App.part_items(app: App, part: u64) -> Vec<MenuItem> {
 pub fn App.context_menu(mut app: App, x: f32, y: f32, laid: Option<u64>, frag: Option<u64>) {
     let items: Vec<MenuItem> = []
     let e = app.editor()
+    if app.wrong_here() is .Some(n) { items = app.spelling_items(n); items.push(line()) }
     if laid is .Some(n) && !e.source {
         let l = e.page.laids[n]
         if l.kind == .Open {
-            items = app.part_items(l.part)
+            for x in app.part_items(l.part) { items.push(x.clone()) }
         } else if l.part == e.at {
             let b = e.main().blocks[l.block]
             if b.kind == .Heading {
@@ -186,7 +199,7 @@ pub fn App.context_menu(mut app: App, x: f32, y: f32, laid: Option<u64>, frag: O
                 items.push(item(app.t(.NoteRemove), "", .NoteRemove(label.clone())))
             } else if b.kind == .Para || b.kind == .Heading || b.kind == .Table { items.push(item(app.t(.NoteAdd), "Ctrl+Alt+F", .NoteAdd)) }
         }
-        if items.len() > 0 { items.push(line()) }
+        if items.len() > 0 && !items[items.len() - 1].line { items.push(line()) }
     }
     app.clipboard_items(mut items)
     app.menu = .Some(OpenMenu { menu: .Context, x, y, items: move items })

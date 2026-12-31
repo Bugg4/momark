@@ -81,6 +81,17 @@ pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) ->
         "write" => { let to = rest.find(" ") ?? rest.len(); let _ = try std.sys.Fs.write(rest[0..to], std.bytes.of_str(rest[std.num.min(to + 1, rest.len())..rest.len()])) }
         "copy" => { let to = rest.find(" ") ?? rest.len(); let _ = try std.sys.Fs.write(rest[std.num.min(to + 1, rest.len())..rest.len()], std.sys.Fs.read(rest[0..to]) ?? []) }
         "chosen" => { app.chosen([rest.clone()]); app.prepare(); w.invalidate() }
+        // Of the wrong word that the cursor is in, what its menu has.
+        "do" if rest == "suggestion" || rest == "learn" || rest == "ignore" => {
+            if app.wrong_here() is .Some(n) {
+                for x in app.spelling_items(n) {
+                    let hit = match x.command { .Correct { .. } => rest == "suggestion", .Learn { .. } => rest == "learn", .Set(_) => rest == "ignore", _ => false }
+                    if hit { app.run(x.command); break }
+                }
+            }
+            app.menu = .None
+            app.prepare(); w.invalidate()
+        }
         "do" => { app.run(if rest == "split" { .Split(app.editor().block_at(app.editor().head) ?? 0) } else { command_named(rest, app.editor().whole.settings, app.editor().head) }); app.prepare(); w.invalidate() }
         "shot" => {
             // The cursor does not blink in pictures.

@@ -32,6 +32,7 @@ if (Test-Path $old.FullName) { throw 'The version before is still there' }
 $new = "$env:LOCALAPPDATA/Programs/MoMark Editor/$name.exe"
 if (-not (Test-Path $new)) { throw 'MoMark was not installed' }
 if (-not (Test-Path "$env:LOCALAPPDATA/Programs/MoMark Editor/math/KaTeX_Main-Regular.ttf")) { throw 'The fonts of formulas were not installed' }
+if (-not (Test-Path "$env:LOCALAPPDATA/Programs/MoMark Editor/dictionaries/it.dic")) { throw 'The dictionaries were not installed' }
 foreach ($link in "$([Environment]::GetFolderPath('Desktop'))/MoMark.lnk", "$([Environment]::GetFolderPath('Programs'))/MoMark.lnk") { if (-not (Test-Path $link)) { throw "There is no $link" } }
 
 # In a real window, opened by a document as with a double click; the second goes to the same window.

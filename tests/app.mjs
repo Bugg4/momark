@@ -31,6 +31,8 @@ const DRAWN = /<path d="M60 74L180 124M/
 const SLOWLY = (...places) => places.map(([x, y], i) => `move ${x} ${y}\nwait 20\n${i ? '' : `down ${x} ${y}\nwait 20\n`}`).join('')
 
 /** `files` to start from, `steps` to play ({} is the folder), what the text or the files must be. */
+// Files are read byte by byte.
+const latin = (text) => Buffer.from(text).toString('latin1')
 const cases = {
   'typing Markdown': {
     steps: 'type # Titolo\nkey Enter\ntype con **grassetto** qui\nkey Enter\ntype - uno\nkey Enter\ntype due\nkey Enter Enter\ntype > detto',
@@ -353,6 +355,18 @@ const cases = {
       'data/session.json': (text) => { const s = JSON.parse(text); return s.recent[0] === '/x.md' && !('language' in s) },
       'data/blood/session.json': null, 'data/blood/copied.json': null, 'data/blood/mio.txt': 'mio',
     },
+  },
+  'a wrong word is corrected from its menu': {
+    start: { 'a.md': 'Non so perche il computer si spegne sempre.\n' }, steps: 'wait 30\nright 430 150\nshot {}/menu.png\nkey Escape\nright 430 150\ndo suggestion\nkey Ctrl+s',
+    files: { 'a.md': latin('Non so perché il computer si spegne sempre.\n'), 'data/dictionary.txt': null },
+  },
+  'a word is ignored in the document': {
+    start: { 'a.md': 'Oggi ho visto zorblax nel giardino di casa.\n' }, steps: 'wait 30\nkey Home Ctrl+Right Ctrl+Right Ctrl+Right\nkey Right Right\ndo ignore\nkey Ctrl+s',
+    files: { 'a.md': '---\nmomark:\n  spellcheck-ignore: [zorblax]\n---\n\nOggi ho visto zorblax nel giardino di casa.\n' },
+  },
+  'a word goes in the dictionary, with those already there and without its article': {
+    start: { 'a.md': "Oggi l'Aspromark nel giardino di casa.\n", 'data/dictionary.txt': 'Bevilacqua\n' }, steps: 'wait 30\nkey Home Ctrl+Right\nkey Right Right Right Right\ndo learn\ndo learn\nkey Ctrl+s',
+    files: { 'a.md': "Oggi l'Aspromark nel giardino di casa.\n", 'data/dictionary.txt': 'Aspromark\nBevilacqua\n' },
   },
   'the zoom changes what is in the window, not its size': {
     start: { 'a.md': '# T\n' }, steps: 'wait 30\nshot {}/before.png\nkey Ctrl++ Ctrl++ Ctrl++\nwait 30\nshot {}/large.png\nkey Ctrl+0 Ctrl+- Ctrl+- Ctrl+- Ctrl+- Ctrl+- Ctrl++\nwait 30\nshot {}/small.png',

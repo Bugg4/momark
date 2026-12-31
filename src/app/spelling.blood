@@ -1,0 +1,182 @@
+/// The spell checker in the window: which words of the page are wrong, and what can be done with them. The
+/// dictionaries and the rules are in src/spell.
+namespace momark
+
+/// A word of the page that is wrong.
+pub struct Wrong {
+    pub laid: u64
+    /// Where it is in the source of its file.
+    pub part: u64, pub from: u64, pub to: u64
+    pub text: str
+    pub tail: bool = false
+    /// Those that its paragraph is written in.
+    pub languages: u8 = 0
+    pub boxes: Vec<Mark> = []
+    /// It is being written: it may be right in a moment.
+    pub hidden: bool = false
+}
+
+@derive(Copy, Eq) pub struct Seen { tab: u64 = 0, version: u64 = 0, head: u64 = 0 }
+
+pub struct Spelling {
+    pub speller: momark.spell.Speller = momark.spell.Speller {}
+    pub wrong: Vec<Wrong> = []
+    /// The dictionary of the person, for all documents.
+    pub learned: Vec<str> = []
+    /// Which words of theirs the speller has now.
+    own: str = "?"
+    /// The tab, its version and the cursor when the page was last looked at.
+    seen: Seen = Seen {}
+    writing: bool = false
+}
+
+/// The dictionaries are files next to the program. They are read when they are needed.
+pub fn App.load_spelling(mut app: App) needs { std.sys.Fs, std.sys.Process } {
+    if !app.choices.spelling || !app.spelling.speller.is_empty() { return }
+    let folder = "${folder_of(std.sys.Process.self_path() ?? "")}/dictionaries"
+    app.spelling.speller.italian = read_words(folder, "it")
+    app.spelling.speller.english = read_words(folder, "en")
+    app.spelling.learned = load_learned(app.folders.data)
+}
+
+priv fn read_words(folder: str, name: str) -> Option<momark.spell.Dictionary> needs { std.sys.Fs } {
+    let rules = std.sys.Fs.read_text("$folder/$name.aff") catch { _ => return .None }
+    let list = std.sys.Fs.read_text("$folder/$name.dic") catch { _ => return .None }
+    .Some(momark.spell.read_dictionary(rules, move list))
+}
+
+/// One word on each line, to be read and changed also by hand.
+priv fn load_learned(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for line in (std.sys.Fs.read_text("$folder/dictionary.txt") ?? "").split("\n") { let word = line.trim(); if !word.is_empty() && !out.contains(word) { out.push(word.clone()) } }
+    out
+}
+
+/// Another window may have added its own in the meantime: they are read again first.
+pub fn App.learn(mut app: App, word: str, on: bool) needs { std.sys.Fs } {
+    let all = load_learned(app.folders.data)
+    if !on { all.retain { w => w != word } } else if !all.contains(word) { all.push(word.clone()) }
+    all.sort_by { a, b => fold(a).cmp(fold(b)) }
+    if !keep(app.folders.data, "dictionary.txt", if all.is_empty() { "" } else { "${std.text.join(all, "\n")}\n" }) { app.tell(app.t(.SpellingNotKept), app.folders.data.clone()) }
+    app.spelling.learned = move all
+}
+
+pub fn App.tongue(app: App) -> momark.spell.Tongue { match app.choices.spelling_language.clone() { "it" => .Italian, "en" => .English, _ => .Both } }
+
+/// The wrong words of what can be seen, and a little more. It is quick: words are looked for only once.
+pub fn App.spell(mut app: App) needs { Metrics } {
+    let i = app.active
+    let e = app.tabs[i].editor
+    let seen = Seen { tab: app.tabs[i].id, version: e.version, head: e.head }
+    let last = app.spelling.seen
+    if seen.tab != last.tab { app.spelling.writing = false } else if seen.version != last.version { app.spelling.writing = true } else if seen.head != last.head { app.spelling.writing = false }
+    app.spelling.seen = seen
+    let old = move std.mem.take(mut app.spelling.wrong)
+    old.clear()
+    if !app.choices.spelling || app.spelling.speller.is_empty() || e.source || app.zen { return }
+    let own = "${std.text.join(app.spelling.learned, " ")}\n${std.text.join(e.whole.settings.ignored, " ")}"
+    if own != app.spelling.own {
+        let words = app.spelling.learned.clone()
+        for w in e.whole.settings.ignored { words.push(w.clone()) }
+        app.spelling.speller.set_own(words)
+        app.spelling.own = move own
+    }
+    let tongue = app.tongue()
+    let (top, bottom) = (e.scroll - PAGE_TOP - 300.0, e.scroll - PAGE_TOP + app.area_h() + 300.0)
+    for n in 0..e.page.laids.len() {
+        let l = e.page.laids[n]
+        if l.y > bottom || l.y + l.h < top || !is_text(l) { continue }
+        let kind = e.whole.parts[l.part].blocks[l.block].kind
+        if kind != .Para && kind != .Heading && kind != .Table && kind != .Callout { continue }
+        let source: view str = if l.part == e.at { e.text } else { e.whole.parts[l.part].text }
+        // The text of the block, and where that of each frag starts in it.
+        let text = ""
+        let pieces: Vec<(u64, u64, u64)> = []
+        let end: u64 = 0
+        for line in l.lines { for k in line.first..line.last {
+            let f = l.frags[k]
+            // What a line ends with is next to what the other starts with only in a word that was cut.
+            if k == line.first && f.from != end { text.push(" ") }
+            end = f.to
+            match f.kind {
+                .Space => text.push(" ")
+                .Text if f.style & CODE == 0 => {
+                    let own = if f.exact { source[f.from..f.to].clone() } else { f.text.clone() }
+                    pieces.push((text.len(), k, own.len()))
+                    text.push(own)
+                }
+                .Label => {}
+                _ => text.push("\u{fffc}")
+            }
+        } }
+        if pieces.is_empty() { continue }
+        let (words, languages) = app.spelling.speller.wrong(text, tongue)
+        for w in words {
+            let out = Wrong { laid: n, part: l.part, from: 0, to: 0, text: text[w.from..w.to].clone(), tail: w.tail, languages }
+            let first = true
+            for p in pieces {
+                if p.0 + p.2 <= w.from || p.0 >= w.to { continue }
+                let f = l.frags[p.1]
+                let (a, b) = (std.num.max(w.from, p.0) - p.0, std.num.min(w.to, p.0 + p.2) - p.0)
+                if first { out.from = if f.exact { f.from + a } else { f.from }; first = false }
+                out.to = if f.exact { f.from + b } else { f.to }
+                // What is drawn may have other capital letters, but not more or fewer.
+                let shown = f.text
+                let (x, y) = if shown.is_char_boundary(std.num.min(a, shown.len())) && shown.is_char_boundary(std.num.min(b, shown.len())) { (std.num.min(a, shown.len()), std.num.min(b, shown.len())) } else { (0u64, shown.len()) }
+                let left = app.set.fonts.width(shown[0..x], f.size, f.face)
+                out.boxes.push(Mark { laid: n, x: f.x + left, y: f.y + f.size * 0.12, w: app.set.fonts.width(shown[x..y], f.size, f.face), h: f.size })
+            }
+            out.hidden = app.spelling.writing && l.part == e.at && e.head >= out.from && e.head <= out.to + 1
+            app.spelling.wrong.push(move out)
+        }
+    }
+}
+
+/// The wrong word that the cursor is in.
+pub fn App.wrong_here(app: App) -> Option<u64> {
+    let e = app.editor()
+    if e.source || e.has_selection() { return .None }
+    for n in 0..app.spelling.wrong.len() { let w = app.spelling.wrong[n]; if w.part == e.at && w.from <= e.head && w.to >= e.head { return .Some(n) } }
+    .None
+}
+
+/// What can be done with it, for the menu of the right button.
+pub fn App.spelling_items(app: App, n: u64) -> Vec<MenuItem> {
+    let out: Vec<MenuItem> = []
+    let w = app.spelling.wrong[n]
+    let e = app.editor()
+    // Not if there are signs of the formatting in the middle, that would be lost.
+    if w.to <= e.text.len() && e.text[w.from..w.to] == w.text {
+        for s in app.spelling.speller.suggest(w.text, w.languages, 5) {
+            // "perche'": the apostrophe was the accent.
+            let more: u64 = if w.tail && !s.ends_with("'") && fold(s) == fold(w.text) { 1 } else { 0 }
+            out.push(item(s, "", .Correct { from: w.from, to: w.to + more + (if w.tail && s.ends_with("'") { 1 } else { 0 }), text: s.clone() }))
+        }
+    }
+    if out.is_empty() { out.push(MenuItem { label: app.t(.SpellingNone), off: true }) }
+    let own = momark.spell.bare(w.text)
+    out.push(MenuItem { label: "", line: true })
+    out.push(item(app.with(.SpellingLearn, "word", own), "", .Learn { word: own.clone(), on: true }))
+    let s = e.whole.settings.clone()
+    s.ignored.push(own)
+    out.push(item(app.t(.SpellingIgnore), "", .Set(move s)))
+    out
+}
+
+/// The line under a wrong word.
+pub fn draw_wrong(app: App, mut v: ui.View<Msg>, i: u64, x: f32, y: f32) {
+    let color = app.ink(.Error)
+    for w in app.spelling.wrong {
+        if w.laid != i || w.hidden { continue }
+        for b in w.boxes {
+            let step: f32 = 1.5
+            let k: u64 = 0
+            while k.to_f32() * step < b.w {
+                let up: f32 = match k % 4 { 0 => 0.0, 2 => 2.0, _ => 1.0 }
+                let at = k.to_f32() * step
+                let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: x + b.x + at, y: y + b.y + up, w: std.num.min(step, b.w - at), h: 1.2 }, fill: color })
+                k += 1
+            }
+        }
+    }
+}

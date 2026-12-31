@@ -60,13 +60,14 @@ pub enum Icon {
     MessageSquareWarning
     TriangleAlert
     OctagonAlert
+    SpellCheck
     AddRow
     DeleteRow
     AddColumn
     DeleteColumn
 }
 
-pub const ICONS: [Icon; 60] = [
+pub const ICONS: [Icon; 61] = [
     .Ellipsis
     .FilePlus
     .FolderOpen
@@ -123,6 +124,7 @@ pub const ICONS: [Icon; 60] = [
     .MessageSquareWarning
     .TriangleAlert
     .OctagonAlert
+    .SpellCheck
     .AddRow
     .DeleteRow
     .AddColumn
@@ -187,6 +189,7 @@ pub fn Icon.shapes(icon: Icon) -> str {
         .MessageSquareWarning => r#"<path d="M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z"/><path d="M12 15h.01"/><path d="M12 7v4"/>"#
         .TriangleAlert => r#"<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>"#
         .OctagonAlert => r#"<path d="M12 16h.01"/><path d="M12 8v4"/><path d="M15.312 2a2 2 0 0 1 1.414.586l4.688 4.688A2 2 0 0 1 22 8.688v6.624a2 2 0 0 1-.586 1.414l-4.688 4.688a2 2 0 0 1-1.414.586H8.688a2 2 0 0 1-1.414-.586l-4.688-4.688A2 2 0 0 1 2 15.312V8.688a2 2 0 0 1 .586-1.414l4.688-4.688A2 2 0 0 1 8.688 2z"/>"#
+        .SpellCheck => r#"<path d="m20 15-5.5 5.5L12 18"/><path d="m4 16 6-12 5.115 10.23"/><path d="M6 12h8"/>"#
         .AddRow => r#"<rect x="3" y="3" width="18" height="10" rx="1"/><path d="M3 8h18"/><path d="M9 19h6"/><path d="M12 16v6"/>"#
         .DeleteRow => r#"<rect x="3" y="3" width="18" height="10" rx="1"/><path d="M3 8h18"/><path d="m9.75 16.75 4.5 4.5"/><path d="m14.25 16.75-4.5 4.5"/>"#
         .AddColumn => r#"<rect x="3" y="3" width="10" height="18" rx="1"/><path d="M8 3v18"/><path d="M16 12h6"/><path d="M19 9v6"/>"#

@@ -4,6 +4,8 @@
   "description": "The libraries that MoMark takes data from. tools/update.sh brings them up to date.",
   "type": "module",
   "dependencies": {
+    "dictionary-en": "4.0.0",
+    "dictionary-en-gb": "3.0.0",
     "dingbat-to-unicode": "1.0.2",
     "esbuild": "0.28.2",
     "hyphen": "1.14.1",

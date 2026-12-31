@@ -1,0 +1,279 @@
+/// Which words are wrong, and what was meant.
+namespace momark.spell
+
+@derive(Copy, Eq) pub enum Tongue { Both, Italian, English }
+
+pub const ITALIAN: u8 = 1
+pub const ENGLISH: u8 = 2
+priv const ALL: u8 = 3
+
+pub struct Speller {
+    pub italian: Option<Dictionary> = .None
+    pub english: Option<Dictionary> = .None
+    /// Words that are right for who writes, in small letters: of the person, and of the document.
+    pub own: Set<str> = Set.new()
+    /// What was already looked for: in which languages a word is right.
+    known: Map<str, u8> = Map.new()
+}
+
+/// A word of a text. `tail` if an apostrophe follows, which may be of the word or close a quotation.
+@derive(Copy, Eq)
+pub struct Word { pub from: u64, pub to: u64, pub tail: bool = false }
+
+/// What Italian words lose their end to, before a vowel: "l'", "dell'", "quest'".
+priv const ELIDED: [str; 53] = [
+    "l", "un", "d", "c", "n", "m", "t", "s", "v", "gl", "dell", "all", "dall", "nell", "sull", "coll", "quell", "quest", "bell", "sant", "grand", "dov", "cos", "com", "quant", "tutt", "mezz", "nessun"
+    "ciascun", "alcun", "qualcun", "buon", "anch", "ogn", "senz", "tant", "pover", "sott", "sopr", "fors", "nient", "neanch", "nemmen", "quand", "altr", "vent", "trent", "quarant", "cinquant", "sessant", "ottant", "cent", "ch"
+]
+/// Words that are cut: "un po'", "va' via".
+priv const CUT: [str; 16] = ["po", "mo", "be", "di", "fa", "va", "da", "sta", "to", "ca", "ve", "te", "ne", "de", "co", "a"]
+/// Mistakes that are not of one letter.
+priv const MEANT: [(str, str); 12] = [
+    ("pò", "po'"), ("qual'è", "qual è"), ("qual'era", "qual era"), ("cè", "c'è"), ("c'e", "c'è"), ("cera", "c'era"), ("nonchè", "nonché"), ("dò", "do"), ("sò", "so"), ("stò", "sto"), ("quì", "qui"), ("quà", "qua")
+]
+
+priv fn has_word(list: [str], word: str) -> bool {
+    for w in list { if w == word { return true } }
+    false
+}
+priv fn where_is(text: str, what: str, from: u64 = 0) -> Option<u64> { std.text.find_sub_in(text, from, text.len(), what) }
+
+/// Latin letters, with their accents. Words in other alphabets are not looked at.
+priv fn is_letter_char(c: u32) -> bool { (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 0xc0 && c <= 0x24f && c != 0xd7 && c != 0xf7) || (c >= 0x300 && c <= 0x36f) }
+priv fn is_apostrophe(c: u32) -> bool { c == 39 || c == 0x2019 }
+priv fn is_joint(c: u32) -> bool { is_apostrophe(c) || c == 45 || c == 0x2010 || c == 0x2011 }
+
+/// Addresses, names of files and the like, which are not words.
+priv fn is_address(run: str) -> bool {
+    if run.contains("://") || run.contains("@") || run.contains("\\") || run.contains("_") || run.starts_with("www.") || run.starts_with("#") { return true }
+    // "momark.md", but not "fine.Poi".
+    let end = run.len()
+    while end > 0 && !(momark.is_letter(run.byte(end - 1)) || momark.is_digit(run.byte(end - 1))) { end -= 1 }
+    let dot = end
+    while dot > 0 && ((run.byte(dot - 1) >= 'a' && run.byte(dot - 1) <= 'z') || momark.is_digit(run.byte(dot - 1))) { dot -= 1 }
+    dot >= 2 && end - dot >= 1 && end - dot <= 4 && run.byte(dot - 1) == '.' && (momark.is_letter(run.byte(dot - 2)) || momark.is_digit(run.byte(dot - 2)))
+}
+
+pub fn words_in(text: str) -> Vec<Word> {
+    let out: Vec<Word> = []
+    let at: u64 = 0
+    while at < text.len() {
+        if momark.is_space_char(momark.char_at(text, at)) { at = momark.next_char(text, at); continue }
+        let end = at
+        while end < text.len() && !momark.is_space_char(momark.char_at(text, end)) { end = momark.next_char(text, end) }
+        if is_address(text[at..end].clone()) { at = end; continue }
+        // With a digit before or after it is a code, not a word.
+        let digit = false
+        while at < end {
+            let c = momark.char_at(text, at)
+            if !is_letter_char(c) { digit = c >= 48 && c <= 57; at = momark.next_char(text, at); continue }
+            let from = at
+            while at < end {
+                let now = momark.char_at(text, at)
+                let next = momark.next_char(text, at)
+                if !is_letter_char(now) && !(is_joint(now) && next < end && is_letter_char(momark.char_at(text, next))) { break }
+                at = next
+            }
+            let after = momark.char_at(text, at)
+            if !digit && !(at < end && after >= 48 && after <= 57) { out.push(Word { from, to: at, tail: at < end && is_apostrophe(after) }) }
+        }
+    }
+    out
+}
+
+/// With the plain apostrophe and hyphen, as in the dictionaries.
+priv fn plain(word: str) -> str {
+    let out = ""
+    for c in word.chars() {
+        let n: u32 = c
+        if n == 0x2019 { out.push("'") } else if n == 0x2010 || n == 0x2011 { out.push("-") } else { out.push_char(c) }
+    }
+    out
+}
+
+/// Acronyms, and names with capital letters inside, are left alone; and single letters.
+priv fn is_name(word: str) -> bool {
+    if word.char_count() < 2 { return true }
+    let upper = std.text.upper(word)
+    if word == upper { return word.char_count() <= 5 && !word.contains("'") }
+    // A capital letter after a small one: "MoMark", "iPhone". Not after an apostrophe: "dell'Italia".
+    let small = false
+    for c in word.chars() {
+        let one = std.text.from_scalar(c)
+        if is_joint(c) { small = false; continue }
+        let is_small = one == std.text.lower(one)
+        if small && !is_small { return true }
+        small = is_small
+    }
+    false
+}
+
+pub fn Speller.is_empty(s: Speller) -> bool { s.italian.is_none() && s.english.is_none() }
+
+pub fn Speller.set_own(mut s: Speller, words: Vec<str>) {
+    s.own = Set.new()
+    for w in words { let _ = s.own.insert(std.text.lower(plain(w))) }
+    s.known = Map.new()
+}
+
+/// Without the article or the preposition before it, or the "'s" after it: what goes in a dictionary.
+pub fn bare(word: str) -> str {
+    let clean = plain(word)
+    let .Some(at) = where_is(clean, "'") else { return clean }
+    if has_word(ELIDED, std.text.lower(clean[0..at].clone())) && at + 2 < clean.len() { return clean[at + 1..clean.len()].clone() }
+    if clean.ends_with("'s") { clean[0..clean.len() - 2].clone() } else { clean }
+}
+
+/// In which languages the word is right.
+priv fn Speller.look(s: Speller, word: str, tail: bool) -> u8 {
+    if is_name(word) || s.own.contains(std.text.lower(word)) { return ALL }
+    let out: u8 = 0
+    if s.italian is .Some(d) { if d.has(word) || (tail && has_word(CUT, std.text.lower(word))) { out |= ITALIAN } }
+    if s.english is .Some(d) && d.has(word) { out |= ENGLISH }
+    if out == ALL { return out }
+    if where_is(word, "-") is .Some(at) { return out | (s.look(word[0..at].clone(), false) & s.look(word[at + 1..word.len()].clone(), tail)) }
+    if where_is(word, "'") is .Some(at) {
+        let rest = word[at + 1..word.len()].clone()
+        if has_word(ELIDED, std.text.lower(word[0..at].clone())) && momark.fold(rest).len() > 0 && "aeiouh".contains(momark.fold(rest)[0..1].clone()) { out |= s.look(rest, tail) & ITALIAN }
+        // "Rossi's".
+        if rest == "s" && s.own.contains(std.text.lower(word[0..at].clone())) { out |= ENGLISH }
+    }
+    out
+}
+
+pub fn Speller.languages(mut s: Speller, word: str, tail: bool = false) -> u8 {
+    let clean = plain(word)
+    if tail { clean.push("'") }
+    if s.known.lookup(clean) is .Some(n) { return n }
+    let n = s.look(if tail { clean[0..clean.len() - 1].clone() } else { clean.clone() }, tail)
+    if s.known.len() > 60000 { s.known = Map.new() }
+    s.known.insert(move clean, n)
+    n
+}
+
+/// The words of a paragraph that are wrong, and the languages that they were looked for in. The language is that
+/// of most of its words; two or more words together of the other one are a quotation, and are left alone.
+pub fn Speller.wrong(mut s: Speller, text: str, tongue: Tongue) -> (Vec<Word>, u8) {
+    let out: Vec<Word> = []
+    let words = words_in(text)
+    let found: Vec<u8> = [s.languages(text[w.from..w.to].clone(), w.tail) for w in words]
+    let there: u8 = (if s.italian.is_some() { ITALIAN } else { 0 }) | (if s.english.is_some() { ENGLISH } else { 0 })
+    let (it, en) = (0u64, 0u64)
+    for f in found { if f == ITALIAN { it += 1 } else if f == ENGLISH { en += 1 } }
+    let own = there & (match tongue { .Italian => ITALIAN, .English => ENGLISH, .Both => if words.len() < 4 || it == en { ALL } else if it > en { ITALIAN } else { ENGLISH } })
+    if own == 0 { return (move out, own) }
+    for i in 0..words.len() {
+        if found[i] & own != 0 { continue }
+        let near = (i > 0 && found[i - 1] == found[i]) || (i + 1 < words.len() && found[i + 1] == found[i])
+        if tongue == .Both && found[i] != 0 && near { continue }
+        out.push(words[i])
+    }
+    (move out, own)
+}
+
+priv const KEYS: [str; 3] = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+/// Next to each other on the keyboard.
+priv fn are_near(a: str, b: str) -> bool {
+    for i in 0..3u64 {
+        let .Some(x) = where_is(KEYS[i], a) else { continue }
+        for j in 0..3u64 { if where_is(KEYS[j], b) is .Some(y) { return (if i > j { i - j } else { j - i }) <= 1 && (if x > y { x - y } else { y - x }) <= 1 } }
+    }
+    false
+}
+
+priv struct Tries { best: Map<str, u64> = Map.new() }
+priv fn Tries.add(mut t: Tries, word: str, cost: u64) { if (t.best.lookup(word) ?? 1000) > cost { t.best.insert(word.clone(), cost) } }
+
+/// All that is one mistake away, and how likely it is: less is more.
+priv fn mistakes(word: str, d: Dictionary, mut t: Tries, more: u64) {
+    let c: Vec<str> = []
+    for x in word.chars() { c.push(std.text.from_scalar(x)) }
+    let n = c.len()
+    for i in 0..n {
+        let before = std.text.join(c.slice(0, i), "")
+        let after = std.text.join(c.slice(i + 1, n), "")
+        // One letter too many.
+        t.add("$before$after", more + (if i > 0 && c[i] == c[i - 1] { 2 } else { 6 }))
+        // Two in the wrong order.
+        if i + 1 < n && c[i] != c[i + 1] { t.add("$before${c[i + 1]}${c[i]}${std.text.join(c.slice(i + 2, n), "")}", more + 3) }
+        // Another letter: an accent, then a key next to it.
+        let bare = momark.fold(c[i])
+        for l in d.letters { if l != c[i] { t.add("$before$l$after", more + (if momark.fold(l) == bare { 1 } else if are_near(bare, momark.fold(l)) { 5 } else { 7 })) } }
+    }
+    // One missing.
+    for i in 0..n + 1 {
+        let before = std.text.join(c.slice(0, i), "")
+        let after = std.text.join(c.slice(i, n), "")
+        for l in d.letters { t.add("$before$l$after", more + (if (i > 0 && c[i - 1] == l) || (i < n && c[i] == l) { 2 } else if c.contains(l) { 5 } else { 6 })) }
+        if i > 0 && i < n { t.add("$before'$after", more + 4) }
+    }
+}
+
+priv fn Dictionary.suggest(d: Dictionary, word: str, mut out: Tries) {
+    let small = std.text.lower(word)
+    let tries = Tries {}
+    // Only the capital letter.
+    tries.add(small, 0)
+    for s in d.swaps {
+        let at: u64 = 0
+        while where_is(small, s.0, at) is .Some(hit) {
+            tries.add("${small[0..hit]}${s.1}${small[hit + s.0.len()..small.len()]}", 5)
+            at = momark.next_char(small, hit)
+        }
+    }
+    mistakes(small, d, mut tries, 0)
+    if !d.keep(tries, mut out) && small.char_count() <= 14 {
+        // Two mistakes: from the most likely ones, not to make who writes wait.
+        let first: Vec<(str, u64)> = []
+        tries.best.for_each { w, cost => if cost <= 6 { first.push((w.clone(), cost)) } }
+        let twice = Tries {}
+        for f in first { mistakes(f.0, d, mut twice, f.1 + 4) }
+        let _ = d.keep(twice, mut out)
+    }
+    // Two words without the space.
+    for i in 0..small.len() {
+        if i < 2 || i + 2 > small.len() || !small.is_char_boundary(i) { continue }
+        let (a, b) = (small[0..i].clone(), small[i..small.len()].clone())
+        if d.has_form(a) && d.has_form(b) { out.add("$a $b", if a.char_count() < 3 || b.char_count() < 3 { 10 } else { 8 }) }
+    }
+}
+
+priv fn Dictionary.keep(d: Dictionary, tries: Tries, mut out: Tries) -> bool {
+    let any = false
+    // Of the common mistakes: "alot".
+    for w in tries.best.keys_view() { if w.contains(" ") { let good = true; for part in w.split(" ") { if !d.has_form(part) { good = false } }; if good { out.add(w, 1); any = true } } }
+    for w in tries.best.keys_view() {
+        let cost = tries.best.lookup(w) ?? 0
+        if w.is_empty() || d.hides(w) { continue }
+        if d.has_form(w) { out.add(w, cost); any = true } else if d.has_form(capital(w)) { out.add(capital(w), cost + 1); any = true }
+    }
+    any
+}
+
+/// What may have been meant, the most likely first.
+pub fn Speller.suggest(s: Speller, word: str, languages: u8, most: u64) -> Vec<str> {
+    let clean = plain(word)
+    let small = std.text.lower(clean)
+    let tries = Tries {}
+    if languages & ITALIAN != 0 { for m in MEANT { if m.0 == small { tries.add(m.1, 0) } } }
+    // "dell'amicco": only what comes after.
+    let start = ""
+    if where_is(clean, "'") is .Some(at) && languages & ITALIAN != 0 && tries.best.is_empty() && has_word(ELIDED, small[0..at].clone()) && at + 2 < clean.len() { start = clean[0..at + 1].clone() }
+    let rest = clean[start.len()..clean.len()].clone()
+    if languages & ITALIAN != 0 && s.italian is .Some(d) { d.suggest(rest, mut tries) }
+    if languages & ENGLISH != 0 && s.english is .Some(d) { d.suggest(rest, mut tries) }
+    let all = tries.best.entries()
+    all.sort_by { a, b => if a.1 != b.1 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
+    let out: Vec<str> = []
+    let big = rest.char_count() > 1 && rest == std.text.upper(rest)
+    let first = rest[0..momark.next_char(rest, 0)].clone()
+    for e in all {
+        // If only an accent or a capital letter was wrong, words that are less like it are of no use.
+        if out.len() >= most || (all[0].1 <= 1 && e.1 > all[0].1 + 3) { break }
+        if e.0.char_count() < 2 { continue }
+        let own = if big { std.text.upper(e.0) } else if first != std.text.lower(first) { capital(e.0) } else { e.0.clone() }
+        let whole = "$start$own"
+        if whole != clean && !out.contains(whole) { out.push(move whole) }
+    }
+    out
+}

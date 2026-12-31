@@ -10,6 +10,7 @@
 ///     heading-numbering: 1.2.3
 ///     heading-numbering-from: 2
 ///     heading-case-1: upper
+///     spellcheck-ignore: [Bevilacqua, Autodesk]
 namespace momark
 
 @derive(Copy, Eq)
@@ -26,11 +27,14 @@ pub struct DocSettings {
     pub numbering: Option<Numbering> = .None
     /// Of each level.
     pub casing: [Casing; 6] = [.None, .None, .None, .None, .None, .None]
+    /// Words that are right in this document.
+    pub ignored: Vec<str> = []
 }
 
-const KEYS: [str; 13] = [
+const KEYS: [str; 14] = [
     "font", "justify", "toc-depth", "toc-self", "toc-images", "heading-numbering", "heading-numbering-from"
     "heading-case-1", "heading-case-2", "heading-case-3", "heading-case-4", "heading-case-5", "heading-case-6"
+    "spellcheck-ignore"
 ]
 
 /// Where the text starts, after the front matter if there is one.
@@ -95,12 +99,20 @@ priv fn read_entry(line: str) -> Option<(str, str)> {
 pub fn read_settings(front: str) -> DocSettings {
     let out = DocSettings {}
     let from: u64 = 1
+    // A list may be on the lines after its name, each with a dash.
+    let listing = false
     for line in split_front(front).own {
+        if listing && line.trim().starts_with("- ") { let word = read_word(line.trim()[2..line.trim().len()].clone()); if !word.is_empty() { out.ignored.push(move word) }; continue }
+        listing = false
         let .Some(entry) = read_entry(line) else { continue }
         let (name, value) = move entry
         let level = digits(value) ?? 0
         let is_level = level >= 1 && level <= 6
         match name {
+            "spellcheck-ignore" => {
+                listing = value.is_empty()
+                for one in value.replace("[", "").replace("]", "").split(",") { let word = read_word(one); if !word.is_empty() && !out.ignored.contains(word) { out.ignored.push(move word) } }
+            }
             "font" => out.font = move value
             "justify" => out.justify = value == "true"
             "toc-depth" => if is_level { out.toc.depth = level }
@@ -131,8 +143,12 @@ pub fn write_settings(front: str, settings: DocSettings) -> str {
         own.push("${indent}heading-numbering-from: ${n.from}")
     }
     for n in 0..6u64 { if settings.casing[n] != .None { own.push("${indent}heading-case-${n + 1}: ${settings.casing[n].name()}") } }
+    if settings.ignored.len() > 0 { own.push("${indent}spellcheck-ignore: [${std.text.join([write_value(w) for w in settings.ignored], ", ")}]") }
     // Comments, and settings of a later version of the program.
+    let listing = false
     for line in split.own {
+        if listing && line.trim().starts_with("- ") { continue }
+        listing = read_entry(line) is .Some(entry) && entry.0 == "spellcheck-ignore" && entry.1.is_empty()
         let known = false
         if read_entry(line) is .Some(entry) { for key in KEYS { if key == entry.0 { known = true } } }
         if !known { own.push(line.clone()) }
@@ -144,6 +160,9 @@ pub fn write_settings(front: str, settings: DocSettings) -> str {
     if !lines.any({ line => !is_blank(line) }) { return "" }
     "---\n${std.text.join(lines, "\n")}\n${split.close}"
 }
+
+/// A word of a list, without quotes.
+priv fn read_word(text: str) -> str { text.trim().clone().replace("\"", "").trim().clone() }
 
 priv fn write_value(text: str) -> str {
     let clean = ""

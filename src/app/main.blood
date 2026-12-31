@@ -66,6 +66,7 @@ fn run(only: bool) -> u8 needs { std.os.Libc, std.sys.Stdio, std.sys.Fs, std.sys
     app.handle = sh.host_handle()
     app.load_own_fonts()
     app.load_math_fonts()
+    app.load_spelling()
     let code: u8 = 0
     provide { Metrics.Live(app.handle) } { code = live(mut app, mut sh) }
     sh.close()

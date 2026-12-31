@@ -234,6 +234,7 @@ priv fn paint_block(app: App, mut v: ui.View<Msg>, i: u64, x: f32, y: f32) {
         put(app, mut v, f, x + f.x, y + f.y)
         if f.formula > 0 && f.formula.to_u64() <= l.formulas.len() { put_formula(app, mut v, l.formulas[f.formula.to_u64() - 1], x + f.x, y + f.y, f.size, f.ink) }
     }
+    draw_wrong(app, mut v, i, x, y)
     for g in app.ghosts { if g.laid == i {
         let ink = ui.Color.with_alpha(app.ink(.Muted), 0.85)
         let (up, down) = app.heights_of(g.size, g.face)

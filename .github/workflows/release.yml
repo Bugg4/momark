@@ -44,7 +44,7 @@ jobs:
       - run: ./build.sh
       - name: With its renderer, in a folder
         run: |
-          mkdir -p release/momark && cp -r out/momark out/math .tools/lib/libwgpu_native.so release/momark/
+          mkdir -p release/momark && cp -r out/momark out/math out/dictionaries .tools/lib/libwgpu_native.so release/momark/
           tar czf release/momark-linux-x86_64.tar.gz -C release momark
       - uses: actions/upload-artifact@v7
         with:

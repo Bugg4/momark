@@ -47,6 +47,7 @@ momark:
   heading-numbering: 1.2.3
   heading-numbering-from: 2
   heading-case-1: upper
+  spellcheck-ignore: [Bevilacqua]
 ```
 
 Those of the document that is opened are for its chapters too, whatever they say. Numbers and capital letters of the
@@ -61,12 +62,16 @@ headings (`upper`, `lower`, `sentence`, `title`, for each level) are only shown,
 - Alt+Z is zen: only the document, to read. Ctrl+E shows the Markdown source.
 - Documents with a file save themselves a minute after a change, unless another program wrote in it. Text without
   a file is kept, and comes back at the next start with the open tabs.
+- Spelling, in Italian and in English (American and British): wrong words have a red line under them, and the menu of
+  the right button has suggestions. The language is that of each paragraph; two or more words together of the other
+  one are left alone. A word can be ignored in the document, which writes it in the front matter, or go in the
+  dictionary of the person, `dictionary.txt`, for all documents. Visualizza → Ortografia turns it off.
 - MoMark's own files are where each system wants them, and never in the home folder itself:
 
-  | | Settings (`settings.json`) | Open tabs, drafts (`session.json`) |
-  | --- | --- | --- |
-  | Linux | `~/.config/momark` | `~/.local/state/momark` |
-  | Windows | `%APPDATA%\MoMark` | `%LOCALAPPDATA%\MoMark` |
+  | | Settings (`settings.json`) | Dictionary (`dictionary.txt`) | Open tabs, drafts (`session.json`) |
+  | --- | --- | --- | --- |
+  | Linux | `~/.config/momark` | `~/.local/share/momark` | `~/.local/state/momark` |
+  | Windows | `%APPDATA%\MoMark` | `%APPDATA%\MoMark` | `%LOCALAPPDATA%\MoMark` |
 
   On Linux the `XDG_…_HOME` variables come first. Those of the versions before are moved there the first time.
 - A double click on a picture opens it, for arrows, circles, highlights, words and to crop it. The picture is never
@@ -105,7 +110,8 @@ It needs Blood 0.0.28, a later version may not build this without changes, and N
 `tools/update.sh latest` takes again what comes from other projects: the icons of Lucide, hyphenation, and of KaTeX
 the signs, macros, measures and fonts, with the sizes that it gives to the formulas in `testdata/math.txt`. The tests
 then compare them with ours: the layout in `src/math` is written by hand, and a difference says what changed there.
-Mermaid is taken whole. QuickJS is a release of its own: `quickjs-amalgam.zip`, unpacked in `vendor/mermaid`.
+Mermaid is taken whole, and so are the dictionaries: English from [SCOWL](http://wordlist.aspell.net), Italian from
+LibreOffice, which is under the GPL 3 and so stays a file next to the program, with its licence. QuickJS is a release of its own: `quickjs-amalgam.zip`, unpacked in `vendor/mermaid`.
 
 ### Release a version
 
@@ -131,6 +137,7 @@ document also saves the chapters that were changed.
 | `src/page` | Where everything goes, the cursor, and what each edit does |
 | `src/app` | Window, tabs, menus, dialogs, files, terminal; `script.blood` plays the tests |
 | `src/math` | Formulas: reading TeX, and where each letter goes, by the rules of [KaTeX](https://katex.org) |
+| `src/spell` | The spell checker, for dictionaries of [Hunspell](https://hunspell.github.io) (`assets/dictionaries`) |
 | `src/docx` | Word documents, read from their XML |
 | `src/generated` | Icons, words of the interface, hyphenation and old symbol fonts, by `tools/generate.mjs`; `tools/update.sh` takes newer ones |
 | `tests/app.mjs` | Keys and clicks on the running program |
@@ -146,7 +153,7 @@ document also saves the chapters that were changed.
 
 - Dropping pictures or files from other programs on the window: Blood's windows do not pass them on. Paste them,
   or use the menu.
-- Spell checking.
+- Spelling in the source view, and in other languages.
 - Screen readers see little of the page, and on Linux with Wayland there is no composed input
   (accents typed with dead keys may not work).
 - On Linux each start opens a window of its own, as Ctrl+N does everywhere: they do not know about each other's tabs.

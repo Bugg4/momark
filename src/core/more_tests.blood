@@ -61,3 +61,12 @@ priv fn show(h: Hyphenator, w: str) -> str {
     out.push(w[from..w.len()])
     out
 }
+
+test "words that are ignored, in one line or in many" {
+    assert std.text.join(read_settings("---\nmomark:\n  spellcheck-ignore: [Rossi, \"dell'Orto\"]\n---\n").ignored, "|") == "Rossi|dell'Orto"
+    let front = "---\nmomark:\n  spellcheck-ignore:\n    - Rossi\n    - Bianchi\n  altro: 1\n---\n"
+    let s = read_settings(front)
+    assert std.text.join(s.ignored, "|") == "Rossi|Bianchi"
+    s.ignored.push("Verdi")
+    assert write_settings(front, s) == "---\nmomark:\n  spellcheck-ignore: [Rossi, Bianchi, Verdi]\n  altro: 1\n---\n"
+}

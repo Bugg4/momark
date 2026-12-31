@@ -1,0 +1,47 @@
+namespace momark.spell
+
+priv fn both() -> Speller needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let s = Speller {}
+    s.italian = .Some(read_dictionary(std.sys.Fs.read_text("assets/dictionaries/it.aff")?, std.sys.Fs.read_text("assets/dictionaries/it.dic")?))
+    s.english = .Some(read_dictionary(std.sys.Fs.read_text("assets/dictionaries/en.aff")?, std.sys.Fs.read_text("assets/dictionaries/en.dic")?))
+    s
+}
+
+priv fn wrong_in(mut s: Speller, text: str, tongue: Tongue) -> str {
+    let (words, _) = s.wrong(text, tongue)
+    std.text.join([text[w.from..w.to].clone() for w in words], " ")
+}
+
+test "words of a text" {
+    let text = "L’amico, e-mail (1st) v2 a@b.it fine.Poi momark.md «ciao» po' snake_case"
+    assert std.text.join([text[w.from..w.to].clone() for w in words_in(text)], "|") == "L’amico|e-mail|fine|Poi|ciao|po"
+}
+
+test "wrong words, in the language of the paragraph" {
+    provide { std.sys.Host } {
+        let s = both()?
+        assert wrong_in(mut s, "Dell'amico di Bologna non c'è traccia: qual è l'orario? Un po' tardi, va' via, all'Università dell'Italia.", .Both) == ""
+        assert wrong_in(mut s, "Non sò perche il computer è spento, l'amicco dice di si.", .Both) == "sò perche l'amicco"
+        assert wrong_in(mut s, "The colour of the color isn't what they've organised or organized, recieve it.", .Both) == "recieve"
+        assert wrong_in(mut s, "Abbiamo parlato di machine learning e di come funziona oggi.", .Both) == ""
+        assert wrong_in(mut s, "The house is big and they said buongiorno to everyone.", .English) == "buongiorno"
+        s.set_own(["Rossi", "zorblax"])
+        assert wrong_in(mut s, "Zorblax e l'ingegner Rossi vanno al mare con ZORBLAX.", .Both) == ""
+    }
+}
+
+test "what was meant" {
+    provide { std.sys.Host } {
+        let s = both()?
+        for w in [("perche", "perché"), ("pò", "po'"), ("qual'è", "qual è"), ("un'amicco", "un'amico"), ("propio", "proprio"), ("Perchè", "Perché"), ("bologna", "Bologna"), ("aqua", "acqua"), ("lamico", "l'amico"), ("PERCHE", "PERCHÉ"), ("tutavia", "tuttavia"), ("sculoa", "scuola")] {
+            let got = s.suggest(w.0, ITALIAN, 5)
+            if !got.contains(w.1) || (w.0 != "lamico" && got[0] != w.1) { std.sys.Stdio.eprintln("${w.0}: ${std.text.join(got, ", ")}") }
+            assert got.contains(w.1)
+        }
+        for w in [("recieve", "receive"), ("teh", "the"), ("definately", "definitely"), ("alot", "a lot"), ("Wensday", "Wednesday")] {
+            let got = s.suggest(w.0, ENGLISH, 5)
+            if got.is_empty() || got[0] != w.1 { std.sys.Stdio.eprintln("${w.0}: ${std.text.join(got, ", ")}") }
+            assert got.contains(w.1)
+        }
+    }
+}

@@ -264,6 +264,22 @@ pub enum Say {
     CasingLower
     CasingFirst
     CasingTitle
+    Spelling
+    SpellingNote
+    SpellingShow
+    SpellingShowHint
+    SpellingLanguage
+    SpellingLanguageHint
+    SpellingAuto
+    SpellingLearned
+    SpellingLearnedHint
+    SpellingIgnored
+    SpellingIgnoredHint
+    SpellingNoWords
+    SpellingNone
+    SpellingLearn
+    SpellingIgnore
+    SpellingNotKept
     CalloutChange
 }
 
@@ -530,6 +546,22 @@ pub fn say_en(what: Say) -> str {
         .CasingLower => "all lowercase"
         .CasingFirst => "Only the first letter"
         .CasingTitle => "Each Word of a Title"
+        .Spelling => "Spelling"
+        .SpellingNote => "For all documents, on this computer."
+        .SpellingShow => "Check spelling"
+        .SpellingShowHint => "Wrong words have a red line under them; the right button says what to do."
+        .SpellingLanguage => "Language"
+        .SpellingLanguageHint => "Automatic: that of each paragraph."
+        .SpellingAuto => "Automatic"
+        .SpellingLearned => "My dictionary"
+        .SpellingLearnedHint => "The words you added. Click one to remove it."
+        .SpellingIgnored => "Ignored in this document"
+        .SpellingIgnoredHint => "They are written in the document. Click one to remove it."
+        .SpellingNoWords => "No words"
+        .SpellingNone => "No suggestions"
+        .SpellingLearn => "Add “{word}” to the dictionary"
+        .SpellingIgnore => "Ignore in this document"
+        .SpellingNotKept => "The dictionary could not be saved"
         .CalloutChange => "Click to change the kind of callout"
     }
 }
@@ -797,6 +829,22 @@ pub fn say_it(what: Say) -> str {
         .CasingLower => "tutto minuscolo"
         .CasingFirst => "Solo la prima lettera"
         .CasingTitle => "Ogni Parola del Titolo"
+        .Spelling => "Ortografia"
+        .SpellingNote => "Per tutti i documenti, su questo computer."
+        .SpellingShow => "Controlla l'ortografia"
+        .SpellingShowHint => "Le parole sbagliate hanno una riga rossa sotto; il tasto destro dice cosa fare."
+        .SpellingLanguage => "Lingua"
+        .SpellingLanguageHint => "Automatica: quella di ogni paragrafo."
+        .SpellingAuto => "Automatica"
+        .SpellingLearned => "Il mio dizionario"
+        .SpellingLearnedHint => "Le parole che hai aggiunto. Clicca su una per toglierla."
+        .SpellingIgnored => "Ignorate in questo documento"
+        .SpellingIgnoredHint => "Sono scritte nel documento. Clicca su una per toglierla."
+        .SpellingNoWords => "Nessuna parola"
+        .SpellingNone => "Nessun suggerimento"
+        .SpellingLearn => "Aggiungi “{word}” al dizionario"
+        .SpellingIgnore => "Ignora in questo documento"
+        .SpellingNotKept => "Non è stato possibile salvare il dizionario"
         .CalloutChange => "Clicca per cambiare il tipo di riquadro"
     }
 }

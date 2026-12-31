@@ -39,6 +39,7 @@ pub fn App.prepare(mut app: App) needs { Metrics } {
     app.caret = if app.zen { .None } else { move caret }
     app.chosen_in = move chosen
     app.ghosts = if app.zen { [] } else { move ghosts }
+    app.spell()
 }
 
 priv fn make_ghosts(e: Editor, mut set: Setter, mut out: Vec<Ghost>) needs { Metrics } {

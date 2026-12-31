@@ -1,0 +1,211 @@
+/// A dictionary of Hunspell: a list of words (`.dic`), each with the rules (`.aff`) that make others from it, by
+/// changing how it starts or ends. Only what those of Italian and English use is here: tools/dictionaries.mjs.
+namespace momark.spell
+
+/// One of the characters that a word must have at that place, or none of them.
+priv struct Place { not: bool = false, chars: Vec<u32> = [] }
+
+/// How a word starts or ends in another form: `strip` goes away and `add` takes its place.
+priv struct Rule { flag: u8, both: bool, strip: str, add: str, places: Vec<Place> }
+
+/// The rules of one side, found by what they add.
+priv struct Side { rules: Vec<Rule> = [], by_add: Map<str, Vec<u32>> = Map.new(), longest: u64 = 0 }
+
+pub struct Dictionary {
+    /// The list as it is in the file: the rules of a word stay there.
+    text: str = ""
+    /// Where the letters of the rules of each word are in `text`: first and last place.
+    words: Map<str, (u32, u32)> = Map.new()
+    /// Of those that are in the list more than once.
+    again: Map<str, Vec<(u32, u32)>> = Map.new()
+    starts: Side = Side {}
+    ends: Side = Side {}
+    /// Words with this are right, but nobody should be told to write them.
+    unsaid: u8 = 0
+    /// Only a part of others.
+    piece: u8 = 0
+    /// Common mistakes and what was meant.
+    pub swaps: Vec<(str, str)> = []
+    /// The letters to try, the most common first.
+    pub letters: Vec<str> = []
+}
+
+priv fn read_places(text: str) -> Vec<Place> {
+    let out: Vec<Place> = []
+    if text == "." { return out }
+    let at: u64 = 0
+    while at < text.len() {
+        let c = momark.char_at(text, at)
+        at = momark.next_char(text, at)
+        if c != '[' { out.push(Place { chars: [c] }); continue }
+        let place = Place {}
+        if momark.byte_at(text, at) == '^' { place.not = true; at += 1 }
+        while at < text.len() && text.byte(at) != ']' { place.chars.push(momark.char_at(text, at)); at = momark.next_char(text, at) }
+        at += 1
+        out.push(move place)
+    }
+    out
+}
+
+priv fn Side.add(mut side: Side, move rule: Rule) {
+    let n = side.rules.len().to_u32()
+    side.longest = std.num.max(side.longest, rule.add.len())
+    if side.by_add.get_view(rule.add).is_none() { side.by_add.insert(rule.add.clone(), []) }
+    let list = side.by_add.get(rule.add) ?? []
+    list.push(n)
+    side.by_add.insert(rule.add.clone(), move list)
+    side.rules.push(move rule)
+}
+
+/// The words of a line, without what is empty.
+priv fn fields(line: str) -> Vec<str> { [f.clone() for f in line.split_whitespace()] }
+
+pub fn read_dictionary(rules: str, move list: str) -> Dictionary {
+    let d = Dictionary {}
+    // Whether the rules of a letter can be with those of the other side.
+    let both: Map<u16, bool> = Map.new()
+    for line in rules.split("\n") {
+        if line.is_empty() || line.byte(0) == '#' { continue }
+        let f = fields(line)
+        if f.len() < 2 { continue }
+        match f[0].clone() {
+            "PFX" | "SFX" => {
+                let is_start = f[0] == "PFX"
+                let flag = f[1].byte(0)
+                let key = flag.to_u16() + (if is_start { 256 } else { 0 })
+                if both.get_view(key).is_none() { both.insert(key, f.len() > 2 && f[2] == "Y"); continue }
+                if f.len() < 4 { continue }
+                let rule = Rule {
+                    flag, both: both.lookup(key) ?? false, strip: if f[2] == "0" { "" } else { f[2].clone() }, add: if f[3] == "0" { "" } else { f[3].clone() }
+                    places: read_places(if f.len() > 4 { f[4].clone() } else { "." })
+                }
+                if is_start { d.starts.add(move rule) } else { d.ends.add(move rule) }
+            }
+            "NOSUGGEST" => d.unsaid = f[1].byte(0)
+            "ONLYINCOMPOUND" => d.piece = f[1].byte(0)
+            "REP" => if f.len() > 2 { d.swaps.push((f[1].clone(), f[2].clone().replace("_", " "))) }
+            "TRY" => for c in f[1].chars() { let n: u32 = c; if n != 39 { let one = std.text.lower(std.text.from_scalar(n)); if !d.letters.contains(one) { d.letters.push(move one) } } }
+            _ => {}
+        }
+    }
+    d.words = Map.with_capacity<str, (u32, u32)>(list.len() / 11)
+    let at = momark.line_end(list, 0) + 1
+    while at < list.len() {
+        let end = momark.line_end(list, at)
+        let cut = at
+        while cut < end && list.byte(cut) != '/' && list.byte(cut) != '\t' { cut += 1 }
+        let last = cut
+        while last < end && list.byte(last) != '\t' && list.byte(last) != ' ' { last += 1 }
+        if cut > at {
+            let flags = (std.num.min(cut + 1, last).to_u32(), last.to_u32())
+            let word = list[at..cut].clone()
+            if d.words.get_view(word).is_some() {
+                let more = d.again.get(word) ?? []
+                more.push(flags)
+                d.again.insert(move word, move more)
+            } else { d.words.insert(move word, flags) }
+        }
+        at = end + 1
+    }
+    d.text = move list
+    d
+}
+
+pub fn Dictionary.size(d: Dictionary) -> u64 { d.words.len() }
+
+priv fn Dictionary.flagged(d: Dictionary, at: (u32, u32), flag: u8) -> bool {
+    for i in at.0.to_u64()..at.1.to_u64() { if d.text.byte(i) == flag { return true } }
+    false
+}
+
+priv fn Dictionary.allows(d: Dictionary, at: (u32, u32), one: u8, other: u8) -> bool {
+    (one == 0 || d.flagged(at, one)) && (other == 0 || d.flagged(at, other)) && !(d.piece != 0 && d.flagged(at, d.piece))
+}
+/// The word is in the list, with these rules; 0 is none.
+priv fn Dictionary.lists(d: Dictionary, word: str, one: u8, other: u8) -> bool {
+    let .Some(first) = d.words.get_view(word) else { return false }
+    if d.allows((first.0, first.1), one, other) { return true }
+    if d.again.is_empty() { return false }
+    let .Some(more) = d.again.get_view(word) else { return false }
+    for m in more { if d.allows(m, one, other) { return true } }
+    false
+}
+
+priv fn Place.takes(p: Place, c: u32) -> bool { p.chars.contains(c) != p.not }
+
+/// The word that the rule was used on must be made so.
+priv fn fits_start(word: str, places: Vec<Place>) -> bool {
+    let at: u64 = 0
+    for p in places {
+        if at >= word.len() || !p.takes(momark.char_at(word, at)) { return false }
+        at = momark.next_char(word, at)
+    }
+    true
+}
+priv fn fits_end(word: str, places: Vec<Place>) -> bool {
+    let at = word.len()
+    for n in 0..places.len() {
+        if at == 0 { return false }
+        let from = at - 1
+        while !word.is_char_boundary(from) { from -= 1 }
+        if !places[places.len() - 1 - n].takes(momark.char_at(word, from)) { return false }
+        at = from
+    }
+    true
+}
+
+/// Its end may be of a rule. `start` is the rule that was already taken away from its start, or 0.
+priv fn Dictionary.ends_well(d: Dictionary, word: str, start: u8) -> bool {
+    for n in 0..std.num.min(d.ends.longest + 1, word.len()) {
+        let cut = word.len() - n
+        if !word.is_char_boundary(cut) { continue }
+        let .Some(list) = d.ends.by_add.get_view(word[cut..word.len()].clone()) else { continue }
+        for i in list {
+            let r = d.ends.rules[i.to_u64()]
+            if start != 0 && !r.both { continue }
+            let stem = "${word[0..cut]}${r.strip}"
+            if d.lists(stem, r.flag, start) && fits_end(stem, r.places) { return true }
+        }
+    }
+    false
+}
+
+/// The word as it is written, capital letters too.
+pub fn Dictionary.has_form(d: Dictionary, word: str) -> bool {
+    if d.lists(word, 0, 0) || d.ends_well(word, 0) { return true }
+    for n in 0..std.num.min(d.starts.longest + 1, word.len()) {
+        if !word.is_char_boundary(n) { continue }
+        let .Some(list) = d.starts.by_add.get_view(word[0..n].clone()) else { continue }
+        for i in list {
+            let r = d.starts.rules[i.to_u64()]
+            let stem = "${r.strip}${word[n..word.len()]}"
+            if !fits_start(stem, r.places) { continue }
+            if d.lists(stem, r.flag, 0) || (r.both && d.ends_well(stem, r.flag)) { return true }
+        }
+    }
+    false
+}
+
+/// Where a sentence starts, or in a title, words have capital letters that they do not have in the list.
+pub fn Dictionary.has(d: Dictionary, word: str) -> bool {
+    if d.has_form(word) { return true }
+    let small = std.text.lower(word)
+    if small == word { return false }
+    let first = momark.next_char(word, 0)
+    if word[first..word.len()] == small[std.num.min(first, small.len())..small.len()] { return d.has_form(small) }
+    if word != std.text.upper(word) { return false }
+    d.has_form(small) || d.has_form(capital(small)) || d.has_form(after_apostrophe(small))
+}
+
+/// Nobody should be told to write it.
+pub fn Dictionary.hides(d: Dictionary, word: str) -> bool { d.unsaid != 0 && d.words.get_view(word) is .Some(at) && d.flagged((at.0, at.1), d.unsaid) }
+
+pub fn capital(word: str) -> str {
+    let first = momark.next_char(word, 0)
+    "${std.text.upper(word[0..first])}${word[first..word.len()]}"
+}
+/// "dell'italia" as "dell'Italia".
+priv fn after_apostrophe(word: str) -> str {
+    let at = word.find("'") catch { _ => return word.clone() }
+    "${word[0..at + 1]}${capital(word[at + 1..word.len()].clone())}"
+}
