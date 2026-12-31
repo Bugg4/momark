@@ -56,7 +56,7 @@ priv fn App.can(app: App, command: Command) -> bool {
         .MoveTab(right) => if right { app.active + 1 < app.tabs.len() } else { app.active > 0 }
         // Of what is selected.
         .Format(_) => !e.source && e.has_selection()
-        .Heading(_) | .List(_) | .Callout(_) | .CodeBlock | .Formula(_) | .Diagram(_) | .Rule | .Link | .NoteAdd => !e.source
+        .Heading(_) | .List(_) | .Callout(_) | .CodeBlock | .Formula(_) | .Diagram(_) | .EditApart(_) | .Rule | .Link | .NoteAdd => !e.source
         .InsertTable => !e.source && e.table_block().is_none()
         .Table(edit) => match e.table_block() { .Some(b) => edit != .DeleteRow || cell_at(e.main().blocks[b], e.head).0 > 0, .None => false }
         .OpenLinkAt => !e.source && e.link_at(e.head).is_some()
@@ -99,6 +99,7 @@ priv fn App.all_actions(app: App, fonts: bool) -> Vec<Doable> {
     app.add(mut out, .GroupInsert, item(app.t(.Formula), "Ctrl+M", .Formula(false)))
     app.add(mut out, .GroupInsert, item(app.t(.FormulaBlock), "Ctrl+Shift+M", .Formula(true)))
     for n in 0..DIAGRAMS.len() { app.add(mut out, .GroupInsert, item(app.t(DIAGRAMS[n]), "", .Diagram(n)), app.t(.DiagramOf)) }
+    app.add(mut out, .GroupInsert, item(app.t(.ApartEdit), "", if !e.source && e.apart_at(e.head).is_some() { .EditApart(e.head) } else { .None }))
     app.add(mut out, .GroupInsert, item(app.t(.Toc), "", .Toc))
     app.add(mut out, .GroupInsert, item("${app.t(.ImportChapter)}…", "", .Import))
     app.add(mut out, .GroupInsert, item(app.t(.NoteAdd), "Ctrl+Alt+F", .NoteAdd))

@@ -8,7 +8,7 @@ momark:
 
 # Le novità di MoMark
 
-Questo documento serve a provare tutto quello che si è aggiunto: le formule, i diagrammi, i titoli in maiuscolo e le appendici. Fai clic su una formula o su un diagramma: compare il testo da cui nasce, e sotto si vede subito che cosa cambia mentre scrivi.
+Questo documento serve a provare tutto quello che si è aggiunto: le formule, i diagrammi, i titoli in maiuscolo e le appendici. Fai clic su una formula o su un diagramma: si apre un foglio con il testo da cui nasce, a sinistra, e a destra si vede subito che cosa cambia mentre scrivi. Il disegno si sposta con il mouse e si ingrandisce con Ctrl e la rotella; Esc riporta qui.
 
 [toc]
 

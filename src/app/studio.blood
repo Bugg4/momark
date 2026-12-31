@@ -1,4 +1,4 @@
-/// Drawing on a picture, over the whole window. See core/drawing.blood for what is kept of it.
+/// Drawing on a picture, on a sheet over the page. See core/drawing.blood for what is kept of it.
 namespace momark
 
 @derive(Copy, Eq)
@@ -32,15 +32,11 @@ pub struct Studio {
     pub chosen: Option<u64> = .None
     pub typing: bool = false
     pub hold: Hold = .None
-    /// Points for each pixel; 0 to see all of it.
-    pub zoom: f32 = 0.0
-    pub x: f32 = 0.0
-    pub y: f32 = 0.0
+    pub view: Viewer = Viewer {}
 }
 
-pub const STUDIO_BAR: f32 = 52.0
 pub const DRAW_COLORS: [u32; 6] = [0xe02424, 0xffd60a, 0x1a9c4b, 0x1d6fe0, 0x111111, 0xffffff]
-pub fn studio_id() -> ui.Id { ui.key(ROOT).child("studio").child("area") }
+pub fn studio_id() -> ui.Id { ui.key(ROOT).child("over").child("sheet").child("area") }
 
 pub fn Studio.show_photo(mut s: Studio, mut sh: ui.Window) -> bool needs { ui.WindowHost } {
     let waiting = std.mem.replace(mut s.pixels, Option<Pixels>.None)
@@ -144,25 +140,15 @@ pub fn Studio.seen(s: Studio) -> Area { if s.tool == .Crop { s.drawing.whole() }
 pub fn App.studio_place(app: App) -> (f32, f32, f32) {
     let s = app.studio
     let seen = s.seen()
-    let (w, h) = (app.width, app.height - STUDIO_BAR)
-    let k = if s.zoom > 0.0 { s.zoom } else { std.num.clamp(std.num.min((w - 40.0) / seen.w, (h - 40.0) / seen.h), 0.01, 1.0) }
-    let (pw, ph) = (seen.w * k, seen.h * k)
-    // Smaller than the window, it is in the middle.
-    (if pw <= w { (w - pw) / 2.0 } else { std.num.clamp(s.x, w - pw, 0.0) }, if ph <= h { (h - ph) / 2.0 } else { std.num.clamp(s.y, h - ph, 0.0) }, k)
+    let (w, h) = app.sheet_room()
+    s.view.place(seen.w, seen.h, w, h, 1.0)
 }
 
 /// What is at a place of the area stays there.
 priv fn App.zoom_at(mut app: App, x: f32, y: f32, by: f32) {
-    let (left, top, k) = app.studio_place()
-    let next = std.num.clamp(k * by, 0.05, 8.0)
-    // Not past the real size, without stopping there.
-    if (k < 0.999 && next > 1.0) || (k > 1.001 && next < 1.0) { next = 1.0 }
-    app.studio.zoom = next
-    app.studio.x = x - (x - left) / k * next
-    app.studio.y = y - (y - top) / k * next
-    let (a, b, _) = app.studio_place()
-    app.studio.x = a
-    app.studio.y = b
+    let seen = app.studio.seen()
+    let (w, h) = app.sheet_room()
+    app.studio.view.zoom_at(seen.w, seen.h, w, h, 1.0, x, y, by)
 }
 
 /// In the pixels of the picture, so that what is drawn looks alike on all of them.
@@ -197,7 +183,7 @@ priv fn App.write_words(mut app: App) { app.studio.typing = true; app.focus = .S
 
 pub fn App.draw_command(mut app: App, what: DrawCommand) needs { std.sys.Fs, Metrics } {
     if !app.studio.open { return }
-    let (w, h) = (app.width, app.height - STUDIO_BAR)
+    let (w, h) = app.sheet_room()
     if what != .Enter && !(what is .Color(_)) && !(what is .Thick(_)) && app.studio.typing { app.end_words(); if what == .Escape { return } }
     match what {
         .Tool(tool) => app.studio.take_tool(tool)
@@ -231,7 +217,7 @@ pub fn App.draw_command(mut app: App, what: DrawCommand) needs { std.sys.Fs, Met
             let last = if what == .Undo { try app.studio.undo.pop() } else { try app.studio.redo.pop() }
             if move last is .Ok(then) {
                 let now = app.studio.drawing.sketch()
-                if now.crop != then.crop { app.studio.zoom = 0.0 }
+                if now.crop != then.crop { app.studio.view.zoom = 0.0 }
                 app.studio.drawing.crop = then.crop
                 app.studio.drawing.drawn = then.drawn.clone()
                 if what == .Undo { app.studio.redo.push(move now) } else { app.studio.undo.push(move now) }
@@ -240,7 +226,7 @@ pub fn App.draw_command(mut app: App, what: DrawCommand) needs { std.sys.Fs, Met
         }
         .Larger => app.zoom_at(w / 2.0, h / 2.0, 1.25)
         .Smaller => app.zoom_at(w / 2.0, h / 2.0, 0.8)
-        .Whole => app.studio.zoom = 0.0
+        .Whole => app.studio.view.zoom = 0.0
         .Enter => { if app.studio.typing { app.end_words() } else if app.studio.tool == .Crop { app.studio.take_tool(.Choose) } }
         .Escape if app.studio.tool == .Crop => app.studio.take_tool(.Choose)
         .Escape | .Done => { let _ = app.close_studio(); return }
@@ -250,7 +236,7 @@ pub fn App.draw_command(mut app: App, what: DrawCommand) needs { std.sys.Fs, Met
 
 /// All of the picture is seen to crop it, and only that part after it.
 priv fn Studio.take_tool(mut s: Studio, tool: Tool) {
-    if (tool == .Crop) != (s.tool == .Crop) { s.zoom = 0.0 }
+    if (tool == .Crop) != (s.tool == .Crop) { s.view.zoom = 0.0 }
     s.tool = tool
     s.chosen = .None
 }
@@ -299,7 +285,7 @@ pub fn App.on_studio(mut app: App, e: ui.InputEvent) needs { std.sys.Fs, Metrics
             if tool == .Words { app.studio.tool = .Choose; app.measure_words(); app.write_words() } else { app.studio.hold = .Handle(1) }
         }
         .Move => match app.studio.hold {
-            .Pan { x: from_x, y: from_y } => { app.studio.zoom = k; app.studio.x = left + e.x - from_x; app.studio.y = top + e.y - from_y; app.studio.hold = .Pan { x: e.x, y: e.y } }
+            .Pan { x: from_x, y: from_y } => { app.studio.view = Viewer { zoom: k, x: left + e.x - from_x, y: top + e.y - from_y }; app.studio.hold = .Pan { x: e.x, y: e.y } }
             .Thing { x: from_x, y: from_y } => if app.studio.chosen is .Some(i) {
                 let (dx, dy) = (x - from_x, y - from_y)
                 let d = app.studio.drawing.drawn[i].clone()
@@ -325,12 +311,9 @@ pub fn App.on_studio(mut app: App, e: ui.InputEvent) needs { std.sys.Fs, Metrics
         }
         .Wheel { dx, dy, .. } => {
             if e.mods.cmd { app.zoom_at(e.x, e.y, if dy < 0.0 { 1.15 } else { 1.0 / 1.15 }); return }
-            app.studio.zoom = k
-            app.studio.x = left - (if e.mods.shift { dy } else { dx })
-            app.studio.y = top - (if e.mods.shift { dx } else { dy })
+            app.studio.view = Viewer { zoom: k, x: left - (if e.mods.shift { dy } else { dx }), y: top - (if e.mods.shift { dx } else { dy }) }
             let (a, b, _) = app.studio_place()
-            app.studio.x = a
-            app.studio.y = b
+            app.studio.view = Viewer { zoom: k, x: a, y: b }
         }
         .Key { key: .Delete, .. } | .Key { key: .Backspace, .. } => app.draw_command(.Delete)
         .Leave => app.cursor = .Default

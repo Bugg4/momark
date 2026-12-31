@@ -352,7 +352,8 @@ priv fn compose_source(mut set: Setter, s: str, look: Look, move old: Page) -> P
             laid = std.mem.replace(mut old.laids[i], Laid {})
             shift(mut laid, at)
         } else {
-            let line = color_source(s, Span { from: at, to: end }, kind == 1)
+            // What is not Markdown has no marks to tell apart.
+            let line: Vec<(Span, Ink)> = if look.raw { [(Span { from: at, to: end }, .Text)] } else { color_source(s, Span { from: at, to: end }, kind == 1) }
             laid.h = lay_source(mut set, mut laid, s, line, at, end, size, look.width)
             let text = "$number"
             let w = set.fonts.width(text, size * 0.85, MONO)

@@ -4,14 +4,14 @@ namespace momark
 priv fn rect(x: f32, y: f32, w: f32, h: f32) -> ui.Rect { ui.Rect { x, y, w, h } }
 
 /// A word where it belongs: `y` is the line that letters stand on.
-priv fn put(app: App, mut v: ui.View<Msg>, f: Frag, x: f32, y: f32) {
+pub fn put(app: App, mut v: ui.View<Msg>, f: Frag, x: f32, y: f32) {
     if f.text.is_empty() || f.kind == .Space || f.formula > 0 { return }
     let (up, down) = app.heights_of(f.size, f.face)
     let _ = v.paint_text(f.text, ui.PaintText { at: rect(x, y - up, f.w + 40.0, up + down), color: app.ink(f.ink), font: ui.Font.sized(f.size, f.face) })
 }
 
 /// A formula: its letters one by one, each where the layout says.
-priv fn put_formula(app: App, mut v: ui.View<Msg>, f: momark.math.Formula, x: f32, y: f32, k: f32, ink: Ink) {
+pub fn put_formula(app: App, mut v: ui.View<Msg>, f: momark.math.Formula, x: f32, y: f32, k: f32, ink: Ink) {
     for i in f.shape.ink {
         let color = if i.colored { ui.Color.from_rgb(i.color, 1.0) } else { app.ink(ink) }
         if i.c == 0 {
@@ -35,7 +35,7 @@ priv fn put_formula(app: App, mut v: ui.View<Msg>, f: momark.math.Formula, x: f3
 priv fn tint(t: momark.diagram.Tint) -> ui.Color { ui.Color.from_rgb(t.rgb, t.alpha) }
 
 /// Its layers one above the other: see `Drawing.arrange`.
-priv fn draw_diagram(app: App, mut v: ui.View<Msg>, key: u64, d: momark.diagram.Drawing, x: f32, y: f32, k: f32) {
+pub fn draw_diagram(app: App, mut v: ui.View<Msg>, key: u64, d: momark.diagram.Drawing, x: f32, y: f32, k: f32) {
     let (w, h) = (d.w * k, d.h * k)
     let whole = ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }
     placed(mut v, key, x, y, w, h) { mut v => v.stack("diagram", whole) { mut v =>
@@ -231,7 +231,7 @@ priv fn paint_block(app: App, mut v: ui.View<Msg>, i: u64, x: f32, y: f32) {
         let (up, down) = app.heights_of(g.size, g.face)
         let _ = v.paint_text(g.text, ui.PaintText { at: rect(x + g.x, y + g.y - up, g.w + 40.0, up + down), color: ink, font: ui.Font.sized(g.size, g.face) })
     } }
-    if app.caret is .Some(c) && c.laid == i && app.page_focus && blink_half(app.now, app.blink_from) == 0 {
+    if app.caret is .Some(c) && c.laid == i && app.page_focus && !app.bench.open && blink_half(app.now, app.blink_from) == 0 {
         let _ = v.paint_rect(ui.PaintRect { at: rect(x + c.x - 0.75, y + c.y, 1.5, c.h), fill: app.ink(.Text) })
     }
     if own && l.lines.len() == 1 && l.frags.is_empty() && app.tab().blank() && !e.source && !app.zen && e.text.is_empty() {

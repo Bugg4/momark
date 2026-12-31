@@ -22,7 +22,8 @@ const PHOTO = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAZAAAADICAIAAABJdyC1AAACBUlEQ
 const LARGER = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAyAAAAGQCAIAAADZR5NjAAAF60lEQVR42u3WMQ0AAAgEsdeJMDQhCw0kjE2q4KbLdAEA8CgSAAAYLAAAgwUAYLAAADBYAAAGCwDAYAEAYLAAAAwWAIDBAgDAYAEAGCwAAIMFAGCwAAAwWAAABgsAwGABAGCwAAAMFgCAwQIAwGABABgsAACDBQCAwQIAMFgAAAYLAMBgAQBgsAAADBYAgMECAMBgAQAYLAAAgwUAgMECADBYAAAGCwAAgwUAYLAAAAwWAIDBAgDAYAEAGCwAAIMFAIDBAgAwWAAABgsAAIMFAGCwAAAMFgAABgsAwGABABgsAACDBQCAwQIAMFgAAAYLAACDBQBgsAAADBYAAAYLAMBgAQAYLAAAgwUAgMECADBYAAAGCwAAgwUAYLAAAAwWAAAGCwDAYAEAGCwAAAwWAIDBAgAwWAAABgsAAIMFAGCwAAAMFgAABgsAwGABABgsAAAMFgCAwQIAMFgAABgsAACDBQBgsAAADBYAAAYLAMBgAQAYLAAADBYAgMECADBYAAAYLAAAgwUAYLAAADBYAAAGCwDAYAEAGCwAAAwWAIDBAgAwWAAAGCwAAIMFAGCwAAAwWAAABgsAwGABABgsAAAMFgCAwQIAMFgAABgsAACDBQBgsAAAMFgAAAYLAMBgAQBgsAAADBYAgMECADBYAAAYLAAAgwUAYLAAADBYAAAGCwDAYAEAYLAAAAwWAIDBAgDAYAEAGCwAAIMFAGCwAAAwWAAABgsAwGABAGCwAAAMFgCAwQIAwGABABgsAACDBQCAwQIAMFgAAAYLAMBgAQBgsAAADBYAgMECAMBgAQAYLAAAgwUAgMECADBYAAAGCwDAYKkAAGCwAAAMFgCAwQIAwGABABgsAACDBQCAwQIAMFgAAAYLAACDBQBgsAAADBYAgMECAMBgAQAYLAAAgwUAgMECADBYAAAGCwAAgwUAYLAAAAwWAAAGCwDAYAEAGCwAAIMFAIDBAgAwWAAABgsAAIMFAGCwAAAMFgAABgsAwGABABgsAAAMFgCAwQIAMFgAAAYLAACDBQBgsAAADBYAAAYLAMBgAQAYLAAADBYAgMECADBYAAAGSwUAAIMFAGCwAAAMFgAABgsAwGABABgsAAAMFgCAwQIAMFgAABgsAACDBQBgsAAADBYAAAYLAMBgAQAYLAAADBYAgMECADBYAAAYLAAAgwUAYLAAADBYAAAGCwDAYAEAGCwAAAwWAIDBAgAwWAAAGCwAAIMFAGCwAAAwWAAABgsAwGABAGCwAAAMFgCAwQIAMFgAABgsAACDBQBgsAAAMFgAAAYLAMBgAQBgsAAADBYAgMECADBYEgAAGCwAAIMFAGCwAAAwWAAABgsAwGABAGCwAAAMFgCAwQIAwGABABgsAACDBQBgsAAAMFgAAAYLAMBgAQBgsAAADBYAgMECAMBgAQAYLAAAgwUAgMECADBYAAAGCwDAYAEAYLAAAAwWAIDBAgDAYAEAGCwAAIMFAIDBAgAwWAAABgsAAIMFAGCwAAAMFgCAwQIAwGABABgsAACDBQCAwQIAMFgAAAYLAACDBQBgsAAADBYAAAYLAMBgAQAYLAAAgwUAgMECADBYAAAGCwAAgwUAYLAAAAwWAAAGCwDAYAEAGCwAAIMFAIDBAgAwWAAABgsAAIMFAGCwAAAMFgAABgsAwGABABgsAAAMFgCAwQIAMFgAAAYLAACDBQBgsAAADBYAAAYLAMBgAQAYLAAADBYAgMECADBYAAAYLAAAgwUAYLAAAAwWAAAGCwDAYAEAGCwAAAwWAIDBAgAwWAAAGCwAAIMFAGCwAAAwWAAABgsAwGABABgsAAAMFgCAwQIAMFgAABgsAACDBQBgsAAAMFgAAAYLAMBgAQAYLAAADBYAgMECADBYAAAYLAAAgwUAYLAAADBYAAAGCwDAYAEAYLAAAAwWAIDBAgAwWAAAGCwAAIMFAGCwAAAwWAAABgsAwGABAGCwAAAMFgCAwQIAwGABABgsAACDBQBgsAAAMFgAAAYLAMBgAQBwsTCm7d3HMTMnAAAAAElFTkSuQmCC', 'base64')
 const TALLER = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAMgAAAGQCAIAAABkkLjnAAACz0lEQVR42u3SQQkAAAgEwctpMDMZyxKCn4FJsGxqGs5FAoyFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2NhLBUwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxsJYKmAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMhbEkwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBbGUgFjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXG4sMCZ4c7eA2ki64AAAAASUVORK5CYII=', 'base64')
 const PHOTOS = { 'a.md': '![x](foto.png)\n', 'foto.png': PHOTO }
-const ARROW = 'wait 30\ndouble 500 220\nwait 60\nclick 63 26\nwait 20\ndrag 480 400 600 450\nwait 30\n'
+const DRAWN_PIE = 'prima\n\n```mermaid\npie\n    "Casa" : 50\n    "Cibo" : 30\n```\n\ndopo\n'
+const ARROW = 'wait 30\ndouble 500 220\nwait 60\nclick 125 66\nwait 20\ndrag 480 400 600 450\nwait 30\n'
 // The photo is shown at its size in the middle of a window of 1240 by 800.
 const DRAWN = /<path d="M60 74L180 124M/
 const SLOWLY = (...places) => places.map(([x, y], i) => `move ${x} ${y}\nwait 20\n${i ? '' : `down ${x} ${y}\nwait 20\n`}`).join('')
@@ -125,10 +126,23 @@ const cases = {
     steps: 'wait 60\nkey Ctrl+End\ntype Fine', files: { 'a.md': (found) => found.includes('justify') },
   },
   'a formula of its own, with two dollars and Enter': { steps: 'type $$\nkey Enter\ntype a^2\nkey Enter\ntype +b\nkey Enter Enter Enter\ntype dopo', text: '$$\na^2\n+b\n$$\n\ndopo', loose: true },
-  'a diagram to start from, and its text is changed': {
-    steps: 'type prima\nkey Enter\ndo diagram\nwait 20\ntype \nkey Enter\ntype C --> D\nkey Enter Enter Enter\ntype dopo', loose: true,
-    text: 'prima\n\n```mermaid\nflowchart TD\n    A[Inizio] --> B{Va bene?}\n    B -->|S\xc3\xac| C[Fine]\n    B -->|No| A\nC --> D\n```\n\ndopo',
+  'a diagram to start from is changed on its sheet, and is one step to undo': {
+    steps: 'type prima\nkey Enter\ndo diagram\nwait 20\ntype \nkey Enter\ntype C --> D\nkey Escape\nwait 20\ntype dopo', loose: true,
+    text: 'prima\n\n```mermaid\nflowchart TD\n    A[Inizio] --> B{Va bene?}\n    B -->|S\xc3\xac| C[Fine]\n    B -->|No| A\n    C --> D\n```\n\ndopo',
   },
+  'the sheet of a diagram undoes, chooses and cuts by itself': {
+    start: { 'a.md': DRAWN_PIE }, steps: 'wait 40\nclick 620 400\nwait 30\ntype 0\nkey Ctrl+z\nkey Up End\ntype 9\nkey Shift+Home\nkey Ctrl+x\nkey Ctrl+v\nwait 20\nkey Ctrl+Enter\nwait 20\nkey Ctrl+s',
+    files: { 'a.md': DRAWN_PIE.replace('50', '509') },
+  },
+  'a diagram that is not changed stays as it was written': { start: { 'a.md': DRAWN_PIE }, steps: 'wait 40\nclick 620 400\nwait 30\nclick 20 400\nwait 20\nkey Ctrl+Home\ntype X\nkey Ctrl+s', files: { 'a.md': `X${DRAWN_PIE}` } },
+  'a formula in a quote is changed on its sheet': {
+    start: { 'a.md': '> uno\n>\n> $$\n> x\n> $$\n' }, steps: 'wait 40\nkey Ctrl+Home\ndo apart\nwait 20\ndo formulas\nkey Escape\nwait 20\nkey Down Down\ndo apart\nwait 20\ntype +1\nkey Enter\ntype +2\nkey Escape\nwait 20\nkey Ctrl+s',
+    files: { 'a.md': '> uno\n>\n> $$\n> x+1\n> +2\n> $$\n' },
+  },
+  'a formula of the line is changed on its sheet': {
+    start: { 'a.md': 'sia $x$ qui\n' }, steps: 'wait 40\nkey Home Right Right Right Right Right\ndo apart\nwait 20\ntype ^2\nkey Enter\ntype + 1\nkey Escape\nwait 20\nkey Ctrl+s', files: { 'a.md': 'sia $x^2 + 1$ qui\n' },
+  },
+  'a new formula that is left empty goes away': { steps: 'type prima\nkey Enter\ndo formulas\nwait 20\nkey Escape\nwait 20\ntype dopo', text: 'prima\n\ndopo', loose: true },
   'a formula in the line, from its key, and around what is selected': {
     steps: 'type sia \ndo formula\ntype x^2\nkey Right\ntype  e y\nkey Shift+Left\ndo formula\nkey End\ntype .', text: 'sia $x^2$ e $y$.',
   },
@@ -234,7 +248,7 @@ const cases = {
     files: { 'a.md': '![x](foto.svg)\n', 'foto.svg': (text) => DRAWN.test(text) && text.includes(PHOTO.toString('base64')), 'foto.png': (text) => text === PHOTO.toString('latin1') },
   },
   'and can be moved, and changed, later': {
-    start: PHOTOS, steps: `${ARROW}key Escape\nwait 60\nwait 60\ndouble 500 220\nwait 60\ndrag 540 425 560 435\nwait 20\ndrag 620 460 720 400\nwait 20\nclick 337 26\nwait 20\nkey Escape`,
+    start: PHOTOS, steps: `${ARROW}key Escape\nwait 60\nwait 60\ndouble 500 220\nwait 60\ndrag 540 425 560 435\nwait 20\ndrag 620 460 720 400\nwait 20\nclick 399 66\nwait 20\nkey Escape`,
     files: { 'foto.svg': (text) => /<path d="M80 84L300 74M.*stroke="#1d6fe0"/.test(text) && text.split('<path').length === 2 },
   },
   'or undone, and then nothing is written': { start: PHOTOS, steps: `${ARROW}key Ctrl+z\nwait 20\nkey Escape\nwait 30\nkey Ctrl+s`, files: { 'a.md': PHOTOS['a.md'], 'foto.svg': null } },
@@ -242,7 +256,7 @@ const cases = {
     start: PHOTOS, steps: `${ARROW}key Escape\nwait 60\nwait 60\ndouble 500 220\nwait 60\nclick 540 425\nwait 20\nkey Del\nwait 20\nkey Escape\nwait 30\nkey Ctrl+s`, files: { 'a.md': PHOTOS['a.md'] },
   },
   'words on a photo': {
-    start: PHOTOS, steps: `wait 30\ndouble 500 220\nwait 60\nclick 168 26\nwait 20\nclick 500 400\nwait 30\ntype è <qui>\nkey Enter\nwait 20\nkey Escape`,
+    start: PHOTOS, steps: `wait 30\ndouble 500 220\nwait 60\nclick 230 66\nwait 20\nclick 500 400\nwait 30\ntype è <qui>\nkey Enter\nwait 20\nkey Escape`,
     files: { 'foto.svg': (text) => />Ã¨ &#60;qui&#62;<\/text>/.test(text) },
   },
   'the other files of the folder are not written over': { start: { ...PHOTOS, 'foto.svg': 'mio' }, steps: `${ARROW}key Escape\nwait 30\nkey Ctrl+s`, files: { 'a.md': '![x](foto-2.svg)\n', 'foto.svg': 'mio' } },
@@ -259,18 +273,18 @@ const cases = {
     files: { 'foto.svg': (text) => text.includes('viewBox="0 0 200 400"') && text.includes(TALLER.toString('base64')) },
   },
   'a photo is cropped, and nothing of it is lost': {
-    start: PHOTOS, steps: `${ARROW}click 203 26\nwait 20\ndrag 420 326 520 376\nwait 20\nkey Escape\nwait 20\nkey Escape\nwait 30\nkey Ctrl+s`,
+    start: PHOTOS, steps: `${ARROW}click 265 66\nwait 20\ndrag 420 326 520 376\nwait 20\nkey Escape\nwait 20\nkey Escape\nwait 30\nkey Ctrl+s`,
     files: { 'a.md': '![x](foto.svg)\n', 'foto.svg': (text) => text.includes('width="300" height="150" viewBox="100 50 300 150"') && DRAWN.test(text) && text.includes(PHOTO.toString('base64')) },
   },
   'drawings on a cropped photo are where they are seen': {
-    start: PHOTOS, steps: `wait 30\ndouble 500 220\nwait 60\nclick 203 26\nwait 20\ndrag 420 326 520 376\nwait 20\nkey Enter\nwait 20\nclick 63 26\nwait 20\ndrag 480 361 580 411\nwait 20\nkey Escape`,
+    start: PHOTOS, steps: `wait 30\ndouble 500 220\nwait 60\nclick 265 66\nwait 20\ndrag 420 326 520 376\nwait 20\nkey Enter\nwait 20\nclick 125 66\nwait 20\ndrag 480 361 580 411\nwait 20\nkey Escape`,
     files: { 'foto.svg': (text) => text.includes('<path d="M110 60L210 110M') },
   },
   'without the crop the photo is back': {
-    start: PHOTOS, steps: `wait 30\ndouble 500 220\nwait 60\nclick 203 26\nwait 20\ndrag 420 326 520 376\nwait 20\nkey Escape Escape\nwait 60\nwait 60\ndouble 500 220\nwait 60\nclick 203 26\nwait 20\nclick 280 26\nwait 20\nkey Escape Escape\nwait 30\nkey Ctrl+s`,
+    start: PHOTOS, steps: `wait 30\ndouble 500 220\nwait 60\nclick 265 66\nwait 20\ndrag 420 326 520 376\nwait 20\nkey Escape Escape\nwait 60\nwait 60\ndouble 500 220\nwait 60\nclick 265 66\nwait 20\nclick 342 66\nwait 20\nkey Escape Escape\nwait 30\nkey Ctrl+s`,
     files: { 'a.md': PHOTOS['a.md'] },
   },
-  'a crop is undone': { start: PHOTOS, steps: `wait 30\ndouble 500 220\nwait 60\nclick 203 26\nwait 20\ndrag 420 326 520 376\nwait 20\nkey Ctrl+z\nwait 20\nkey Escape Escape\nwait 30`, files: { 'foto.svg': null } },
+  'a crop is undone': { start: PHOTOS, steps: `wait 30\ndouble 500 220\nwait 60\nclick 265 66\nwait 20\ndrag 420 326 520 376\nwait 20\nkey Ctrl+z\nwait 20\nkey Escape Escape\nwait 30`, files: { 'foto.svg': null } },
   'the folder of an imported file is shown': {
     start: { 'a.md': '!include [C](parti/c.md)\n', 'parti/c.md': '# C\n' }, steps: 'wait 30\npartmenu 1 1000 180\nwait 30\nclick 1030 226\nwait 200', called: /^xdg-open .*\/parti\n$/,
   },

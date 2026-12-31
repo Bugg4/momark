@@ -169,6 +169,7 @@ pub fn App.context_menu(mut app: App, x: f32, y: f32, laid: Option<u64>, frag: O
             }
             if frag is .Some(k) {
                 let f = l.frags[k]
+                if f.formula > 0 || f.diagram > 0 { items.push(item(app.t(.ApartEdit), "", .EditApart(if f.kind == .Math { f.from } else { b.span.from }))) }
                 if f.kind == .Image {
                     items.push(item(app.t(.DrawOn), "", .DrawOn(f.from)))
                     items.push(item(app.t(.ImageShow), "", .ShowPicture(f.from)))

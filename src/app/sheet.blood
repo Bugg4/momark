@@ -1,0 +1,62 @@
+/// A sheet over the page, for what is edited apart: pictures, formulas, diagrams. The page stays in sight around it, to
+/// tell that this is only a piece of it. What is on it can be moved and seen larger: see `Viewer`.
+namespace momark
+
+pub const SHEET_BAR: f32 = 52.0
+/// What is left on each side, as a part of the window.
+pub const SHEET_MARGIN: f32 = 0.05
+
+pub fn App.sheet_w(app: App) -> f32 { app.width * (1.0 - SHEET_MARGIN * 2.0) }
+pub fn App.sheet_h(app: App) -> f32 { app.height * (1.0 - SHEET_MARGIN * 2.0) }
+/// The room under its bar.
+pub fn App.sheet_room(app: App) -> (f32, f32) { (app.sheet_w(), app.sheet_h() - SHEET_BAR) }
+
+/// How large something is seen, and where its corner is.
+@derive(Copy, Eq)
+pub struct Viewer {
+    /// Points for each of its own; 0 to see all of it.
+    pub zoom: f32 = 0.0
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    /// It can be moved about also when it is smaller than its room.
+    pub loose: bool = false
+}
+
+/// Where something of a size goes in a room, and how large. `most` is for when all of it is seen.
+pub fn Viewer.place(v: Viewer, w: f32, h: f32, room_w: f32, room_h: f32, most: f32) -> (f32, f32, f32) {
+    let k = if v.zoom > 0.0 { v.zoom } else { std.num.clamp(std.num.min((room_w - 40.0) / w, (room_h - 40.0) / h), 0.01, most) }
+    let (pw, ph) = (w * k, h * k)
+    if v.loose && v.zoom > 0.0 {
+        // A piece of it always stays.
+        let (a, b) = (std.num.min(60.0, pw), std.num.min(60.0, ph))
+        return (std.num.clamp(v.x, a - pw, std.num.max(room_w - a, a - pw)), std.num.clamp(v.y, b - ph, std.num.max(room_h - b, b - ph)), k)
+    }
+    (if pw <= room_w { (room_w - pw) / 2.0 } else { std.num.clamp(v.x, room_w - pw, 0.0) }, if ph <= room_h { (room_h - ph) / 2.0 } else { std.num.clamp(v.y, room_h - ph, 0.0) }, k)
+}
+
+/// What is at a place of the room stays there.
+pub fn Viewer.zoom_at(mut v: Viewer, w: f32, h: f32, room_w: f32, room_h: f32, most: f32, x: f32, y: f32, by: f32) {
+    let (left, top, k) = v.place(w, h, room_w, room_h, most)
+    let next = std.num.clamp(k * by, 0.05, 8.0)
+    // Not past the real size, without stopping there.
+    if (k < 0.999 && next > 1.0) || (k > 1.001 && next < 1.0) { next = 1.0 }
+    v.zoom = next
+    v.x = x - (x - left) / k * next
+    v.y = y - (y - top) / k * next
+    let (a, b, _) = v.place(w, h, room_w, room_h, most)
+    v.x = a
+    v.y = b
+}
+
+/// The page behind is darker; a click on it is for those who are done.
+pub fn draw_sheet_over(app: App, mut v: ui.View<Msg>, done: Command, body: |mut ui.View<Msg>| -> ()) {
+    let (x, y, w, h) = (app.width * SHEET_MARGIN, app.height * SHEET_MARGIN, app.sheet_w(), app.sheet_h())
+    v.col("over", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(app.ink(.Shade)), pad: ui.Insets { left: x, top: y, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+        v.on_click(.Do(done.clone()))
+        v.col("sheet", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(app.ink(.Desk)), radius: 10.0, clip_children: true }) }) { mut v =>
+            // What is on it does not close it.
+            v.on_click(.Do(.None))
+            body(mut v)
+        }
+    }
+}

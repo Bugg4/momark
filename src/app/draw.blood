@@ -72,6 +72,7 @@ pub fn draw(app: App, mut v: ui.View<Msg>) {
             if app.terminal.open && !app.zen { draw_terminal(app, mut v) }
         }
         if app.studio.open { draw_studio(app, mut v) }
+        if app.bench.open { draw_bench(app, mut v) }
         if app.dialog != .None { draw_dialog(app, mut v) }
         if app.menu is .Some(menu) { draw_menu(app, mut v, menu) }
         if !app.notice.is_empty() { draw_notice(app, mut v) }
@@ -387,7 +388,7 @@ priv fn draw_notice(app: App, mut v: ui.View<Msg>) {
 priv fn shortcuts(app: App, mut v: ui.View<Msg>) {
     let ctrl = ui.Mods { cmd: true }
     let both = ui.Mods { cmd: true, shift: true }
-    if app.menu.is_some() || app.dialog != .None || app.studio.open { return }
+    if app.menu.is_some() || app.dialog != .None || app.studio.open || app.bench.open { return }
     if app.finding {
         v.key(.Escape, ui.Mods {}, .Do(.FindClose))
         v.key(.Enter, ui.Mods {}, .Do(.FindNext))

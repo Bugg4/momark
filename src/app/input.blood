@@ -6,6 +6,11 @@ pub enum Msg {
     Page(ui.InputEvent)
     Term(ui.InputEvent)
     Studio(ui.InputEvent)
+    /// The source on a sheet, how it looks, and the line between them.
+    BenchText(ui.InputEvent)
+    BenchView(ui.InputEvent)
+    Split(bool)
+    SplitTo { x: f32, done: bool }
     Do(Command)
     Typed { field: FieldId, text: str }
     EntryMenu { x: f32, y: f32, entry: u64 }
@@ -44,8 +49,10 @@ pub fn App.under(app: App, px: f32, py: f32) -> Option<Under> {
         if l.wide > 0.0 && (x < 0.0 || x > width) { return .Some(move out) }
         for k in 0..l.frags.len() {
             let f = l.frags[k]
-            let top = if f.kind == .Image { f.y - f.height } else { f.y - f.size * 1.2 }
-            if out.x >= f.x - 1.0 && out.x <= f.x + f.w + 1.0 && out.y >= top && out.y <= f.y + f.size * 0.45 {
+            let drawn = f.formula > 0 || f.diagram > 0
+            let top = if f.kind == .Image || drawn { f.y - f.height } else { f.y - f.size * 1.2 }
+            let bottom = if drawn && e.whole.parts[l.part].blocks[l.block].kind == .Code { l.h } else { f.y + f.size * 0.45 }
+            if out.x >= f.x - 1.0 && out.x <= f.x + f.w + 1.0 && out.y >= top && out.y <= bottom {
                 out.frag = .Some(k)
                 out.action = f.action
                 return .Some(move out)
@@ -273,6 +280,11 @@ priv fn App.press(mut app: App, x: f32, y: f32, clicks: u32, mods: ui.Mods, left
                 app.follow_note(part, text, false)
                 return
             }
+            if (f.formula > 0 || f.diagram > 0) && !app.zen && !mods.shift && part == app.editor().at {
+                let at = if f.kind == .Math { f.from } else { app.editor().main().blocks[block].span.from }
+                app.open_bench(at)
+                return
+            }
             if f.link > 0 && (mods.cmd || app.zen) { app.open_link_of(u.laid, k); return }
             if f.kind == .Image && app.zen { return }
             if f.kind == .Image && !mods.shift {
@@ -450,6 +462,7 @@ priv fn App.point_on(mut app: App, x: f32, y: f32) {
             for k in 0..p.blocks.len() { if p.blocks[k].lines.len() > 0 && p.note_name(k) == label { hint = plain_text(joined(p.text, p.blocks[k], " ")) } }
             app.hint = move hint
         }
+        if app.editor().page.laids[u.laid].frags[k].formula > 0 || app.editor().page.laids[u.laid].frags[k].diagram > 0 { app.cursor = .Pointer; app.hint = app.t(.ApartHint) }
         if link > 0 { if app.ctrl { app.cursor = .Pointer }; app.hint = app.t(.LinkHint) }
     }
     if kind == .Open { return }
@@ -476,7 +489,7 @@ priv fn App.right_button(mut app: App, x: f32, y: f32) needs { Metrics } {
     }
     let again = app.under(x, y)
     let (laid, frag): (Option<u64>, Option<u64>) = match again { .Some(u) => (.Some(u.laid), u.frag), .None => (.None, .None) }
-    app.context_menu(app.left_w() + x, TOP + y, laid, frag)
+    app.context_menu(app.left_w() + x, app.top() + y, laid, frag)
 }
 
 /// Recent documents that are not open now, for an empty page.

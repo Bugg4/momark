@@ -2,6 +2,7 @@
 namespace momark
 
 pub fn App.prepare(mut app: App) needs { Metrics } {
+    if app.bench.open && !app.bench.inside { app.prepare_bench() }
     app.refresh()
     let i = app.active
     let caret: Option<Mark> = .None

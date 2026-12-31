@@ -1,0 +1,182 @@
+/// Formulas and diagrams on a sheet of their own: their source on one side, how they look on the other. The source is
+/// in an editor like that of a tab, which takes the place of the active one while something is done to it: so keys, mouse
+/// and commands are the same. See `App.enter_bench`.
+namespace momark
+
+@derive(Copy, Eq)
+pub enum BenchCommand { Larger, Smaller, Whole, Done }
+
+pub struct Bench {
+    pub open: bool = false
+    /// What it is, and where in the part of the document that is written in.
+    pub diagram: bool = false
+    pub place: Apart = Apart {}
+    /// It was just put in the document: left empty, it goes away.
+    pub fresh: bool = false
+    pub tab: Option<Tab> = .None
+    pub inside: bool = false
+    pub back: u64 = 0
+    pub caret: Option<Mark> = .None
+    pub chosen: Vec<Mark> = []
+    /// The source that is shown now. When something is wrong what is seen is the last that was good.
+    pub seen: Option<str> = .None
+    pub wrong: str = ""
+    pub drawing: Seen = Seen {}
+    pub view: Viewer = Viewer { loose: true }
+    pub hold: Option<(f32, f32)> = .None
+}
+
+/// One of the two.
+pub struct Seen { pub diagram: Option<momark.diagram.Drawing> = .None, pub formula: Option<momark.math.Formula> = .None }
+
+/// Where the source starts, after the numbers of its lines.
+pub const BENCH_NUMBERS: f32 = 52.0
+pub const SPLIT_W: f32 = 9.0
+/// How large formulas are at 100%.
+pub const BENCH_LETTERS: f32 = 24.0
+pub fn bench_id() -> ui.Id { ui.key(ROOT).child("over").child("sheet").child("panes").child("source") }
+
+/// How wide the source is.
+pub fn App.bench_left(app: App) -> f32 { let w = app.sheet_w(); std.num.clamp(w * app.session.split, 180.0, std.num.max(w - 180.0, 180.0)) }
+pub fn App.bench_room(app: App) -> (f32, f32) { (app.sheet_w() - app.bench_left() - SPLIT_W, app.sheet_h() - SHEET_BAR) }
+
+/// The size of what is seen, before it is made larger.
+pub fn Seen.size(d: Seen) -> (f32, f32) {
+    if d.diagram is .Some(own) { return (own.w, own.h) }
+    if d.formula is .Some(f) { return ((f.shape.w + (if f.has_tag { f.tag.w + 2.0 } else { 0.0 })) * BENCH_LETTERS, (std.num.max(f.shape.h, f.tag.h) + std.num.max(f.shape.d, f.tag.d)) * BENCH_LETTERS) }
+    (1.0, 1.0)
+}
+pub fn App.bench_place(app: App) -> (f32, f32, f32) {
+    let (w, h) = app.bench.drawing.size()
+    let (room_w, room_h) = app.bench_room()
+    app.bench.view.place(std.num.max(w, 1.0), std.num.max(h, 1.0), room_w, room_h, 2.0)
+}
+
+/// The editor of the sheet is the active one until `leave_bench`.
+priv fn App.enter_bench(mut app: App) -> bool {
+    let own = std.mem.replace(mut app.bench.tab, Option<Tab>.None)
+    let .Some(tab) = move own else { return false }
+    app.bench.back = app.active
+    app.bench.inside = true
+    app.tabs.push(move tab)
+    app.active = app.tabs.len() - 1
+    true
+}
+priv fn App.leave_bench(mut app: App) {
+    let own = try app.tabs.pop()
+    if move own is .Ok(tab) { app.bench.tab = .Some(move tab) }
+    app.active = app.bench.back
+    app.bench.inside = false
+}
+
+/// The formula or the diagram at a place of the text.
+pub fn App.open_bench(mut app: App, at: u64, fresh: bool = false) needs { Metrics } {
+    let .Some(place) = app.editor().apart_at(at) else { return }
+    let editor = Editor.open("", place.text)
+    editor.source = true
+    editor.read()
+    let end = place.text.len()
+    editor.go(end, false)
+    app.bench = Bench { open: true, diagram: place.diagram, place: move place, fresh, tab: .Some(Tab { id: 0, editor: move editor }) }
+    app.finding = false
+    app.marks.clear()
+    app.menu = .None
+    app.drag = .None
+    app.hint = ""
+    app.cursor = .Default
+    app.focus = .Some(bench_id())
+    app.blink_from = app.now
+}
+
+/// Close it: what was written goes in the document, all in one change.
+pub fn App.close_bench(mut app: App) {
+    let text = if app.bench.tab is .Some(t) { t.editor.text.clone() } else { "" }
+    let old = std.mem.replace(mut app.bench, Bench {})
+    let i = app.active
+    if old.fresh && is_blank(text) { let _ = app.tabs[i].editor.undo_last() } else if text != old.place.text { app.tabs[i].editor.set_apart(old.place, text) }
+    // After something new one goes on writing.
+    if old.place.block && old.fresh { app.tabs[i].editor.step_off(old.place.from) }
+    app.drag = .None
+    app.menu = .None
+    app.cursor = .Default
+    app.focus = .Some(page_id())
+}
+
+/// Bring what is seen up to date with the source.
+pub fn App.prepare_bench(mut app: App) needs { Metrics } {
+    if !app.enter_bench() { return }
+    app.prepare()
+    app.bench.caret = std.mem.replace(mut app.caret, Option<Mark>.None)
+    app.bench.chosen = std.mem.take(mut app.chosen_in)
+    let text = app.editor().text.clone()
+    app.leave_bench()
+    if app.bench.seen is .Some(s) && s == text { return }
+    app.bench.wrong = ""
+    if is_blank(text) { app.bench.drawing = Seen {} } else if app.bench.diagram {
+        // As wide as on the page.
+        let (_, width) = app.column()
+        let (d, wrong) = app.set.diagram(text, width)
+        if wrong.is_empty() { app.bench.drawing = Seen { diagram: .Some(move d) } } else { app.bench.wrong = move wrong }
+    } else {
+        let (f, wrong) = app.set.formula(text, app.bench.place.large)
+        if wrong.is_empty() { app.bench.drawing = Seen { formula: .Some(move f) } } else { app.bench.wrong = move wrong }
+    }
+    app.bench.seen = .Some(move text)
+}
+
+pub fn App.bench_command(mut app: App, what: BenchCommand) needs { Metrics } {
+    if !app.bench.open { return }
+    let (w, h) = app.bench_room()
+    match what {
+        .Larger => app.zoom_bench(w / 2.0, h / 2.0, 1.25)
+        .Smaller => app.zoom_bench(w / 2.0, h / 2.0, 0.8)
+        .Whole => app.bench.view.zoom = 0.0
+        .Done => { app.close_bench(); app.refresh() }
+    }
+}
+priv fn App.zoom_bench(mut app: App, x: f32, y: f32, by: f32) {
+    let (w, h) = app.bench.drawing.size()
+    let (room_w, room_h) = app.bench_room()
+    app.bench.view.zoom_at(std.num.max(w, 1.0), std.num.max(h, 1.0), room_w, room_h, 2.0, x, y, by)
+}
+
+/// Commands that are for the source while the sheet is open. False for the others.
+pub fn App.run_in_bench(mut app: App, command: Command) -> bool needs { std.sys.Fs, std.sys.Env, std.sys.Process, Chooser, Metrics, ui.WindowHost } {
+    match command {
+        .Undo | .Redo | .Cut | .Copy | .PastePlain | .SelectAll => { if app.enter_bench() { app.menu = .None; app.run(command); app.leave_bench() } }
+        // Only text goes there.
+        .Paste => return app.run_in_bench(.PastePlain)
+        _ => return false
+    }
+    true
+}
+
+pub fn App.on_bench_text(mut app: App, e: ui.InputEvent) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Chooser, Metrics, ui.WindowHost } {
+    if e.kind is .Wheel { .. } && e.mods.cmd { return }
+    if !app.enter_bench() { return }
+    app.on_page(e)
+    app.leave_bench()
+}
+
+pub fn App.on_bench_view(mut app: App, e: ui.InputEvent) {
+    let (left, top, k) = app.bench_place()
+    match e.kind {
+        .Down { button: .Left, clicks } => { if clicks == 2 { app.bench.view.zoom = 0.0 } else { app.bench.hold = .Some((e.x, e.y)) } }
+        .Move => {
+            app.cursor = .Pointer
+            if app.bench.hold is .Some(from) {
+                app.bench.view = Viewer { zoom: k, x: left + e.x - from.0, y: top + e.y - from.1, loose: true }
+                app.bench.hold = .Some((e.x, e.y))
+            }
+        }
+        .Up { .. } | .Cancel => app.bench.hold = .None
+        .Leave => app.cursor = .Default
+        .Wheel { dx, dy, .. } => {
+            if e.mods.cmd { app.zoom_bench(e.x, e.y, if dy < 0.0 { 1.15 } else { 1.0 / 1.15 }); return }
+            app.bench.view = Viewer { zoom: k, x: left - (if e.mods.shift { dy } else { dx }), y: top - (if e.mods.shift { dx } else { dy }), loose: true }
+            let (x, y, _) = app.bench_place()
+            app.bench.view = Viewer { zoom: k, x, y, loose: true }
+        }
+        _ => {}
+    }
+}

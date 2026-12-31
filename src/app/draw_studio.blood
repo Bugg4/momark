@@ -78,7 +78,7 @@ priv fn draw_handle(app: App, mut v: ui.View<Msg>, key: u64, x: f32, y: f32) {
 pub fn draw_studio(app: App, mut v: ui.View<Msg>) {
     let s = app.studio
     let (left, top, k) = app.studio_place()
-    v.col("studio", ui.Box { h: .Fill, style: v.style(ui.Style { overlay: true, bg: .Some(app.ink(.Desk)) }) }) { mut v =>
+    draw_sheet_over(app, mut v, .Draw(.Done)) { mut v =>
         if app.dialog == .None {
             let ctrl = ui.Mods { cmd: true }
             v.key(.Escape, ui.Mods {}, .Do(.Draw(.Escape)))
@@ -89,7 +89,7 @@ pub fn draw_studio(app: App, mut v: ui.View<Msg>) {
             v.key(.Char { ch: 'Z' }, ui.Mods { cmd: true, shift: true }, .Do(.Draw(.Redo)))
         }
         draw_studio_bar(app, mut v, k)
-        let (w, h) = (app.width, app.height - STUDIO_BAR)
+        let (w, h) = app.sheet_room()
         v.stack("area", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(app.ink(.Desk)), clip_children: true }) }) { mut v =>
             let seen = s.seen()
             placed(mut v, 1, left, top, seen.w * k, seen.h * k) { mut v => draw_sheet(app, mut v, s.image, s.drawing.w, s.drawing.h, s.drawing.sketch(), seen, seen.w * k, seen.h * k, if s.typing { s.chosen } else { .None }) }
@@ -125,7 +125,7 @@ pub fn draw_studio(app: App, mut v: ui.View<Msg>) {
 
 priv fn draw_studio_bar(app: App, mut v: ui.View<Msg>, k: f32) {
     let s = app.studio
-    v.row("bar", ui.Box { h: .Fixed { pt: STUDIO_BAR }, align: .Center, gap: 3.0, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(app.ink(.Paper)) }) }) { mut v =>
+    v.row("bar", ui.Box { h: .Fixed { pt: SHEET_BAR }, align: .Center, gap: 3.0, pad: ui.Insets.xy(12.0, 0.0), style: v.style(ui.Style { bg: .Some(app.ink(.Paper)) }) }) { mut v =>
         if s.fixed { write_text(app, mut v, "fixed", app.t(.DrawFixed), 14.0, UI_REGULAR, .Muted) } else {
             let tools: [(Tool, Icon, Say); 6] = [(.Choose, .MousePointer2, .DrawChoose), (.Arrow, .MoveUpRight, .DrawArrow), (.Circle, .Circle, .DrawCircle), (.Highlight, .Highlighter, .DrawHighlight), (.Words, .Type, .DrawWords), (.Crop, .Crop, .DrawCrop)]
             for n in 0..6u64 { tool(app, mut v, "t$n", tools[n].1, app.t(tools[n].2), .Draw(.Tool(tools[n].0)), s.tool == tools[n].0) }
@@ -137,15 +137,7 @@ priv fn draw_studio_bar(app: App, mut v: ui.View<Msg>, k: f32) {
             tool(app, mut v, "delete", .Trash2, app.t(.DrawDelete), .Draw(.Delete), false, s.chosen.is_none())
         }
         v.space()
-        tool(app, mut v, "smaller", .Minus, "${app.t(.ZoomOut)} (Ctrl+-)", .Draw(.Smaller))
-        v.row("percent", ui.Box { w: .Fixed { pt: 48.0 }, justify: .Center }) { mut v => write_text(app, mut v, "text", "${(k * 100.0 + 0.5).to_u64()}%", 13.0, UI_REGULAR, .Muted) }
-        tool(app, mut v, "larger", .Plus, "${app.t(.ZoomIn)} (Ctrl++)", .Draw(.Larger))
-        tool(app, mut v, "whole", .Maximize, "${app.t(.DrawWhole)} (Ctrl+0)", .Draw(.Whole))
-        divider(app, mut v, "d4")
-        v.row("done", ui.Box { w: .Hug, h: .Fixed { pt: 32.0 }, align: .Center, pad: ui.Insets.xy(16.0, 0.0), style: v.style(ui.Style { radius: 6.0, bg: .Some(app.ink(.Accent)) }) }) { mut v =>
-            v.on_click(.Do(.Draw(.Done)))
-            write_text(app, mut v, "text", app.t(.DrawDone), 14.0, UI_REGULAR, .Paper)
-        }
+        draw_sheet_end(app, mut v, k, .Draw(.Smaller), .Draw(.Larger), .Draw(.Whole), .Draw(.Done))
     }
 }
 

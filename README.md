@@ -69,6 +69,9 @@ headings (`upper`, `lower`, `sentence`, `title`, for each level) are only shown,
   whose language is `math`, on their own (Ctrl+Shift+M). The source shows while the cursor is in one.
 - Diagrams: a block of code whose language is `mermaid`. All those of [Mermaid](https://mermaid.js.org), which is in the
   program; some to start from are in the command bar (Ctrl+Space). `examples/novita.md` has many.
+- A click on a formula or a diagram opens it on a sheet over the page: the source on the left, how it looks on the right,
+  to be moved with the mouse and seen larger (Ctrl and the wheel, Ctrl+0 for all of it). The line between the two can be
+  dragged. Esc, Ctrl+Enter or a click outside go back to the page. A double click on a picture opens one to draw on it.
 - Notes, underline (`<ins>`), callouts as on GitHub (`> [!NOTE]`), and tables that scroll sideways or wrap
   (`<!-- momark: fit table -->`).
 - A Word document (`.docx`) that is opened becomes a Markdown copy, with its pictures in `images/`.

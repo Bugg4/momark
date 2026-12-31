@@ -87,6 +87,8 @@ pub struct Session {
     pub autosave: u64 = 1
     pub zoom: i64 = 0
     pub terminal_height: f32 = 260.0
+    /// The part of the sheet that is for the source of a formula or a diagram.
+    pub split: f32 = 0.4
 }
 
 /// Which file the copied text is from, for the other windows. The text itself is not written.

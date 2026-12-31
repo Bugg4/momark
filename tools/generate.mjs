@@ -125,6 +125,8 @@ const OWN_WORDS = {
   note_equations: ['equations with something that is not clear here ({count})', 'equazioni con qualcosa che qui non è chiaro ({count})'],
   formula: ['Formula', 'Formula'],
   formulaBlock: ['Formula on its own line', 'Formula su una riga sua'],
+  apartHint: ['Click to change it', 'Clicca per modificare'],
+  apartEdit: ['Change it on its own…', 'Modifica a parte…'],
   diagramOf: ['Diagram', 'Diagramma'],
   diagramFlow: ['Boxes and arrows', 'Riquadri e frecce'],
   diagramPie: ['Pie chart', 'Grafico a torta'],

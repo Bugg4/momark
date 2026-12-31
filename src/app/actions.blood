@@ -91,6 +91,11 @@ pub fn App.set_settings(mut app: App, settings: DocSettings) {
 /// Run a command.
 pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, std.sys.Process, Chooser, Metrics, ui.WindowHost } {
     if command is .Draw(what) { app.draw_command(what); return }
+    if command is .Bench(what) { app.bench_command(what); return }
+    if app.bench.open && !app.bench.inside && !(command is .Answer(_)) && command != .CloseDialog && command != .None && command != .CloseMenu {
+        if app.run_in_bench(command) { return }
+        app.close_bench()
+    }
     if app.zen && !app.zen_allows(command) { return }
     // Whatever else is wanted, what was drawn is saved first.
     if app.studio.open && !(command is .Answer(_)) && command != .CloseDialog && command != .None && !app.close_studio() { return }
@@ -229,6 +234,7 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
             if !is_external(path) { Chooser.show_file(path) }
         }
         .ShowPart(part) => Chooser.show_file(app.editor().whole.parts[part].path)
+        .EditApart(at) => { app.open_bench(at); follow = false }
         .DrawOn(at) => { app.open_studio(at); follow = false }
         .Split(block) => if block < app.editor().main().blocks.len() { let at = app.editor().main().blocks[block].span.from; app.when_saved(.Split { at }) }
         .Set(settings) => app.set_settings(settings)
@@ -248,8 +254,9 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
         .Diagram(n) => {
             let text = "```mermaid\n${diagram_start(n, app.locale == .It)}\n```"
             app.tabs[i].editor.insert_block(text, text.len() - 4)
+            if !app.editor().source { let at = app.editor().head; app.open_bench(at, true); follow = false }
         }
-        .Formula(alone) => if alone { app.tabs[i].editor.insert_block("$$$$\n\n$$$$", 3) } else { app.tabs[i].editor.insert_formula() }
+        .Formula(alone) => if alone { app.tabs[i].editor.insert_block("$$$$\n\n$$$$", 3); if !app.editor().source { let at = app.editor().head; app.open_bench(at, true); follow = false } } else { app.tabs[i].editor.insert_formula() }
         _ => if !app.editor().source { app.edit(command) }
     }
     if app.tabs.is_empty() || app.ended { return }
