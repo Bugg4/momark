@@ -1,0 +1,13 @@
+{
+  "name": "momark-tools",
+  "private": true,
+  "description": "The libraries that MoMark takes data from. tools/update.sh brings them up to date.",
+  "type": "module",
+  "dependencies": {
+    "dingbat-to-unicode": "1.0.2",
+    "esbuild": "0.28.2",
+    "hyphen": "1.14.1",
+    "katex": "0.19.6",
+    "lucide-static": "1.96.0"
+  }
+}

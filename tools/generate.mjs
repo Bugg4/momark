@@ -1,11 +1,11 @@
 // Writes src/generated/: Blood cannot embed files, so the hyphenation patterns and the icons
-// that the other version takes from npm become source. Run it with `node tools/generate.mjs`.
+// become source. The libraries are those of tools/package.json; tools/update.sh runs this.
 import { createRequire } from 'node:module'
-import { readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 
 const root = new URL('../legacy/', import.meta.url)
 const out = new URL('../src/generated/', import.meta.url)
-const require = createRequire(new URL('package.json', root))
+const require = createRequire(import.meta.url)
 const NOTE = '// Written by tools/generate.mjs: do not edit.\n'
 
 // Patterns, one on each line: the letters, a space, and the weight of each place between them.
@@ -40,12 +40,10 @@ const OWN = {
   'add-column': [cells(false), path('M8 3v18'), path('M16 12h6'), path('M19 9v6')],
   'delete-column': [cells(false), path('M8 3v18'), path('m16.75 9.75 4.5 4.5'), path('m21.25 9.75-4.5 4.5')],
 }
-async function shapes(name) {
-  if (OWN[name]) return OWN[name]
-  const file = new URL(`node_modules/lucide-react/dist/esm/icons/${name}.mjs`, root)
-  // An old name only points to the module of the new one.
-  const alias = /export \{ default \} from '\.\/(.+?)\.mjs'/.exec(readFileSync(file, 'utf8'))
-  return alias ? shapes(alias[1]) : (await import(file)).__iconData.node
+function shapes(name) {
+  if (OWN[name]) return OWN[name].map(([tag, attributes]) => `<${tag} ${Object.entries(attributes).map(([k, v]) => `${k}="${v}"`).join(' ')}/>`)
+  const svg = readFileSync(new URL(`node_modules/lucide-static/icons/${name}.svg`, import.meta.url), 'utf8')
+  return [...svg.slice(svg.indexOf('>', svg.indexOf('<svg'))).matchAll(/<(\w+) ([^>]*?)\s*\/>/g)].map(([, tag, attributes]) => `<${tag} ${attributes}/>`)
 }
 let icons = `${NOTE}// From Lucide (ISC licence, (c) Lucide Icons and Contributors).\nnamespace momark\n\n`
 const names = [...ICONS, ...Object.keys(OWN)]
@@ -53,8 +51,7 @@ icons += `@derive(Copy, Eq, Hash)\npub enum Icon {\n${names.map((n) => `    ${pa
 icons += `pub const ICONS: [Icon; ${names.length}] = [\n${names.map((n) => `    .${pascal(n)}`).join('\n')}\n]\n\n`
 icons += 'pub fn Icon.shapes(icon: Icon) -> str {\n    match icon {\n'
 for (const name of names) {
-  const tags = (await shapes(name)).map(([tag, { key, ...attributes }]) =>
-    `<${tag} ${Object.entries(attributes).map(([k, v]) => `${k}="${v}"`).join(' ')}/>`)
+  const tags = shapes(name)
   icons += `        .${pascal(name)} => r#"${tags.join('')}"#\n`
 }
 icons += '    }\n}\n'
@@ -146,10 +143,9 @@ for (const locale of ['en', 'it']) {
 }
 writeFileSync(new URL('messages.blood', out), messages)
 
-// What the letters of the old fonts made of drawings are; mammoth, the Word library of the other version, brings them.
-const words = createRequire(realpathSync(require.resolve('mammoth')))
-const tables = words('dingbat-to-unicode/dist/dingbats.js').default
-const licence = readFileSync(words.resolve('dingbat-to-unicode/dist/dingbats.js').replace(/dist.dingbats\.js$/, 'LICENSE'), 'utf8')
+// What the letters of the old fonts made of drawings are.
+const tables = require('dingbat-to-unicode/dist/dingbats.js').default
+const licence = readFileSync(require.resolve('dingbat-to-unicode/dist/dingbats.js').replace(/dist.dingbats\.js$/, 'LICENSE'), 'utf8')
 let dingbats = `${NOTE}///\n/// The tables are from dingbat-to-unicode:\n${licence.trim().split('\n').map((line) => `/// ${line}`.trimEnd()).join('\n')}\nnamespace momark\n\n/// 0 if it is not known.\npub fn dingbat(font: str, code: u64) -> u32 {\n    if code < 32 || code > 255 { return 0 }\n    match font {\n`
 const fonts = Object.keys(tables)
 for (const [i, name] of fonts.entries()) dingbats += `        ${quote(name)} => FONT_${i}[code - 32]\n`

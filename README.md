@@ -105,7 +105,7 @@ document also saves the chapters that were changed.
 | `src/page` | Where everything goes, the cursor, and what each edit does |
 | `src/app` | Window, tabs, menus, dialogs, files, terminal; `script.blood` plays the tests |
 | `src/docx` | Word documents, read from their XML |
-| `src/generated` | Icons, words of the interface, hyphenation and old symbol fonts, by `tools/generate.mjs` |
+| `src/generated` | Icons, words of the interface, hyphenation and old symbol fonts, by `tools/generate.mjs`; `tools/update.sh` takes newer ones |
 | `tests/app.mjs` | Keys and clicks on the running program |
 | `testdata/docx` | Word files with what the Electron version makes of them (`tools/docx-samples.mjs`) |
 | `vendor/desktop` | Blood's own package for dialogs and copied files, repaired for Windows |
