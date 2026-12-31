@@ -130,8 +130,9 @@ const cases = {
     steps: 'type prima\nkey Enter\ndo diagram\nwait 20\ntype \nkey Enter\ntype C --> D\nkey Escape\nwait 20\ntype dopo', loose: true,
     text: 'prima\n\n```mermaid\nflowchart TD\n    A[Inizio] --> B{Va bene?}\n    B -->|S\xc3\xac| C[Fine]\n    B -->|No| A\n    C --> D\n```\n\ndopo',
   },
-  'the sheet of a diagram undoes, chooses and cuts by itself': {
-    start: { 'a.md': DRAWN_PIE }, steps: 'wait 40\nclick 620 400\nwait 30\ntype 0\nkey Ctrl+z\nkey Up End\ntype 9\nkey Shift+Home\nkey Ctrl+x\nkey Ctrl+v\nwait 20\nkey Ctrl+Enter\nwait 20\nkey Ctrl+s',
+  'the sheet of a diagram undoes by itself': { start: { 'a.md': DRAWN_PIE }, steps: 'wait 40\nclick 620 400\nwait 30\ntype 0\nkey Ctrl+z\nkey Escape\nwait 20\nkey Ctrl+s', files: { 'a.md': DRAWN_PIE } },
+  'and there one chooses, cuts and pastes': {
+    start: { 'a.md': DRAWN_PIE }, steps: 'wait 40\nclick 620 400\nwait 30\nkey Up End\ntype 9\nkey Shift+Home\nkey Ctrl+x\nkey Ctrl+v\nkey Ctrl+Enter\nwait 20\nkey Ctrl+s',
     files: { 'a.md': DRAWN_PIE.replace('50', '509') },
   },
   'a diagram that is not changed stays as it was written': { start: { 'a.md': DRAWN_PIE }, steps: 'wait 40\nclick 620 400\nwait 30\nclick 20 400\nwait 20\nkey Ctrl+Home\ntype X\nkey Ctrl+s', files: { 'a.md': `X${DRAWN_PIE}` } },
