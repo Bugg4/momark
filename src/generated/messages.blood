@@ -242,6 +242,7 @@ pub enum Say {
     Formula
     FormulaBlock
     SheetClose
+    MoreTools
     ShowLarge
     DiagramOf
     DiagramFlow
@@ -507,6 +508,7 @@ pub fn say_en(what: Say) -> str {
         .Formula => "Formula"
         .FormulaBlock => "Formula on its own line"
         .SheetClose => "Close"
+        .MoreTools => "More"
         .ShowLarge => "Show"
         .DiagramOf => "Diagram"
         .DiagramFlow => "Boxes and arrows"
@@ -773,6 +775,7 @@ pub fn say_it(what: Say) -> str {
         .Formula => "Formula"
         .FormulaBlock => "Formula su una riga sua"
         .SheetClose => "Chiudi"
+        .MoreTools => "Altro"
         .ShowLarge => "Mostra"
         .DiagramOf => "Diagramma"
         .DiagramFlow => "Riquadri e frecce"

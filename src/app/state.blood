@@ -45,7 +45,7 @@ pub enum Command {
 }
 
 @derive(Copy, Eq)
-pub enum Menu { File, Edit, View, Style, Quote, Fonts, TocDepth, Numbering, NumberFrom, CaseLevel, Casing, Autosave, Language, Context }
+pub enum Menu { File, Edit, View, Style, Quote, More, Fonts, TocDepth, Numbering, NumberFrom, CaseLevel, Casing, Autosave, Language, Context }
 
 pub struct MenuItem { pub label: str, pub key: str = "", pub command: Command = .None, pub checked: bool = false, pub off: bool = false, pub line: bool = false, pub face_of: str = "", pub icon: Option<IconKey> = .None }
 pub struct OpenMenu { pub menu: Menu, pub x: f32, pub y: f32, pub width: f32 = 0.0, pub items: Vec<MenuItem> }
@@ -202,6 +202,10 @@ pub fn App.words(app: App) -> Words {
 }
 
 pub fn App.name_of(app: App, t: Tab) -> str { if t.editor.path.is_empty() { app.t(.Untitled) } else { base_name(t.editor.path) } }
+
+/// Steps of the zoom: the window can show from 75% to 160%.
+pub const ZOOM_LEAST: i64 = -3
+pub const ZOOM_MOST: i64 = 5
 
 // Sizes of the parts of the window, in one place: the page is measured before it is drawn.
 pub const MENU_H: f32 = 28.0

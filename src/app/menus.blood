@@ -8,7 +8,7 @@ priv fn line() -> MenuItem { MenuItem { label: "", line: true } }
 pub fn App.open_menu(mut app: App, menu: Menu) {
     let (x, y, width): (f32, f32, f32) = match menu {
         .File => (6.0, MENU_H, 0.0), .Edit => (app.menu_x(1), MENU_H, 0.0), .View => (app.menu_x(2), MENU_H, 0.0)
-        .Style => (189.0, TOP - 6.0, 160.0), .Quote => (600.0, TOP - 6.0, 170.0), _ => (0.0, 0.0, 0.0)
+        .Style => (app.tool_x("style") - 4.0, TOP - 6.0, 160.0), .Quote => (app.tool_x("quote") - 2.0, TOP - 6.0, 170.0), .More => (app.tool_x("more"), TOP - 6.0, 0.0), _ => (0.0, 0.0, 0.0)
     }
     app.menu = .Some(OpenMenu { menu, x, y, width, items: app.menu_items(menu) })
 }
@@ -17,6 +17,7 @@ pub fn App.menu_items(app: App, menu: Menu) -> Vec<MenuItem> {
     let items: Vec<MenuItem> = []
     let s = app.editor().whole.settings.clone()
     match menu {
+        .More => return app.more_tools()
         .File => {
             items.push(item(app.t(.NewTab), "Ctrl+T", .NewTab))
             items.push(item(app.t(.NewWindow), "Ctrl+N", .NewWindow))

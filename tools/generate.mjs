@@ -26,7 +26,7 @@ for (const [language, file] of Object.entries(LANGUAGES)) {
 }
 writeFileSync(new URL('patterns.blood', out), patterns)
 
-const ICONS = `file-plus folder-open save undo-2 redo-2 bold italic underline strikethrough code list list-ordered
+const ICONS = `ellipsis file-plus folder-open save undo-2 redo-2 bold italic underline strikethrough code list list-ordered
 list-checks quote square-code link image table minus table-of-contents file-input search settings text-align-start
 text-align-center text-align-end move-horizontal wrap-text trash-2 x plus check chevron-down chevron-right chevron-up
 file-text file-x panel-left-close panel-left-open panel-right-close panel-right-open type mouse-pointer-2 move-up-right circle highlighter crop rotate-ccw maximize app-window info lightbulb
@@ -126,6 +126,7 @@ const OWN_WORDS = {
   formula: ['Formula', 'Formula'],
   formulaBlock: ['Formula on its own line', 'Formula su una riga sua'],
   sheetClose: ['Close', 'Chiudi'],
+  moreTools: ['More', 'Altro'],
   showLarge: ['Show', 'Mostra'],
   diagramOf: ['Diagram', 'Diagramma'],
   diagramFlow: ['Boxes and arrows', 'Riquadri e frecce'],

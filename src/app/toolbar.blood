@@ -1,0 +1,150 @@
+/// The bar with the buttons. Those that have no room, the least used first, are in a menu at its end.
+namespace momark
+
+/// What the buttons show about the place of the cursor.
+priv struct Format { style: u16 = 0, list: u64 = 0, quote: bool = false, code: bool = false, table: bool = false, link: bool = false }
+
+priv fn App.format(app: App) -> Format {
+    let e = app.editor()
+    let out = Format {}
+    if e.source { return out }
+    out.style = e.current_style()
+    out.link = e.link_at(e.head) is .Some(_)
+    if e.block_at(e.head) is .Some(i) {
+        let b = e.main().blocks[i]
+        out.code = b.kind == .Code && !b.math
+        out.table = b.kind == .Table
+        for level in b.path { if level.kind == .Quote { out.quote = true } }
+        if item_of(b) is .Some(level) { out.list = if level.task != .None { 3 } else if level.kind == .Ordered { 2 } else { 1 } }
+    }
+    out
+}
+
+priv struct ToolItem { key: str, icon: Icon, label: str, shortcut: str = "", command: Command, on: bool = false, off: bool = false }
+
+priv const TOOL_W: f32 = 33.0
+priv const GAP_W: f32 = 10.0
+priv const STYLE_W: f32 = 125.0
+/// The two views, the search and the settings.
+priv const TOOLS_END: f32 = 252.0
+/// What the words next to two of the icons take.
+priv const WORDS_W: f32 = 98.0
+/// Which go away first.
+priv const RARELY: [str; 21] = ["rule", "toc", "import", "strike", "code", "table", "image", "tasks", "block", "quote", "under", "link", "new", "redo", "undo", "numbers", "bullets", "open", "save", "italic", "bold"]
+
+/// In the order of the bar, by groups; the second has the style of the text after it.
+priv fn App.tools(app: App) -> Vec<Vec<ToolItem>> {
+    let f = app.format()
+    let source = app.editor().source
+    [
+        [ToolItem { key: "new", icon: .FilePlus, label: app.t(.New), shortcut: "Ctrl+T", command: .NewTab }
+            ToolItem { key: "open", icon: .FolderOpen, label: app.t(.Open), shortcut: "Ctrl+O", command: .Open }
+            ToolItem { key: "save", icon: .Save, label: app.t(.Save), shortcut: "Ctrl+S", command: .Save }]
+        [ToolItem { key: "undo", icon: .Undo2, label: app.t(.Undo), shortcut: "Ctrl+Z", command: .Undo }
+            ToolItem { key: "redo", icon: .Redo2, label: app.t(.Redo), shortcut: "Ctrl+Y", command: .Redo }]
+        [ToolItem { key: "bold", icon: .Bold, label: app.t(.Bold), shortcut: "Ctrl+B", command: .Format(BOLD), on: f.style & BOLD != 0, off: source }
+            ToolItem { key: "italic", icon: .Italic, label: app.t(.Italic), shortcut: "Ctrl+I", command: .Format(ITALIC), on: f.style & ITALIC != 0, off: source }
+            ToolItem { key: "under", icon: .Underline, label: app.t(.Underline), shortcut: "Ctrl+U", command: .Format(UNDER), on: f.style & UNDER != 0, off: source }
+            ToolItem { key: "strike", icon: .Strikethrough, label: app.t(.Strikethrough), command: .Format(STRIKE), on: f.style & STRIKE != 0, off: source }
+            ToolItem { key: "code", icon: .Code, label: app.t(.InlineCode), command: .Format(CODE), on: f.style & CODE != 0, off: source }]
+        [ToolItem { key: "bullets", icon: .List, label: app.t(.BulletList), command: .List(0), on: f.list == 1, off: source }
+            ToolItem { key: "numbers", icon: .ListOrdered, label: app.t(.OrderedList), command: .List(1), on: f.list == 2, off: source }
+            ToolItem { key: "tasks", icon: .ListChecks, label: app.t(.TaskList), command: .List(2), on: f.list == 3, off: source }
+            ToolItem { key: "quote", icon: .Quote, label: app.t(.QuoteHint), command: .OpenMenu(.Quote), on: f.quote, off: source }
+            ToolItem { key: "block", icon: .SquareCode, label: app.t(.CodeBlock), command: .CodeBlock, on: f.code, off: source }]
+        [ToolItem { key: "link", icon: .Link, label: app.t(.Link), shortcut: "Ctrl+K", command: .Link, on: f.link, off: source }
+            ToolItem { key: "image", icon: .Image, label: app.t(.Image), command: .Picture }
+            ToolItem { key: "table", icon: .Table, label: app.t(.Table), command: .InsertTable, off: source || f.table }
+            ToolItem { key: "rule", icon: .Minus, label: app.t(.Divider), command: .Rule, off: source }]
+        [ToolItem { key: "toc", icon: .TableOfContents, label: app.t(.Toc), command: .Toc }
+            ToolItem { key: "import", icon: .FileInput, label: app.t(.ImportChapter), command: .Import }]
+    ]
+}
+
+priv fn tools_width(tools: Vec<Vec<ToolItem>>, hidden: Vec<str>) -> f32 {
+    let w = 8.0 + STYLE_W + GAP_W + TOOLS_END + (if hidden.is_empty() { 0.0 } else { TOOL_W })
+    for group in tools {
+        let count: f32 = 0.0
+        for t in group { if !hidden.contains(t.key) { count += 1.0 } }
+        if count > 0.0 { w += count * TOOL_W + GAP_W }
+    }
+    w - GAP_W
+}
+
+/// Those without room.
+priv fn App.hidden_tools(app: App, tools: Vec<Vec<ToolItem>>) -> Vec<str> {
+    let hidden: Vec<str> = []
+    for key in RARELY { if tools_width(tools, hidden) <= app.width { break }; hidden.push(key.clone()) }
+    hidden
+}
+
+/// The menu at the end of the bar.
+pub fn App.more_tools(app: App) -> Vec<MenuItem> {
+    let out: Vec<MenuItem> = []
+    let tools = app.tools()
+    let hidden = app.hidden_tools(tools)
+    for group in tools {
+        let first = true
+        for t in group {
+            if !hidden.contains(t.key) { continue }
+            if first && out.len() > 0 { out.push(MenuItem { label: "", line: true }) }
+            first = false
+            out.push(MenuItem { label: t.label.clone(), key: t.shortcut.clone(), command: t.command.clone(), checked: t.on, off: t.off })
+        }
+    }
+    out
+}
+
+/// Where a button is, for the menu that it opens.
+pub fn App.tool_x(app: App, key: str) -> f32 {
+    let tools = app.tools()
+    let hidden = app.hidden_tools(tools)
+    let x: f32 = 8.0
+    for n in 0..tools.len() {
+        let any = false
+        for t in tools[n] { if hidden.contains(t.key) { continue }; if t.key == key { return x }; x += TOOL_W; any = true }
+        if any { x += GAP_W }
+        if n == 1 { if key == "style" { return x }; x += STYLE_W + GAP_W }
+    }
+    // It is in the menu at the end: so is what it opens.
+    std.num.max(x - GAP_W, 8.0)
+}
+
+pub fn draw_toolbar(app: App, mut v: ui.View<Msg>) {
+    let source = app.editor().source
+    let tools = app.tools()
+    let hidden = app.hidden_tools(tools)
+    let words = tools_width(tools, []) + WORDS_W <= app.width
+    v.row("bar", ui.Box { h: .Fixed { pt: BAR_H }, align: .Center, gap: 1.0, pad: ui.Insets.xy(8.0, 0.0) }) { mut v =>
+        let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: BAR_H - 1.0, w: app.width, h: 1.0 }, fill: app.ink(.Line) })
+        for n in 0..tools.len() {
+            let any = false
+            for t in tools[n] {
+                if hidden.contains(t.key) { continue }
+                if !any && n > 0 { divider(app, mut v, "d$n") }
+                any = true
+                tool(app, mut v, t.key, t.icon, if t.shortcut.is_empty() { t.label.clone() } else { "${t.label} (${t.shortcut})" }, t.command, t.on, t.off, words && n == 5)
+            }
+            if n == 1 {
+                let now = app.heading_now()
+                divider(app, mut v, "style-line")
+                select(app, mut v, "style", if now == 0 { app.t(.Normal) } else { app.with(.Heading, "level", "$now") }, .Style, 124.0, 32.0, source)
+            }
+        }
+        if hidden.len() > 0 { tool(app, mut v, "more", .Ellipsis, app.t(.MoreTools), .OpenMenu(.More)) }
+        v.space()
+        v.row("views", ui.Box { w: .Hug, h: .Fixed { pt: 32.0 }, align: .Center, pad: ui.Insets.all(2.0), style: v.style(ui.Style { bg: .Some(app.ink(.Hover)), radius: 7.0 }) }) { mut v =>
+            for k in 0..2u64 {
+                let on = source == (k == 1)
+                let style = v.style(ui.Style { radius: 5.0, bg: if on { .Some(app.ink(.Raised)) } else { .None }, shadow_blur: if on { 2.0 } else { 0.0 }, shadow_dy: 1.0, shadow_alpha: if on { 0.16 } else { 0.0 } })
+                v.row_ix(k, ui.Box { w: .Hug, h: .Fixed { pt: 28.0 }, align: .Center, pad: ui.Insets.xy(9.0, 0.0), style }) { mut v =>
+                    v.on_click(.Do(.ShowSource(k == 1)))
+                    write_text(app, mut v, "name", app.t(if k == 1 { .ViewSource } else { .ViewDocument }), 14.0, UI_REGULAR, .Text)
+                }
+            }
+        }
+        tool(app, mut v, "find", .Search, "${app.t(.Find)} (Ctrl+F)", .Find)
+        tool(app, mut v, "settings", .Settings, "${app.t(.Settings)} (Ctrl+,)", .Settings)
+    }
+}
+
