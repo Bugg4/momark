@@ -1,5 +1,5 @@
 /// Pure unit tests for `CredentialHost` and `CredentialHost.Memory` (`namespace desktop`).
-namespace ui.desktop_tests
+namespace desktop_tests
 
 priv fn cred_with_nul(prefix: str, suffix: str) -> str {
     let raw = std.bytes.Bytes.new()

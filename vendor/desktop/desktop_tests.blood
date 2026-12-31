@@ -1,5 +1,5 @@
 /// Cross-platform unit tests for `pkg/ui/desktop` (`namespace desktop`).
-namespace ui.desktop_tests
+namespace desktop_tests
 
 @budget(max_heap_allocs: 0)
 priv fn check_validate_open_urls_zero_alloc(valid: [str]) fails { desktop.Error } {
