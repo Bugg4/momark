@@ -69,7 +69,6 @@ allFiles textStyle tocHint importHint viewHint expand collapse loading sourceOnl
 const keys = [...english.matchAll(/^  (\w+):/gm)].map((match) => match[1]).filter((key) => !NOT_HERE.includes(key))
 // What only this version has: English, Italian.
 const OWN_WORDS = {
-  appendices: ['Appendices', 'Appendici'],
   appendixStart: ['Appendices start here (A, B…)', 'Le appendici iniziano qui (A, B…)'],
   appendixRemove: ['Appendices do not start here', 'Le appendici non iniziano qui'],
   quoteHint: ['Quote or callout', 'Citazione o riquadro'],
