@@ -61,11 +61,12 @@ one to the next.
 
 ## Install it
 
-It needs a 64-bit PC with a processor that has AVX2, as nearly all those since 2015.
+Any 64-bit PC will do, also one from 2010: without a good enough graphics card, the processor does the drawing.
 
 - **Windows 10 or 11:** open the downloaded file. It is not signed, so Windows warns about an unknown publisher: choose
   **More info**, then **Run anyway**. It never asks for an administrator.
-- **Linux:** unpack it anywhere and run `momark/momark`. The file dialogs need `zenity`.
+- **Linux:** unpack it anywhere and run `momark/momark`. The file dialogs need `zenity`, and drawing needs a Vulkan
+  driver: on old graphics cards, that of Mesa for the processor (`vulkan-swrast` or `mesa-vulkan-drivers`).
 
 MoMark starts in Italian. For English: **Visualizza → English**.
 

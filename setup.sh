@@ -14,6 +14,7 @@ unzip -q "$work/wgpu.zip" -d "$work/wgpu"
 mkdir -p .tools/bin .tools/include .tools/lib
 cp -r "$work/wgpu/include/webgpu" .tools/include/
 cp "$work/wgpu/lib/libwgpu_native.so" .tools/lib/
+cat tools/old-graphics.h >> .tools/include/webgpu/wgpu.h
 # Blood looks for headers beside its compiler: this one also finds the renderer.
 cat > .tools/bin/wgpu-clang <<'W'
 #!/bin/sh

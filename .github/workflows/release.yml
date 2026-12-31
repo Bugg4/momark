@@ -42,6 +42,16 @@ jobs:
         run: grep -q "version. \"${GITHUB_REF_NAME#v}\"" package.blood
       - run: ./build.sh check
       - run: ./build.sh
+      - name: On a processor of 2007, without a graphics card
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends qemu-user
+          if objdump -d out/momark --no-show-raw-insn | grep -m1 '%ymm'; then echo 'It needs AVX'; exit 1; fi
+          printf 'wait 100\nshot %s/old.png\n' "$RUNNER_TEMP" > "$RUNNER_TEMP/steps"
+          MOMARK_USER_DATA="$RUNNER_TEMP/data" MOMARK_DARK=0 timeout 120 qemu-x86_64 -cpu phenom -E LD_LIBRARY_PATH="$PWD/.tools/lib" \
+            out/momark --headless-daemon --script "$RUNNER_TEMP/steps" examples/lighthouse.md 2>&1 | tee "$RUNNER_TEMP/old.txt"
+          if grep 'ui wgpu error' "$RUNNER_TEMP/old.txt"; then exit 1; fi
+          # An empty window makes a much smaller picture.
+          [ "$(stat -c %s "$RUNNER_TEMP/old.png")" -gt 200000 ]
       - name: With its renderer, in a folder
         run: |
           mkdir -p release/momark && cp -r out/momark out/math out/dictionaries .tools/lib/libwgpu_native.so release/momark/
@@ -71,6 +81,10 @@ jobs:
           cygpath -w "$(dirname "$(find "$RUNNER_TEMP/blood" -name blood.exe | head -1)")" >> "$GITHUB_PATH"
       - run: blood --version && clang --version
       - run: ./build.sh
+      - name: For processors without AVX too
+        run: |
+          "/c/Program Files/LLVM/bin/llvm-objdump.exe" -d --no-show-raw-insn out/momark.exe > "$RUNNER_TEMP/code.txt"
+          if grep -m3 'ymm' "$RUNNER_TEMP/code.txt"; then echo 'It needs AVX'; exit 1; fi
       - name: Make the installer
         run: |
           version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
