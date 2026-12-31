@@ -157,6 +157,10 @@ pub struct App {
     pub autosave_failed: bool = false
     pub session_due: u64 = 0
     pub checked: u64 = 0
+    /// Files that were read, by their path: see `load_chapters`.
+    pub known: Map<str, Known> = Map.new()
+    /// The session and the choices, as they were written the last time.
+    pub kept_session: str = "", pub kept_choices: str = ""
     pub checked_blink: u64 = 0
     pub remembered: u64 = 0
     /// What happened in the window and was not dealt with yet.

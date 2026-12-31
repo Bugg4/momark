@@ -240,7 +240,7 @@ fn housekeeping(mut app: App, mut sh: ui.Window, mut shells: Shells) -> bool nee
     if app.page_focus && blink_half(app.now, app.blink_from) != blink_half(app.checked_blink, app.blink_from) { changed = true }
     app.checked_blink = app.now
     // Other programs may have changed the files.
-    if app.now > app.checked + 1500000000 && app.drag == .None && !app.studio.open && !app.showing.open {
+    if app.now > app.checked + CHECK_EVERY && app.drag == .None && !app.studio.open && !app.showing.open {
         app.checked = app.now
         let version = app.editor().version
         let chapters = app.editor().whole.parts.len()

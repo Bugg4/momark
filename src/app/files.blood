@@ -47,25 +47,50 @@ pub fn file_exists(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(p
 pub fn is_markdown(path: str) -> bool { match extension(path) { "md" | "markdown" | "mdown" | "txt" => true, _ => false } }
 pub fn is_picture(path: str) -> bool { match extension(path) { "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" => true, _ => false } }
 
-/// The chapters that a text needs, and those that they need, read again. Those that were changed and not
-/// saved yet are in `live`, by the key of their path.
-pub fn load_chapters(text: str, path: str, live: Map<str, str>) -> Map<str, str> needs { std.sys.Fs } {
+/// A text that was read, and the chapters that it asks for. Opening a file can be slow, with an old disk or an
+/// antivirus, and this is asked for all the time: a file is opened again only if it is not the same any more.
+pub struct Known { stamp: Option<std.sys.Stat> = .None, text: str = "", next: Vec<str> = [] }
+
+priv fn same_file(a: std.sys.Stat, b: std.sys.Stat) -> bool {
+    a.kind == .File && b.kind == .File && a.modified.ns == b.modified.ns && a.changed.ns == b.changed.ns && a.len == b.len && a.inode == b.inode
+}
+
+/// The chapters that a text asks for.
+priv fn asked_by(text: str, file: str, key: str, mut known: Map<str, Known>) -> Vec<str> {
+    if known.get_view(key) is .Some(k) { if k.text == text { return k.next.clone() } }
+    let next = chapter_files(text, file)
+    known.insert(key.clone(), Known { text: text.clone(), next: next.clone() })
+    next
+}
+
+/// The chapters that a text needs, and those that they need. Those that were changed and not saved yet are in
+/// `live`, by the key of their path. `known` is what was read the other times.
+pub fn load_chapters(text: str, path: str, live: Map<str, str>, mut known: Map<str, Known>) -> Map<str, str> needs { std.sys.Fs } {
     let out: Map<str, str> = Map.new()
     if path.is_empty() { return out }
-    let waiting = chapter_files(text, path)
+    if known.len() > 3000 { known.clear() }
+    // What is in the window may not be what is in the file.
+    let waiting = asked_by(text, path, "=$path", mut known)
     while waiting.len() > 0 && out.len() < 1000 {
         let file = waiting[waiting.len() - 1].clone()
         waiting.truncate(waiting.len() - 1)
         if out.contains(file) || !is_markdown(file) { continue }
         if live.lookup(path_key(file)) is .Some(own) {
-            for next in chapter_files(own, file) { waiting.push(next.clone()) }
+            for next in asked_by(own, file, "=$file", mut known) { waiting.push(next.clone()) }
             out.insert(move file, own)
             continue
         }
-        let read = try load_file(file)
-        if read is .Ok(loaded) {
-            for next in chapter_files(loaded.text, file) { waiting.push(next.clone()) }
-            out.insert(move file, loaded.text.clone())
+        let seen = try std.sys.Fs.stat(file)
+        let .Ok(now) = seen else { continue }
+        let same = if known.get_view(file) is .Some(k) { if k.stamp is .Some(then) { same_file(then, now) } else { false } } else { false }
+        if !same {
+            let read = try load_file(file)
+            let .Ok(loaded) = read else { continue }
+            known.insert(file.clone(), Known { stamp: .Some(now), text: loaded.text.clone(), next: chapter_files(loaded.text, file) })
+        }
+        if known.get_view(file) is .Some(k) {
+            for next in k.next { waiting.push(next.clone()) }
+            out.insert(file.clone(), k.text.clone())
         }
     }
     out

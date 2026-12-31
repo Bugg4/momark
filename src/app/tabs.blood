@@ -1,10 +1,13 @@
 /// The tabs, and the files that they show.
 namespace momark
 
+/// How often the files are looked at, for what other programs did to them.
+pub const CHECK_EVERY: u64 = 1500000000
+
 /// A tab with a text, which may be newer than its file. The file is added by who calls.
 priv fn App.start_tab(mut app: App, path: str, text: str, opener: u64 = 0) -> Tab needs { std.sys.Fs } {
     let editor = Editor.open(path, text)
-    editor.chapters = load_chapters(text, path, app.live())
+    editor.chapters = load_chapters(text, path, app.live(), mut app.known)
     editor.read()
     app.next_id += 1
     Tab { id: app.next_id - 1, editor: move editor, opener }
@@ -26,7 +29,8 @@ pub fn App.select(mut app: App, index: u64) {
     app.menu = .None
     app.glow = .None
     app.focus = .Some(page_id())
-    app.checked = 0
+    // Other programs may have changed it, but first it is shown.
+    app.checked = if app.now > CHECK_EVERY { app.now - CHECK_EVERY + 200000000 } else { 0 }
     app.session_due = app.now + 300000000
 }
 
@@ -97,8 +101,10 @@ pub fn App.write_session(mut app: App) needs { std.sys.Fs } {
     }
     app.session.tabs = move tabs
     app.session.active = active
-    let _ = keep(app.folders.state, "session.json", std.json.encode(app.session))
-    let _ = keep(app.folders.settings, "settings.json", std.json.encode(app.choices))
+    // Only what is not as it was: this happens each time the page is scrolled.
+    let now = (std.json.encode(app.session), std.json.encode(app.choices))
+    if now.0 != app.kept_session && keep(app.folders.state, "session.json", now.0) { app.kept_session = now.0.clone() }
+    if now.1 != app.kept_choices && keep(app.folders.settings, "settings.json", now.1) { app.kept_choices = now.1.clone() }
     app.session_due = 0
 }
 

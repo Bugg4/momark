@@ -222,7 +222,8 @@ pub fn App.reload_chapters(mut app: App) needs { std.sys.Fs } {
     }
     let live = app.live()
     for i in 0..app.tabs.len() {
-        let chapters = load_chapters(app.tabs[i].editor.document(), app.tabs[i].editor.path, live)
+        let (text, path) = (app.tabs[i].editor.document().to_owned(), app.tabs[i].editor.path.clone())
+        let chapters = load_chapters(text, path, live, mut app.known)
         let names: Vec<str> = [k.clone() for k in chapters.keys_view()]
         for name in names {
             let text = chapters.lookup(name) ?? ""

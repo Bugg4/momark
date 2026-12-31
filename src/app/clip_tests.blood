@@ -10,3 +10,24 @@ test "another window knows which file the copied text is from" {
         assert for_file("![p](img/p.png)", "/libro/a.md", "") == "![p](/libro/img/p.png)"
     }
 }
+
+test "chapters are read again only when their files change" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/d")?
+        std.sys.Fs.write("/d/a.md", std.bytes.of_str("!include [B](b.md)\n"))?
+        std.sys.Fs.write("/d/b.md", std.bytes.of_str("uno\n"))?
+        let none: Map<str, str> = Map.new()
+        let known: Map<str, Known> = Map.new()
+        assert load_chapters("!include [B](b.md)\n", "/d/a.md", none, mut known).lookup("/d/b.md") == .Some("uno\n")
+        std.sys.Fs.write("/d/b.md", std.bytes.of_str("due e tre\n\n!include [C](c.md)\n"))?
+        std.sys.Fs.write("/d/c.md", std.bytes.of_str("fine\n"))?
+        let now = load_chapters("!include [B](b.md)\n", "/d/a.md", none, mut known)
+        assert now.len() == 2 && now.lookup("/d/c.md") == .Some("fine\n")
+        // One that is written in another tab, and not saved.
+        let live: Map<str, str> = Map.new()
+        live.insert("/d/b.md", "altro\n")
+        assert load_chapters("!include [B](b.md)\n", "/d/a.md", live, mut known).len() == 1
+        std.sys.Fs.remove("/d/c.md")?
+        assert load_chapters("!include [B](b.md)\n", "/d/a.md", none, mut known).len() == 1
+    }
+}
