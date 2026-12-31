@@ -142,6 +142,7 @@ priv fn App.all_actions(app: App, fonts: bool) -> Vec<Doable> {
     app.add(mut out, .View, item(app.t(.TabRight), "Ctrl+Shift+PgDn", .MoveTab(true)))
     app.add(mut out, .View, item(app.t(.TabLeft), "Ctrl+Shift+PgUp", .MoveTab(false)))
     app.add(mut out, .SettingsProgram, item(app.t(.SettingsMenu), "Ctrl+,", .Settings))
+    app.add(mut out, .SettingsProgram, item(app.t(.SettingsFolder), "", .SettingsFolder))
     for x in app.menu_items(.Language) { app.add(mut out, .SettingsProgram, x, app.t(.Language)) }
     for x in app.menu_items(.Autosave) { app.add(mut out, .SettingsProgram, x, app.t(.Autosave)) }
     out

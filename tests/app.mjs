@@ -336,6 +336,7 @@ const cases = {
     files: { 'a.md': '# A\n\n!include [B](B.md)\n', 'B.md': (text) => text.includes('X') },
   },
   'the folder of a picture is shown': { start: { 'a.md': '![x](img/foto.png)\n', 'img/foto.png': PHOTO }, steps: 'wait 30\ndo showpicture\nwait 200', called: /^xdg-open .*\/img\n$/ },
+  'the folder of the settings is opened from the command bar': { start: { 'a.md': 'x\n' }, steps: 'wait 30\nkey Ctrl+Space\nwait 30\ntype cartella impostazioni\nkey Enter\nwait 200', called: /^xdg-open .*\/data\n$/, files: { 'data/settings.json': (text) => JSON.parse(text).language === 'it' } },
   'closing the window while drawing loses nothing': { start: PHOTOS, steps: `${ARROW}do closewindow\nwait 30\nanswer 0\nwait 30`, files: { 'a.md': '![x](foto.svg)\n', 'foto.svg': (text) => DRAWN.test(text) } },
   'what the version before had open comes back, also text without a file': {
     start: {

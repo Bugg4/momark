@@ -264,6 +264,7 @@ pub enum Say {
     CasingLower
     CasingFirst
     CasingTitle
+    SettingsFolder
     Spelling
     SpellingNote
     SpellingShow
@@ -546,6 +547,7 @@ pub fn say_en(what: Say) -> str {
         .CasingLower => "all lowercase"
         .CasingFirst => "Only the first letter"
         .CasingTitle => "Each Word of a Title"
+        .SettingsFolder => "Open the settings folder"
         .Spelling => "Spelling"
         .SpellingNote => "For all documents, on this computer."
         .SpellingShow => "Check spelling"
@@ -829,6 +831,7 @@ pub fn say_it(what: Say) -> str {
         .CasingLower => "tutto minuscolo"
         .CasingFirst => "Solo la prima lettera"
         .CasingTitle => "Ogni Parola del Titolo"
+        .SettingsFolder => "Apri la cartella delle impostazioni"
         .Spelling => "Ortografia"
         .SpellingNote => "Per tutti i documenti, su questo computer."
         .SpellingShow => "Controlla l'ortografia"

@@ -73,7 +73,7 @@ headings (`upper`, `lower`, `sentence`, `title`, for each level) are only shown,
   | Linux | `~/.config/momark` | `~/.local/share/momark` | `~/.local/state/momark` |
   | Windows | `%APPDATA%\MoMark` | `%APPDATA%\MoMark` | `%LOCALAPPDATA%\MoMark` |
 
-  On Linux the `XDG_…_HOME` variables come first. Those of the versions before are moved there the first time.
+  **Open the settings folder**, in the command bar (Ctrl+Space), shows the first. On Linux the `XDG_…_HOME` variables come first. Those of the versions before are moved there the first time.
 - A double click on a picture opens it, for arrows, circles, highlights, words and to crop it. The picture is never
   changed: what is drawn is in an SVG next to it, with all of the picture inside, and can be changed later.
 - A picture is resized from its corner, which writes `<img … width="300">`: Markdown has no sizes.

@@ -237,6 +237,12 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
         .DrawOn(at) => { app.open_studio(at); follow = false }
         .Split(block) => if block < app.editor().main().blocks.len() { let at = app.editor().main().blocks[block].span.from; app.when_saved(.Split { at }) }
         .Set(settings) => app.set_settings(settings)
+        .SettingsFolder => {
+            // The file is there from the first change on.
+            let _ = keep(app.folders.settings, "settings.json", std.json.encode(app.choices))
+            Chooser.show_file(std.path.join(app.folders.settings, "settings.json"))
+            follow = false
+        }
         .Spelling => { app.choices.spelling = !app.choices.spelling; app.load_spelling(); app.session_due = app.now; follow = false }
         .SpellingLanguage(language) => { app.choices.spelling_language = language.clone(); app.session_due = app.now; follow = false }
         .Correct { from, to, text } => { let end = std.num.min(to, app.tabs[i].editor.text.len()); app.tabs[i].editor.replace(from, end, text, from + text.len()) }

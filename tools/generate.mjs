@@ -148,6 +148,7 @@ const OWN_WORDS = {
   casingLower: ['all lowercase', 'tutto minuscolo'],
   casingFirst: ['Only the first letter', 'Solo la prima lettera'],
   casingTitle: ['Each Word of a Title', 'Ogni Parola del Titolo'],
+  settingsFolder: ['Open the settings folder', 'Apri la cartella delle impostazioni'],
   spelling: ['Spelling', 'Ortografia'],
   spellingNote: ['For all documents, on this computer.', 'Per tutti i documenti, su questo computer.'],
   spellingShow: ['Check spelling', 'Controlla l\'ortografia'],

@@ -35,6 +35,8 @@ pub enum Command {
     GoEntry(u64), OpenPart(u64), RemoveChapter(u64), Omit(u64), Unnumber(u64), Appendix(u64), Split(u64)
     PictureLabel(u64), PictureOriginal(u64)
     Set(DocSettings), Autosave(u64)
+    /// Where MoMark keeps what was chosen, in the program that shows files.
+    SettingsFolder
     Spelling, SpellingLanguage(str), Correct { from: u64, to: u64, text: str }, Learn { word: str, on: bool }
     Fold(u64)
     OpenMenu(Menu), CloseMenu
