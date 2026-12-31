@@ -65,7 +65,7 @@ Any 64-bit PC will do, also one from 2010: without a good enough graphics card, 
 
 - **Windows 10 or 11:** open the downloaded file. It is not signed, so Windows warns about an unknown publisher: choose
   **More info**, then **Run anyway**. It never asks for an administrator.
-- **Linux:** unpack it anywhere and run `momark/momark`. The file dialogs need `zenity`, and drawing needs a Vulkan
+- **Linux:** from 2024 on, such as Ubuntu 24.04 or Debian 13. Unpack it anywhere and run `momark/momark`. The file dialogs need `zenity`, and drawing needs a Vulkan
   driver: on old graphics cards, that of Mesa for the processor (`vulkan-swrast` or `mesa-vulkan-drivers`).
 
 MoMark starts in Italian. For English: **Visualizza → English**.

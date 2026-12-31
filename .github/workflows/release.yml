@@ -37,6 +37,8 @@ jobs:
           echo "$BLOOD_LINUX  $RUNNER_TEMP/blood.tar.gz" | sha256sum -c
           mkdir -p "$RUNNER_TEMP/blood" && tar xf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood"
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+      # The first start of the compiler reads much from the disk, and Blood does not wait that long for its answer.
+      - run: blood --version && clang --version && ld.lld --version
       - name: The version of the tag
         if: github.ref_type == 'tag'
         run: grep -q "version. \"${GITHUB_REF_NAME#v}\"" package.blood
