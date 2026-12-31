@@ -75,7 +75,7 @@ priv fn draw_paths(mut v: ui.View<Msg>, d: momark.diagram.Drawing, layer: u64, k
                 // `next_from` counts triangles, then lines.
                 while next_from < threes && corners < ui.canvas.CTX_TRIS {
                     let (a, b, z) = (m.corners[next_from * 3], m.corners[next_from * 3 + 1], m.corners[next_from * 3 + 2])
-                    c.tri_solid(ui.canvas.Pt.new(a.0 * k, a.1 * k), ui.canvas.Pt.new(b.0 * k, b.1 * k), ui.canvas.Pt.new(z.0 * k, z.1 * k), tint(m.fill), 0u32)
+                    c.tri_solid(ui.canvas.Pt.new(a.0 * k, a.1 * k), ui.canvas.Pt.new(b.0 * k, b.1 * k), ui.canvas.Pt.new(z.0 * k, z.1 * k), tint(m.fill), if next_from < m.shared.len() { m.shared[next_from] * ui.engine.TRI_SHARP_AB } else { 0u32 })
                     corners += 1
                     next_from += 1
                 }

@@ -24,6 +24,12 @@ test "paths" {
     assert read_path("").is_empty() && read_path("M").is_empty() && read_path("L nan").is_empty()
     assert dash([(0.0, 0.0), (10.0, 0.0)], [2.0, 3.0]).len() == 4
 }
+test "the sides inside a shape are known" {
+    let d = read_drawing("<svg viewBox=\"0 0 10 10\"><path d=\"M0,0h10v10h-10z\" fill=\"red\"/></svg>", Letters {}, []) ?? Drawing {}
+    let sides: u32 = 0
+    for n in d.marks[0].shared { sides += n & 1; sides += (n >> 1) & 1; sides += (n >> 2) & 1 }
+    assert d.marks[0].shared.len() == 2 && sides == 2
+}
 test "layers" {
     let d = read_drawing("<svg viewBox=\"0 0 100 100\"><path d=\"M0,50L100,50\" stroke=\"red\"/><rect x=\"40\" y=\"40\" width=\"20\" height=\"20\" fill=\"#fff\"/><text x=\"50\" y=\"50\">a</text><rect x=\"80\" y=\"0\" width=\"5\" height=\"5\"/></svg>", Letters {}, []) ?? Drawing {}
     // The box is above the line, the words above the box; the other box touches nothing.

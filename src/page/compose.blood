@@ -217,13 +217,14 @@ priv fn lay_preview(mut set: Setter, mut out: Laid, diagram: bool, s: str, x: f3
     if diagram {
         let (d, why) = set.diagram(s, width * 17.0 / em)
         if why.is_empty() { place_diagram(mut out, move d, x, top, width, em, Span {}); return }
-        wrong = shorten(mut set, why, 13.0, UI_REGULAR, width * 0.72)
+        wrong = move why
     } else {
         let (f, why) = set.formula(s, true)
         if why.is_empty() { place_formula(mut out, move f, x, top, width, em, Span {}); return }
         wrong = move why
     }
     let text = (if diagram { words.undrawn.clone() } else { words.unknown.clone() }).replace("{what}", wrong).clone()
+    text = shorten(mut set, text, 13.0, UI_REGULAR, width - 4.0)
     out.frags.push(label(mut set, text, x + 2.0, out.h + base_in(13.0, UI_REGULAR, 26.0), 13.0, UI_REGULAR, .Error))
     out.h += 26.0
 }
