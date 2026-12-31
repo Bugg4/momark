@@ -94,6 +94,22 @@ priv fn draw_menu_bar(app: App, mut v: ui.View<Msg>) {
     }
 }
 
+/// In one line, about as long as it can be at 14 points. A space that cannot break keeps it in one.
+priv fn shortened(name: str, room: f32) -> str {
+    let used: f32 = 0.0
+    let at: u64 = 0
+    // Where it ends if the dots must go after it.
+    let cut: u64 = 0
+    while at < name.len() {
+        let c = char_at(name, at)
+        if used <= room - 14.0 { cut = at }
+        used += if c == 'i' || c == 'l' || c == 'j' || c == '.' || c == ' ' || c == 't' || c == 'f' { 4.6 } else if c == 'm' || c == 'w' || c == 'M' || c == 'W' { 12.4 } else if c < 0x61 || c > 0x7a { 9.0 } else { 8.0 }
+        if used > room { return "${name[0..cut].trim_end()}…".replace(" ", "\u{a0}") }
+        at = next_char(name, at)
+    }
+    name.replace(" ", "\u{a0}")
+}
+
 priv fn draw_tabs(app: App, mut v: ui.View<Msg>) {
     v.row("tabs", ui.Box { h: .Fixed { pt: TABS_H }, align: .End, gap: 0.0, pad: ui.Insets { left: 8.0, top: 0.0, right: 8.0, bottom: 0.0 }, style: v.style(ui.Style { bg: .Some(app.ink(.Hover)) }) }) { mut v =>
         let w = app.tab_w()
@@ -103,7 +119,7 @@ priv fn draw_tabs(app: App, mut v: ui.View<Msg>) {
             let style = v.style(ui.Style { radii: .Some(ui.CornerRadii { tl: 8.0, tr: 8.0, br: 0.0, bl: 0.0 }), bg: if on { .Some(app.ink(.Desk)) } else { .None }, hover_bg: .Some(if on { app.ink(.Desk) } else { ui.Color.over_srgb(app.ink(.Hover), app.ink(.Text), 0.05) }), clip_children: true })
             v.row_at("tab", t.id, ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: 33.0 }, align: .Center, gap: 7.0, pad: ui.Insets { left: 13.0, top: 0.0, right: 6.0, bottom: 0.0 }, style }) { mut v =>
                 v.on_click(.Do(.SelectTab(t.id)))
-                write_text(app, mut v, "name", app.name_of(t), 14.0, UI_REGULAR, if on { .Text } else { .Muted }, .Fill)
+                write_text(app, mut v, "name", shortened(app.name_of(t), w - 13.0 - 6.0 - 7.0 - 22.0 - (if app.unsaved(i) { 15.0 } else { 0.0 })), 14.0, UI_REGULAR, if on { .Text } else { .Muted }, .Fill)
                 if app.unsaved(i) { v.rect("dot", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: v.style(ui.Style { bg: .Some(app.ink(.Accent)), radius: 4.0 }) }) }
                 v.row("close", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, style: v.style(ui.Style { radius: 5.0, hover_bg: .Some(app.ink(.Line)) }) }) { mut v =>
                     v.on_click(.Do(.CloseTab(t.id)))
