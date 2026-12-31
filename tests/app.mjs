@@ -369,6 +369,10 @@ const cases = {
     start: { 'a.md': "Oggi l'Aspromark nel giardino di casa.\n", 'data/dictionary.txt': 'Bevilacqua\n' }, steps: 'wait 30\nkey Home Ctrl+Right\nkey Right Right Right Right\ndo learn\ndo learn\nkey Ctrl+s',
     files: { 'a.md': "Oggi l'Aspromark nel giardino di casa.\n", 'data/dictionary.txt': 'Aspromark\nBevilacqua\n' },
   },
+  'the old folder goes away when nothing else is in it': {
+    start: { 'data/blood/session.json': '{"tabs":[],"active":0,"recent":[],"language":"it"}', 'data/blood/window': '12', 'data/blood/.running.lock': '', 'data/blood/.asking.lock': '' },
+    open: [], steps: 'type x', files: { 'data/blood': null, 'data/session.json': (text) => text.length > 0 },
+  },
   'the zoom changes what is in the window, not its size': {
     start: { 'a.md': '# T\n' }, steps: 'wait 30\nshot {}/before.png\nkey Ctrl++ Ctrl++ Ctrl++\nwait 30\nshot {}/large.png\nkey Ctrl+0 Ctrl+- Ctrl+- Ctrl+- Ctrl+- Ctrl+- Ctrl++\nwait 30\nshot {}/small.png',
     files: { 'before.png': (png) => (sizeBefore = widthOf(png)) > 0, 'large.png': (png) => Math.abs(widthOf(png) - sizeBefore) <= 3, 'small.png': (png) => Math.abs(widthOf(png) - sizeBefore) <= 3 },

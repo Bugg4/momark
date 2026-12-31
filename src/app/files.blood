@@ -125,7 +125,7 @@ pub fn move_in(to: Folders) needs { std.sys.Fs, std.sys.Env } {
     let session = std.json.decode<Session>(text) catch { _ => return }
     let choices = std.json.decode<Choices>(text) catch { _ => return }
     if !keep(to.settings, "settings.json", std.json.encode(choices)) || !keep(to.state, "session.json", std.json.encode(session)) { return }
-    for name in ["session.json", "copied.json", "copied.png", "running", "window", "asked", "asking", "answer", "answer.done"] { let _ = try std.sys.Fs.remove("$old/$name") }
+    for name in ["session.json", "copied.json", "copied.png", "window", "asked", ".running.lock", ".asking.lock", "answer", "answer.done"] { let _ = try std.sys.Fs.remove("$old/$name") }
     // Only if nothing else is in it.
     let left = std.sys.Fs.list(old) catch { _ => return }
     if left.is_empty() { let _ = try std.sys.Fs.remove_tree(old) }
