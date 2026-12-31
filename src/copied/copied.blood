@@ -1,0 +1,318 @@
+/// Text copied from a web page, Word or a spreadsheet, made into Markdown. Those programs copy it twice: as plain text,
+/// where a table is only words with gaps between them, and as HTML, which is read here.
+namespace momark.copied
+
+pub struct Copied { pub text: str, pub lines: bool = false }
+
+@derive(Copy, Eq)
+priv struct Look { style: u16 = 0, kept: bool = false, raised: u8 = 0 }
+
+priv struct Reader {
+    tree: Tree
+    blocks: Vec<momark.docx.Made> = []
+    /// Of the paragraph that is being read.
+    pieces: Vec<momark.docx.Piece> = []
+    /// Where all goes in one paragraph, as in a cell.
+    flat: u64 = 0
+    /// The lists of Word are paragraphs: those that are open, with their level, and the block of the first.
+    lists: Vec<(u64, u64)> = []
+    /// Something that plain text does not say.
+    rich: bool = false, code: bool = false
+}
+
+/// None if the plain text says the same.
+pub fn read(html: str) -> Option<Copied> {
+    let r = Reader { tree: parse(html) }
+    let ids: Vec<u64> = []
+    r.walk(0, "", Look {}, mut ids)
+    r.flush(mut ids)
+    // Programs for code copy its colours: what counts is the text.
+    if ids.is_empty() || (!r.rich && (r.code || ids.len() == 1)) { return .None }
+    let places: Map<str, str> = Map.new()
+    let text = momark.docx.write_blocks(r.blocks, ids, places, false)
+    if text.is_empty() { return .None }
+    .Some(Copied { text, lines: ids.len() > 1 || r.blocks[ids[0]].kind != .Para })
+}
+
+priv fn Reader.add(mut r: Reader, move made: momark.docx.Made) -> u64 { r.blocks.push(move made); r.blocks.len() - 1 }
+
+/// The paragraph ends here.
+priv fn Reader.flush(mut r: Reader, mut out: Vec<u64>) {
+    if r.flat > 0 { r.new_line(); return }
+    let own = move std.mem.take(mut r.pieces)
+    if momark.docx.has_content(own) { out.push(r.add(momark.docx.Made { kind: .Para, pieces: move own })) }
+}
+priv fn Reader.new_line(mut r: Reader) { if momark.docx.has_content(r.pieces) && r.pieces[r.pieces.len() - 1].kind != .Break { r.pieces.push(momark.docx.Piece { kind: .Break }) } }
+
+/// The pieces of an element, in one paragraph.
+priv fn Reader.pieces_of(mut r: Reader, id: u64, look: Look) -> Vec<momark.docx.Piece> {
+    let before = move std.mem.take(mut r.pieces)
+    let none: Vec<u64> = []
+    r.flat += 1
+    r.walk(id, "", look, mut none)
+    r.flat -= 1
+    let own = move std.mem.replace(mut r.pieces, move before)
+    while own.len() > 0 && own[own.len() - 1].kind == .Break { let _ = try own.pop() }
+    own
+}
+
+priv fn Reader.blocks_of(mut r: Reader, id: u64, look: Look) -> Vec<u64> {
+    let before = move std.mem.take(mut r.pieces)
+    let lists = move std.mem.take(mut r.lists)
+    let out: Vec<u64> = []
+    r.walk(id, "", look, mut out)
+    r.flush(mut out)
+    r.pieces = move before
+    r.lists = move lists
+    out
+}
+
+const HIDDEN: str = "head meta link button select input iframe video audio canvas object svg datalist map area col colgroup"
+const APART: str = "p div section article header footer main aside nav figure figcaption address dl dt dd details summary form fieldset legend caption center tr"
+
+/// What is in an element, at the end of what was read before.
+priv fn Reader.walk(mut r: Reader, id: u64, link: str, look: Look, mut out: Vec<u64>) {
+    let kids: Vec<u64> = [k for k in r.tree.nodes[id].kids]
+    for k in kids { r.visit(k, link, look, mut out) }
+}
+
+priv fn Reader.visit(mut r: Reader, k: u64, link: str, look: Look, mut out: Vec<u64>) {
+    let name = r.tree.nodes[k].name.clone()
+    if name == "#" { r.words(r.tree.nodes[k].text.clone(), link, look); return }
+    if is_one(name, HIDDEN) || r.tree.nodes[k].style("display") == "none" || r.tree.nodes[k].style("mso-list") == "ignore" { return }
+    let own = look_of(r.tree.nodes[k], look)
+    if own.kept { r.code = true }
+    // Formulas are there twice, to be seen and to be read: with them is their TeX.
+    let class = " ${r.tree.nodes[k].attr("class")} "
+    if name == "math" || class.contains(" katex ") || class.contains(" katex-display ") {
+        for x in r.tree.inside(k) {
+            if r.tree.nodes[x].name != "annotation" || !r.tree.nodes[x].attr("encoding").contains("tex") { continue }
+            let tex = r.tree.text_of(x).trim().clone()
+            r.rich = true
+            if r.flat == 0 && (class.contains(" katex-display ") || r.tree.nodes[k].attr("display") == "block") {
+                r.flush(mut out)
+                out.push(r.add(momark.docx.Made { kind: .Math, text: move tex }))
+            } else { r.pieces.push(momark.docx.Piece { kind: .Math, text: tex.replace("\n", " ").clone() }) }
+            return
+        }
+    }
+    match name.clone() {
+        "br" => {
+            // Two of them are how some pages part paragraphs.
+            if r.flat == 0 && r.pieces.len() > 0 && r.pieces[r.pieces.len() - 1].kind == .Break { let _ = try r.pieces.pop(); r.flush(mut out) } else { r.pieces.push(momark.docx.Piece { kind: .Break }) }
+        }
+        "img" => r.picture(k, link)
+        "a" => {
+            let to = r.tree.nodes[k].attr("href").trim().clone()
+            let good = to.starts_with("http://") || to.starts_with("https://") || to.starts_with("mailto:")
+            if good { r.rich = true }
+            r.walk(k, if good { to } else { link.clone() }, own, mut out)
+        }
+        "h1" | "h2" | "h3" | "h4" | "h5" | "h6" if r.flat == 0 => {
+            r.flush(mut out)
+            let pieces = r.pieces_of(k, Look {})
+            for i in 0..pieces.len() { if pieces[i].kind == .Break { pieces[i] = momark.docx.Piece { text: " " } } }
+            momark.docx.drop_uniform(mut pieces, momark.BOLD)
+            if momark.docx.has_content(pieces) { r.rich = true; out.push(r.add(momark.docx.Made { kind: .Heading, depth: (name.byte(1) - '0').to_u64(), pieces: move pieces })) }
+        }
+        "pre" if r.flat == 0 => {
+            r.flush(mut out)
+            let text = r.tree.text_of(k).replace("\r", "").clone()
+            if text.starts_with("\n") { text = text[1..text.len()].clone() }
+            if !momark.is_blank(text) { r.rich = true; out.push(r.add(momark.docx.Made { kind: .Code, text: text.trim_end().clone() })) }
+        }
+        "blockquote" if r.flat == 0 => {
+            r.flush(mut out)
+            let kids = r.blocks_of(k, own)
+            if kids.len() > 0 { r.rich = true; out.push(r.add(momark.docx.Made { kind: .Quote, kids: move kids })) }
+        }
+        "hr" => { r.flush(mut out); if r.flat == 0 { r.rich = true; out.push(r.add(momark.docx.Made { kind: .Rule })) } }
+        "ul" | "ol" | "menu" => { r.flush(mut out); r.list(k, name == "ol", own, mut out) }
+        "table" => { r.flush(mut out); r.table(k, own, mut out) }
+        "p" if r.flat == 0 && r.tree.nodes[k].style("mso-list").contains("level") => { r.flush(mut out); r.word_item(k, own, mut out); return }
+        "td" | "th" => { r.walk(k, link, own, mut out); r.pieces.push(momark.docx.Piece { text: " " }) }
+        _ => if is_one(name, APART) { r.flush(mut out); r.walk(k, link, own, mut out); r.flush(mut out) } else { r.walk(k, link, own, mut out) }
+    }
+}
+
+/// The format of what is in an element. Pages often say it only with the properties of the element.
+priv fn look_of(n: Node, around: Look) -> Look {
+    let out = around
+    match n.name.clone() {
+        "b" | "strong" => out.style = out.style | momark.BOLD
+        "i" | "em" => out.style = out.style | momark.ITALIC
+        "s" | "del" | "strike" => out.style = out.style | momark.STRIKE
+        "u" | "ins" => out.style = out.style | momark.UNDER
+        "code" | "kbd" | "samp" | "tt" => out.style = momark.CODE
+        "sup" => out.raised = 1, "sub" => out.raised = 2, "pre" => out.kept = true
+        _ => {}
+    }
+    if n.attrs.is_empty() { return out }
+    let weight = n.style("font-weight")
+    if weight == "bold" || weight == "bolder" || (momark.digits(weight) ?? 0) >= 600 { out.style = out.style | momark.BOLD } else if !weight.is_empty() && weight != "inherit" { out.style = out.style & ~momark.BOLD }
+    let slant = n.style("font-style")
+    if slant == "italic" || slant == "oblique" { out.style = out.style | momark.ITALIC } else if slant == "normal" { out.style = out.style & ~momark.ITALIC }
+    if n.style("text-decoration").contains("line-through") || n.style("text-decoration-line").contains("line-through") { out.style = out.style | momark.STRIKE }
+    let raised = n.style("vertical-align")
+    if raised == "super" { out.raised = 1 } else if raised == "sub" { out.raised = 2 }
+    let space = n.style("white-space")
+    if space.starts_with("pre") || space == "break-spaces" { out.kept = true } else if !space.is_empty() { out.kept = false }
+    // Inside code nothing else counts.
+    if out.style & momark.CODE != 0 { out.style = momark.CODE }
+    out
+}
+
+priv fn Reader.words(mut r: Reader, text: str, link: str, look: Look) {
+    let clean = ""
+    for c in text.chars() {
+        let n: u32 = c
+        if n == 0xad || n == 0x200b || n == 0xfeff || n == 13 { continue }
+        if n == '\n' && look.kept { r.piece(clean, link, look); clean = ""; r.pieces.push(momark.docx.Piece { kind: .Break }) } else if momark.is_space_char(n) { clean.push(" ") } else { clean.push_char(c) }
+    }
+    r.piece(clean, link, look)
+}
+priv fn Reader.piece(mut r: Reader, text: str, link: str, look: Look) {
+    if text.is_empty() { return }
+    if look.style != 0 && !momark.is_blank(text) { r.rich = true }
+    let shown = momark.docx.shift(text, match look.raised { 1 => "superscript", 2 => "subscript", _ => "" })
+    r.pieces.push(momark.docx.Piece { text: shown, style: look.style, link: link.clone() })
+}
+
+/// Those of the web only: the others are on the computer of who wrote it, or in the page itself, as icons are.
+priv fn Reader.picture(mut r: Reader, k: u64, link: str) {
+    let n = r.tree.nodes[k]
+    let from = n.attr("src")
+    if !from.starts_with("http://") && !from.starts_with("https://") { return }
+    let size = (momark.digits(n.attr("width")) ?? 100, momark.digits(n.attr("height")) ?? 100)
+    if size.0 < 32 || size.1 < 32 { return }
+    let words: Vec<str> = [x.clone() for x in n.attr("alt").replace("\n", " ").split(" ") if !x.is_empty()]
+    r.rich = true
+    r.pieces.push(momark.docx.Piece { kind: .Picture, text: move from, alt: std.text.join(words, " "), link: link.clone() })
+}
+
+priv fn Reader.list(mut r: Reader, k: u64, ordered: bool, look: Look, mut out: Vec<u64>) {
+    let kids: Vec<u64> = [x for x in r.tree.nodes[k].kids]
+    let start = momark.digits(r.tree.nodes[k].attr("start")) ?? 1
+    if r.flat > 0 {
+        let n = start
+        for x in kids {
+            if r.tree.nodes[x].name == "li" { r.new_line(); r.pieces.push(momark.docx.Piece { text: if ordered { "$n. " } else { "• " } }); n += 1 }
+            r.visit(x, "", look, mut out)
+        }
+        r.new_line()
+        return
+    }
+    let items: Vec<u64> = []
+    for x in kids {
+        let name = r.tree.nodes[x].name.clone()
+        if name == "#" && momark.is_blank(r.tree.nodes[x].text.replace("\n", " ").clone()) { continue }
+        let own = if name == "li" { r.blocks_of(x, look_of(r.tree.nodes[x], look)) } else {
+            // A list right in a list belongs to the item before it.
+            let inner: Vec<u64> = []
+            r.visit(x, "", look, mut inner)
+            r.flush(mut inner)
+            move inner
+        }
+        if own.is_empty() { continue }
+        if name != "li" && items.len() > 0 { for o in own { r.blocks[items[items.len() - 1]].kids.push(o) }; continue }
+        items.push(r.add(momark.docx.Made { kind: .Item, kids: move own }))
+    }
+    if items.is_empty() { return }
+    r.rich = true
+    out.push(r.add(momark.docx.Made { kind: .List, ordered, start, kids: move items }))
+}
+
+/// In what Word copies an item is a paragraph with "mso-list:l0 level2 lfo1", and its sign is text in it.
+priv fn Reader.word_item(mut r: Reader, k: u64, look: Look, mut out: Vec<u64>) {
+    let place = r.tree.nodes[k].style("mso-list")
+    let at = (place.find("level") ?? 0) + 5
+    let level = std.num.max(1, momark.digits(place[at..std.num.min(at + 1, place.len())]) ?? 1)
+    let sign = ""
+    for x in r.tree.inside(k) { if r.tree.nodes[x].style("mso-list") == "ignore" { sign = r.tree.text_of(x).trim().clone(); break } }
+    let number = momark.byte_at(sign, 0)
+    let ordered = sign.len() > 1 && (sign.contains(".") || sign.contains(")")) && (momark.is_digit(number) || momark.is_letter(number))
+    let end: u64 = 0
+    while momark.is_digit(momark.byte_at(sign, end)) { end += 1 }
+    let pieces = r.pieces_of(k, look)
+    if !momark.docx.has_content(pieces) { return }
+    r.rich = true
+    // Something else came after the list.
+    if r.lists.len() > 0 && (out.is_empty() || out[out.len() - 1] != r.lists[0].0) { r.lists.clear() }
+    while r.lists.len() > 0 && r.lists[r.lists.len() - 1].1 > level { let _ = try r.lists.pop() }
+    if r.lists.len() > 0 && r.lists[r.lists.len() - 1].1 == level && r.blocks[r.lists[r.lists.len() - 1].0].ordered != ordered { let _ = try r.lists.pop() }
+    let text = r.add(momark.docx.Made { kind: .Para, pieces: move pieces })
+    let item = r.add(momark.docx.Made { kind: .Item, kids: [text] })
+    if r.lists.len() > 0 && r.lists[r.lists.len() - 1].1 == level { r.blocks[r.lists[r.lists.len() - 1].0].kids.push(item); return }
+    let list = r.add(momark.docx.Made { kind: .List, ordered, start: momark.digits(sign[0..end]) ?? 1, kids: [item] })
+    if r.lists.is_empty() { out.push(list) } else {
+        let around = r.lists[r.lists.len() - 1].0
+        let last = r.blocks[around].kids[r.blocks[around].kids.len() - 1]
+        r.blocks[last].kids.push(list)
+    }
+    r.lists.push((list, level))
+}
+
+priv struct Cell { pieces: Vec<momark.docx.Piece> = [], align: str = "", taken: bool = false }
+
+/// Markdown has no merged cells: the text goes in the first one, the others are empty.
+priv fn Reader.table(mut r: Reader, k: u64, look: Look, mut out: Vec<u64>) {
+    let rows: Vec<Vec<u64>> = []
+    let nested = false
+    let widest: u64 = 0
+    for x in r.tree.inside(k) {
+        if r.tree.nodes[x].name == "table" { nested = true }
+        if r.tree.nodes[x].name != "tr" || r.tree.closest(x, "table") != k { continue }
+        let cells: Vec<u64> = [c for c in r.tree.nodes[x].kids if is_one(r.tree.nodes[c].name, "td th")]
+        widest = std.num.max(widest, cells.len())
+        if cells.len() > 0 { rows.push(move cells) }
+    }
+    // A frame around something else, or already in a cell.
+    if nested || widest < 2 || r.flat > 0 {
+        r.walk(k, "", look, mut out)
+        r.flush(mut out)
+        return
+    }
+    let grid: Vec<Vec<Cell>> = [[] for _ in rows]
+    for y in 0..rows.len() {
+        let x: u64 = 0
+        for c in rows[y] {
+            while x < grid[y].len() && grid[y][x].taken { x += 1 }
+            let n = look_of(r.tree.nodes[c], look)
+            let wide = std.num.clamp(momark.digits(r.tree.nodes[c].attr("colspan")) ?? 1, 1, 100)
+            let tall = std.num.clamp(momark.digits(r.tree.nodes[c].attr("rowspan")) ?? 1, 1, rows.len() - y)
+            let align = r.tree.nodes[c].style("text-align")
+            if align.is_empty() { align = momark.lower(r.tree.nodes[c].attr("align")) }
+            let pieces = r.pieces_of(c, n)
+            if y == 0 { momark.docx.drop_uniform(mut pieces, momark.BOLD) }
+            for down in 0..tall {
+                while grid[y + down].len() < x + wide { grid[y + down].push(Cell {}) }
+                for right in 0..wide { grid[y + down][x + right].taken = true }
+            }
+            grid[y][x].pieces = move pieces
+            grid[y][x].align = move align
+            x += wide
+        }
+    }
+    let columns: u64 = 0
+    for line in grid { columns = std.num.max(columns, line.len()) }
+    let used: Vec<u64> = []
+    for x in 0..columns { for line in grid { if x < line.len() && momark.docx.has_content(line[x].pieces) { used.push(x); break } } }
+    if used.is_empty() { return }
+    let aligns: Vec<momark.Align> = []
+    for x in used {
+        let (filled, center, right): (u64, u64, u64) = (0, 0, 0)
+        for line in grid { if x < line.len() && momark.docx.has_content(line[x].pieces) { filled += 1; if line[x].align == "center" { center += 1 }; if line[x].align == "right" || line[x].align == "end" { right += 1 } } }
+        aligns.push(if center * 2 > filled { .Center } else if right * 2 > filled { .Right } else { .None })
+    }
+    let made: Vec<Vec<Vec<momark.docx.Piece>>> = []
+    for line in grid {
+        let row: Vec<Vec<momark.docx.Piece>> = []
+        let any = false
+        for x in used { if x < line.len() { if momark.docx.has_content(line[x].pieces) { any = true }; row.push([p.clone() for p in line[x].pieces]) } else { row.push([]) } }
+        if any { made.push(move row) }
+    }
+    r.rich = true
+    // Its title goes before it.
+    for x in r.tree.nodes[k].kids.clone() { if r.tree.nodes[x].name == "caption" { r.visit(x, "", look, mut out) } }
+    out.push(r.add(momark.docx.Made { kind: .Table, rows: move made, aligns: move aligns }))
+}

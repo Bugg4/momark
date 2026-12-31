@@ -1406,6 +1406,32 @@ int32_t blood_ui_desktop_clipboard_read_png(uint64_t *out_token, uint64_t *out_l
     return BLOOD_DESKTOP_OK;
 }
 
+int32_t blood_ui_desktop_clipboard_read_html(uint64_t *out_token, uint64_t *out_len) {
+    if (out_token == NULL || out_len == NULL || out_token == out_len) return BLOOD_DESKTOP_ERR_INVALID_ARG;
+    *out_token = 0u;
+    *out_len = 0u;
+    UINT fmt = RegisterClipboardFormatW(L"HTML Format");
+    if (fmt == 0u) return BLOOD_DESKTOP_ERR_FAILED;
+    // Another program may be looking at it in this moment.
+    int tries = 0;
+    while (!OpenClipboard(NULL)) {
+        if (++tries == 10) return BLOOD_DESKTOP_ERR_FAILED;
+        Sleep(10);
+    }
+    int32_t result = BLOOD_DESKTOP_OK;
+    HANDLE hdata = GetClipboardData(fmt);
+    SIZE_T size = hdata != NULL ? GlobalSize(hdata) : 0u;
+    if (size > 0u && (uint64_t)size <= BLOOD_DESKTOP_MAX_CLIPBOARD_PNG_BYTES) {
+        const void *src = GlobalLock(hdata);
+        uint8_t *copy = src != NULL ? (uint8_t *)malloc((size_t)size) : NULL;
+        if (copy != NULL) memcpy(copy, src, (size_t)size);
+        if (src != NULL) GlobalUnlock(hdata);
+        if (copy == NULL || !desktop_slot_store_owned(copy, (size_t)size, BLOOD_DESKTOP_MAX_CLIPBOARD_PNG_BYTES, out_token, out_len)) result = BLOOD_DESKTOP_ERR_FAILED;
+    } else if (size > 0u) result = BLOOD_DESKTOP_ERR_FAILED;
+    CloseClipboard();
+    return result;
+}
+
 int32_t blood_ui_desktop_clipboard_write_png(const uint8_t *png, uint64_t png_len) {
     if (png == NULL || png_len == 0u ||
         png_len > BLOOD_DESKTOP_MAX_CLIPBOARD_PNG_BYTES || png_len > (uint64_t)SIZE_MAX) {

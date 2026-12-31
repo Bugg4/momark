@@ -2,7 +2,7 @@
 namespace momark.docx
 
 @derive(Copy, Eq)
-pub enum Kind { Para, Math, Heading, Code, Toc, Quote, List, Item, Table, Note }
+pub enum Kind { Para, Math, Heading, Code, Toc, Quote, List, Item, Table, Note, Rule }
 
 /// `depth` 0 is the title: Word keeps it apart from the headings.
 pub struct Made {

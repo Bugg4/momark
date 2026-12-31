@@ -91,6 +91,10 @@ pub extern service DesktopSys {
     fn clipboard_read_png(mut out_token: u64, mut out_len: u64) -> i32 =
         "blood_ui_desktop_clipboard_read_png"
 
+    @target(os = "linux", os = "windows")
+    fn clipboard_read_html(mut out_token: u64, mut out_len: u64) -> i32 =
+        "blood_ui_desktop_clipboard_read_html"
+
     @target(os = "macos", os = "linux", os = "windows")
     fn clipboard_write_png(png: [u8]) -> i32 = "blood_ui_desktop_clipboard_write_png"
 }
@@ -341,6 +345,17 @@ pub layer Host.Live: Host needs { DesktopSys } {
         if rc != DESKTOP_OK { fail status_to_error(rc) }
         if n == 0u64 { return .None }
         .Some(copy_result_bytes(token, n, MAX_CLIPBOARD_PNG_BYTES, "clipboard PNG")?)
+    }
+
+    fn clipboard_read_html() -> Option<Vec<u8>> fails { Error } {
+        if std.os.target() is .Wasm || std.os.target() is .MacOs { fail .Unsupported }
+        let token: u64 = 0u64
+        let n: u64 = 0u64
+        let rc: i32 = DesktopSys.clipboard_read_html(mut token, mut n)
+        defer DesktopSys.result_free(token)
+        if rc != DESKTOP_OK { fail status_to_error(rc) }
+        if n == 0u64 { return .None }
+        .Some(copy_result_bytes(token, n, MAX_CLIPBOARD_PNG_BYTES, "clipboard HTML")?)
     }
 
     fn clipboard_write_png(png: [u8]) fails { Error } {

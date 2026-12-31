@@ -56,6 +56,7 @@ document also saves the chapters that were changed.
 | `src/math` | Formulas: reading TeX, and where each letter goes, by the rules of [KaTeX](https://katex.org) |
 | `src/spell` | The spell checker, for dictionaries of [Hunspell](https://hunspell.github.io) (`assets/dictionaries`) |
 | `src/docx` | Word documents, read from their XML |
+| `src/copied` | Text copied from pages, Word and spreadsheets: its HTML becomes Markdown, with the writer of `src/docx` |
 | `src/generated` | Icons, words of the interface, hyphenation and old symbol fonts, by `tools/generate.mjs`; `tools/update.sh` takes newer ones |
 | `drawing` | Draws the window with the processor where the graphics card cannot: no Vulkan on Linux, or on Windows no Direct3D 12 with shaders of version 6. `soft.h` gives the same picture as the shaders of `ui`, and draws again only what changed. `MOMARK_DRAWING=processor` or `=card` chooses |
 | `tests/app.mjs` | Keys and clicks on the running program |

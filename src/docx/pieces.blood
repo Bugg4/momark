@@ -79,6 +79,11 @@ pub fn write_pieces(pieces: Vec<Piece>, in_table: bool, places: Map<str, str>) -
                     if p.text.ends_with(" ") { list.push(bit(" ", 0, "", true, false)) }
                     continue
                 }
+                if p.style & momark.CODE != 0 {
+                    // As it is, but in a cell a line would end it.
+                    if !p.text.is_empty() { list.push(bit(if in_table { p.text.replace("|", "\\|").clone() } else { p.text.clone() }, p.style, link, momark.is_blank(p.text), false)) }
+                    continue
+                }
                 if after_math && !p.text.is_empty() && momark.is_word_char(momark.char_at(p.text, 0)) { list.push(bit(" ", 0, "", true, false)) }
                 let i: u64 = 0
                 while i < p.text.len() {

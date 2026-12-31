@@ -117,7 +117,7 @@ priv fn add_diagram(texts: Map<str, str>, links: Vec<(str, str, u64)>, id: str, 
 }
 
 /// The Markdown of some blocks, with an empty line between them unless they are in an item.
-priv fn write_blocks(all: Vec<Made>, ids: Vec<u64>, places: Map<str, str>, tight: bool) -> str {
+pub fn write_blocks(all: Vec<Made>, ids: Vec<u64>, places: Map<str, str>, tight: bool) -> str {
     let out = ""
     let twin = false
     for i in 0..ids.len() {
@@ -160,6 +160,7 @@ priv fn write_blocks(all: Vec<Made>, ids: Vec<u64>, places: Map<str, str>, tight
                 let inner = indented(write_blocks(all, b.kids, places, false), "    ", "")
                 "[^${b.start}]: ${inner[std.num.min(4, inner.len())..inner.len()]}"
             }
+            .Rule => "---"
             .Item => ""
         }
         if text.is_empty() { continue }

@@ -119,6 +119,11 @@ int32_t blood_ui_desktop_clipboard_read_png(uint64_t *out_token, uint64_t *out_l
     return BLOOD_DESKTOP_ERR_UNSUPPORTED;
 }
 
+int32_t blood_ui_desktop_clipboard_read_html(uint64_t *out_token, uint64_t *out_len) {
+    stub_clear_out(out_token, out_len);
+    return BLOOD_DESKTOP_ERR_UNSUPPORTED;
+}
+
 int32_t blood_ui_desktop_clipboard_write_png(const uint8_t *png, uint64_t png_len) {
     (void)png;
     (void)png_len;

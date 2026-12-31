@@ -144,7 +144,11 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
             // Addresses are relative to the file they are in: in another they must be different.
             let from = if text == app.clip { app.clip_file.clone() } else { load_clip(app.folders.state, text) }
             text = for_file(text, from, app.editor().own_path())
-            if text.is_empty() { if command == .Paste { app.when_saved(.PastePicture) } } else { app.tabs[i].editor.paste(text) }
+            if text.is_empty() { if command == .Paste { app.when_saved(.PastePicture) } } else {
+                // Not what was copied here, which is Markdown already.
+                let html = if command == .PastePlain || app.scripted || text == app.clip || !app.editor().takes_blocks() { "" } else { Chooser.copied_html() }
+                app.paste_copied(html, text)
+            }
         }
         .SelectAll => {
             let from = app.editor().edge(false)
@@ -404,6 +408,17 @@ priv fn read_clipboard(handle: u64) -> str needs { ui.WindowHost } {
     std.text.from_utf8_lossy(bytes.view_of()[0..n]).clone().replace("\r\n", "\n").clone()
 }
 
+/// `html` is the same text with its formats and tables, if there is.
+pub fn App.paste_copied(mut app: App, html: str, text: str) {
+    let i = app.active
+    let made = if html.is_empty() { Option<momark.copied.Copied>.None } else { momark.copied.read(html) }
+    let .Some(own) = made else { app.tabs[i].editor.paste(text); return }
+    if own.lines { app.tabs[i].editor.paste_apart(own.text) } else { app.tabs[i].editor.paste(own.text) }
+}
+
+/// Not in code, in a cell or in the source, where text is only text.
+pub fn Editor.takes_blocks(e: Editor) -> bool { !e.source && e.code_around().is_none() && e.table_block().is_none() }
+
 /// Several paragraphs are pasted as they are; one line goes in the text.
 pub fn Editor.paste(mut e: Editor, text: str) {
     let clean = text.clone()
@@ -419,5 +434,39 @@ pub fn Editor.paste(mut e: Editor, text: str) {
     } else { e.replace(at, at, clean, at + clean.len()) }
     e.join_last(since)
 }
+
+/// Something that needs lines of its own, as a table does: the paragraph that the cursor is in is divided.
+pub fn Editor.paste_apart(mut e: Editor, text: str) {
+    let since = e.undo.len()
+    if e.has_selection() { e.delete_range(e.selection()) }
+    let ends = false
+    if e.block_at(e.head) is .Some(i) {
+        let b = e.main().blocks[i].clone()
+        if (b.kind == .Para || b.kind == .Heading) && b.lines.len() > 0 {
+            let (from, to) = (b.lines[0].from, b.lines[b.lines.len() - 1].to)
+            let before = !is_blank(e.text[from..std.num.clamp(e.head, from, to)])
+            let after = !is_blank(e.text[std.num.clamp(e.head, from, to)..to])
+            if after && !before {
+                // In front of all of it.
+                let at = if b.kind == .Heading { std.num.max(line_start(e.text, from), if b.path.is_empty() { 0 } else { b.path[b.path.len() - 1].marker.to }) } else { from }
+                let lead = continuation(b.path)
+                let own = text.replace("\n", "\n$lead").clone()
+                e.replace(at, at, "$own\n${lead.trim_end()}\n$lead", at + own.len())
+                e.join_last(since)
+                return
+            }
+            if after { let at = e.head; e.enter(false); e.go(at, false) }
+        }
+        ends = !after_all(e.text, b.span.to)
+    }
+    let lead = if e.block_at(e.head) is .Some(i) { continuation(e.main().blocks[i].path) } else { "" }
+    let lines: u64 = 0
+    for i in 0..text.len() { if text.byte(i) == '\n' { lines += 1 } }
+    e.insert_block(text, text.len() + lines * lead.len())
+    // After a table at the end there must be somewhere to go on writing.
+    if ends && lead.is_empty() && e.table_block().is_some() { let at = e.text.trim_end().len(); e.replace(at, e.text.len(), "\n\n", at + 2) }
+    e.join_last(since)
+}
+priv fn after_all(text: str, at: u64) -> bool { text.trim_end().len() > at }
 
 pub fn term_id() -> ui.Id { ui.key(ROOT).child("app").child("term").child("screen") }

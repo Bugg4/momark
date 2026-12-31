@@ -1,0 +1,192 @@
+/// What other programs copy: HTML, as a list of elements in the order they are written. It is read as browsers do,
+/// where nothing is an error.
+namespace momark.copied
+
+/// The text between elements is an element named "#".
+pub struct Node { pub name: str, pub text: str = "", pub attrs: Vec<(str, str)> = [], pub parent: u64 = 0, pub kids: Vec<u64> = [] }
+/// Element 0 is around everything.
+pub struct Tree { pub nodes: Vec<Node> = [Node { name: "" }] }
+
+/// What is deeper stays at this level: nobody writes that much.
+const DEEPEST: u64 = 200
+
+pub fn is_one(name: str, list: str) -> bool { for x in list.split(" ") { if x == name { return true } }; false }
+
+const ALONE: str = "area base br col embed hr img input link meta param source track wbr"
+/// A paragraph ends where one of these starts.
+const BLOCKS: str = "address article aside blockquote details div dl fieldset figure footer form h1 h2 h3 h4 h5 h6 header hr main nav ol p pre section table ul"
+
+pub fn parse(html: str) -> Tree {
+    let out = Tree {}
+    let open: Vec<u64> = [0]
+    let i: u64 = 0
+    while i < html.len() {
+        let next = i + (html[i..html.len()].find("<") ?? html.len() - i)
+        if next > i { let raw = html[i..next].clone(); out.add_text(open[open.len() - 1], unescaped(raw)); i = next; continue }
+        let after = momark.byte_at(html, i + 1)
+        if html[i..html.len()].starts_with("<!--") {
+            let end = html[i + 4..html.len()].find("-->") ?? html.len()
+            i = std.num.min(html.len(), i + 4 + end + 3)
+            continue
+        }
+        if after == '!' || after == '?' { i = std.num.min(html.len(), i + (html[i..html.len()].find(">") ?? html.len()) + 1); continue }
+        let closes = after == '/'
+        let at = if closes { i + 2 } else { i + 1 }
+        if !momark.is_letter(momark.byte_at(html, at)) { out.add_text(open[open.len() - 1], "<"); i += 1; continue }
+        let end = at
+        while end < html.len() && !is_gap(html.byte(end)) && html.byte(end) != '>' && html.byte(end) != '/' { end += 1 }
+        let node = Node { name: momark.lower(html[at..end]) }
+        i = read_attrs(html, end, mut node.attrs)
+        if closes {
+            // The nearest one with that name, but not one outside of the table.
+            let k = open.len() - 1
+            while k > 0 && out.nodes[open[k]].name != node.name && !(out.nodes[open[k]].name == "table" && !is_one(node.name, "table body html")) { k -= 1 }
+            if k > 0 && out.nodes[open[k]].name == node.name { while open.len() > k { let _ = try open.pop() } }
+            continue
+        }
+        // Nothing of it is text to show, and what looks like an element in it is not.
+        if is_one(node.name, "script style title textarea noscript template xml") {
+            let mark = "</${node.name}"
+            while i < html.len() && !(html.byte(i) == '<' && i + mark.len() <= html.len() && same_name(html, i, mark)) { i += 1 }
+            i = std.num.min(html.len(), i + (html[i..html.len()].find(">") ?? html.len()) + 1)
+            continue
+        }
+        // Tables made of other elements.
+        match node.attr("role") {
+            "table" | "grid" | "treegrid" => node.name = "table", "row" => node.name = "tr"
+            "cell" | "gridcell" | "rowheader" => node.name = "td", "columnheader" => node.name = "th", _ => {}
+        }
+        out.close_for(node.name, mut open)
+        let id = out.nodes.len()
+        let parent = open[open.len() - 1]
+        node.parent = parent
+        let stays = !is_one(node.name, ALONE) && !html[at..i].ends_with("/>") && open.len() < DEEPEST
+        out.nodes.push(move node)
+        out.nodes[parent].kids.push(id)
+        if stays { open.push(id) }
+    }
+    out
+}
+
+priv fn is_gap(b: u8) -> bool { b == ' ' || (b >= 9 && b <= 13) }
+priv fn same_name(html: str, at: u64, mark: str) -> bool {
+    for k in 0..mark.len() { if std.text.ascii_lower(html.byte(at + k)) != mark.byte(k) { return false } }
+    true
+}
+
+/// Some elements end by themselves where another starts.
+priv fn Tree.close_for(t: Tree, name: str, mut open: Vec<u64>) {
+    let (ends, limit) = match name {
+        "li" => ("li", "ul ol menu table"), "dt" | "dd" => ("dt dd", "dl table"), "option" => ("option", "select")
+        "td" | "th" => ("td th", "table"), "tr" => ("tr", "table"), "tbody" | "thead" | "tfoot" => ("tbody thead tfoot caption colgroup", "table")
+        _ => if is_one(name, BLOCKS) { ("p", "table td th li div blockquote section article button") } else { return }
+    }
+    let k = open.len()
+    while k > 1 {
+        k -= 1
+        let own = t.nodes[open[k]].name.clone()
+        if is_one(own, ends) { while open.len() > k { let _ = try open.pop() }; return }
+        if is_one(own, limit) { return }
+    }
+}
+
+priv fn Tree.add_text(mut t: Tree, parent: u64, text: str) {
+    let id = t.nodes.len()
+    t.nodes.push(Node { name: "#", text: text.clone(), parent })
+    t.nodes[parent].kids.push(id)
+}
+
+/// After the ">".
+priv fn read_attrs(html: str, from: u64, mut attrs: Vec<(str, str)>) -> u64 {
+    let i = from
+    while i < html.len() && html.byte(i) != '>' {
+        if is_gap(html.byte(i)) || html.byte(i) == '/' { i += 1; continue }
+        let start = i
+        i += 1
+        while i < html.len() && !is_gap(html.byte(i)) && html.byte(i) != '=' && html.byte(i) != '>' && html.byte(i) != '/' { i += 1 }
+        let name = momark.lower(html[start..i])
+        while i < html.len() && is_gap(html.byte(i)) { i += 1 }
+        let value = ""
+        if momark.byte_at(html, i) == '=' {
+            i += 1
+            while i < html.len() && is_gap(html.byte(i)) { i += 1 }
+            let quote = momark.byte_at(html, i)
+            if quote == '"' || quote == '\'' {
+                start = i + 1
+                i = start
+                while i < html.len() && html.byte(i) != quote { i += 1 }
+                let raw = html[start..i].clone()
+                value = unescaped(raw)
+                i = std.num.min(html.len(), i + 1)
+            } else {
+                start = i
+                while i < html.len() && !is_gap(html.byte(i)) && html.byte(i) != '>' { i += 1 }
+                let raw = html[start..i].clone()
+                value = unescaped(raw)
+            }
+        }
+        attrs.push((move name, move value))
+    }
+    std.num.min(html.len(), i + 1)
+}
+
+priv fn unescaped(text: str) -> str {
+    if !text.contains("&") { return text.clone() }
+    let out = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i < text.len() {
+        if text.byte(i) != '&' { i += 1; continue }
+        let end = i + 1
+        while end < text.len() && end - i < 12 && (momark.is_letter(text.byte(end)) || momark.is_digit(text.byte(end)) || text.byte(end) == '#') { end += 1 }
+        if momark.byte_at(text, end) == ';' && momark.entity(text[i + 1..end]) is .Some(shown) {
+            out.push(text[from..i])
+            out.push(shown)
+            from = end + 1
+            i = from
+        } else { i += 1 }
+    }
+    out.push(text[from..text.len()])
+    out
+}
+
+/// Empty if it is not there.
+pub fn Node.attr(n: Node, name: str) -> str { for a in n.attrs { if a.0 == name { return a.1.clone() } }; "" }
+
+/// One of the properties written in the element itself.
+pub fn Node.style(n: Node, name: str) -> str {
+    let out = ""
+    for part in n.attr("style").split(";") {
+        let at = part.find(":") ?? 0
+        if at > 0 && momark.lower(part[0..at].trim().clone()) == name {
+            let value = part[at + 1..part.len()].clone()
+            out = momark.lower(value.replace("!important", "").trim().clone())
+        }
+    }
+    out
+}
+
+/// All that is in an element, in order, but not the element.
+pub fn Tree.inside(t: Tree, id: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let left: Vec<u64> = [k for k in t.nodes[id].kids]
+    left.reverse()
+    while left.len() > 0 {
+        let at = left.pop() ?? 0
+        out.push(at)
+        let k = t.nodes[at].kids.len()
+        while k > 0 { k -= 1; left.push(t.nodes[at].kids[k]) }
+    }
+    out
+}
+pub fn Tree.closest(t: Tree, id: u64, name: str) -> u64 {
+    let at = id
+    while at != 0 { at = t.nodes[at].parent; if t.nodes[at].name == name { return at } }
+    0
+}
+/// The text as it is written.
+pub fn Tree.text_of(t: Tree, id: u64) -> str {
+    let out = ""
+    for k in t.inside(id) { if t.nodes[k].name == "#" { out.push(t.nodes[k].text) } else if t.nodes[k].name == "br" { out.push("\n") } }
+    out
+}

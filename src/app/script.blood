@@ -64,6 +64,8 @@ pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) ->
             let made = try momark.docx.convert(std.sys.Fs.read(rest) ?? [])
             let _ = try std.sys.Fs.write("$rest.md", std.bytes.of_str(if made is .Ok(d) { d.text.clone() } else { "refused" }))
         }
+        // A file of HTML, as if it was copied from a page.
+        "paste" => { app.paste_copied(read_html(std.sys.Fs.read(rest) ?? []), "plain"); app.prepare(); w.invalidate() }
         "answer" => { app.run(.Answer(numbers[0].to_u64())); app.prepare(); w.invalidate() }
         // The only mouse there is has one button: the list of the imported files is asked directly.
         "partmenu" => { on(mut app, .PartMenu { x: numbers[1], y: numbers[2], part: numbers[0].to_u64() }); w.invalidate() }

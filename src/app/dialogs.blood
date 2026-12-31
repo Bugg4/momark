@@ -22,6 +22,16 @@ pub service Chooser {
     fn show_file(path: str)
     /// The picture that was copied, as a PNG.
     fn copied_picture() -> Option<Vec<u8>>
+    /// The text that was copied, as the HTML of a web page or of Word. Empty if there is none.
+    fn copied_html() -> str
+}
+
+/// Windows puts a few lines in front, that say where the parts are.
+pub fn read_html(bytes: [u8]) -> str {
+    // The old way, two bytes for each letter: plain text will do.
+    if bytes.len() < 2 || bytes[0] >= 0xfe || bytes[1] == 0 { return "" }
+    let text = std.text.from_utf8_lossy(bytes).replace("\0", "").clone()
+    text[text.find("<") ?? text.len()..text.len()].clone()
 }
 
 priv fn patterns(kind: FileKind) -> Vec<str> {
@@ -54,13 +64,18 @@ pub layer Chooser.Linux(move folder: str): Chooser needs { std.sys.Process, std.
     fn open_url(url: str) { let _ = open_here(url) }
     fn show_file(path: str) { let _ = open_here(folder_of(path)) }
     fn copied_picture() -> Option<Vec<u8>> {
-        let file = "$folder/copied.png"
-        let script = "if [ -n \"$$WAYLAND_DISPLAY\" ]; then wl-paste -t image/png >\"$$1\"; else xclip -selection clipboard -t image/png -o >\"$$1\"; fi"
-        if !run_quietly("/bin/sh", ["-c", script, "sh", file.clone()]) { return .None }
-        let bytes = std.sys.Fs.read(file) ?? []
-        let _ = try std.sys.Fs.remove(file)
+        let bytes = copied_as("image/png", "$folder/copied.png")
         if bytes.len() > 8 && bytes[1] == 'P' { .Some(move bytes) } else { .None }
     }
+    fn copied_html() -> str { read_html(copied_as("text/html", "$folder/copied.html")) }
+}
+
+priv fn copied_as(kind: str, file: str) -> Vec<u8> needs { std.sys.Process, std.sys.Fs } {
+    let script = "if [ -n \"$$WAYLAND_DISPLAY\" ]; then wl-paste -n -t \"$$2\" >\"$$1\"; else xclip -selection clipboard -t \"$$2\" -o >\"$$1\"; fi"
+    let good = run_quietly("/bin/sh", ["-c", script, "sh", file.clone(), kind.clone()])
+    let bytes = std.sys.Fs.read(file) ?? []
+    let _ = try std.sys.Fs.remove(file)
+    if good { bytes } else { [] }
 }
 
 /// Some of the programs that open things go on until they are closed: nothing waits for them.
@@ -97,4 +112,5 @@ pub layer Chooser.Desktop(move answers: std.sync.Shared<std.sync.Mutex<Vec<Vec<s
     fn open_url(url: str) { let _ = try desktop.open_url(url) }
     fn show_file(path: str) { let _ = try desktop.reveal_file(path) }
     fn copied_picture() -> Option<Vec<u8>> { desktop.clipboard_read_png() ?? .None }
+    fn copied_html() -> str { read_html((desktop.clipboard_read_html() ?? .None) ?? []) }
 }

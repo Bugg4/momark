@@ -188,6 +188,11 @@ const cases = {
     steps: 'wait 30\nmove 400 200\nwait 20\ndown 400 200\nwait 20\nmove 400 230\nwait 20\nmove 400 700\nwait 20\nup 400 700\nwait 30\nmove 548 340\nwait 20\ndown 548 340\nwait 20\nmove 498 340\nwait 20\nup 498 340',
     text: 'uno\n\ndue\n\n<img src="p.svg" alt="p" width="150">\n',
   },
+  'a table copied from a page divides the paragraph, and is undone at once': {
+    start: { 'a.md': 'uno due\n\nfine\n', 'c.html': '<table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>' },
+    steps: 'key Right Right Right\npaste {}/c.html\nkey Ctrl+s\nwait 20\nkey Ctrl+z',
+    files: { 'a.md': 'uno\n\n| a   | b   |\n| --- | --- |\n| 1   | 2   |\n\ndue\n\nfine\n' }, text: 'uno due\n\nfine\n',
+  },
   'a picture is cut from a document and pasted in one of another folder': {
     start: { 'a.md': 'uno\n\n![p](img/p.svg)\n\ndue\n', 'img/p.svg': PICTURE, 'sub/b.md': 'tre\n' }, open: ['a.md', 'sub/b.md'],
     steps: 'key Ctrl+1\nwait 40\nclick 400 230\nwait 20\nkey Ctrl+x Ctrl+s Ctrl+2\nwait 20\nkey End Ctrl+v Ctrl+s',

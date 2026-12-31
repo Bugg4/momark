@@ -197,6 +197,12 @@ int32_t blood_ui_desktop_clipboard_read_png(
     uint64_t *out_len
 );
 
+/* Reads the HTML of copied text as the system keeps it, with the same limits. Not on macOS. */
+int32_t blood_ui_desktop_clipboard_read_html(
+    uint64_t *out_token,
+    uint64_t *out_len
+);
+
 /* Writes non-empty PNG image bytes (at most `BLOOD_DESKTOP_MAX_CLIPBOARD_PNG_BYTES`) to the
  * system clipboard, clearing prior contents.
  *

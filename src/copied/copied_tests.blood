@@ -1,0 +1,60 @@
+namespace momark.copied
+
+priv fn made(html: str) -> str { if read(html) is .Some(c) { c.text.clone() } else { "(plain)" } }
+
+test "a table from an answer of a search engine, as Chrome copies it" {
+    provide { std.sys.SystemFs } {
+        let own = made(std.sys.Fs.read_text("testdata/copied/answer.html")?)
+        assert own.starts_with("### Confronto\n\n| Caratteristica     | Vitamina B6 ")
+        assert own.contains("| **Dose \\| giorno** | **1,3 mg** ")
+        assert own.contains("| • 2,4 µg<br>• 2,8 µg *in gravidanza* |")
+        assert own.ends_with("|\n\n- **B6:** aiut")
+    }
+}
+test "tables" {
+    assert made("<table><tr><th>a<th>b<tr><td>1<td>2</table>") == "| a   | b   |\n| --- | --- |\n| 1   | 2   |"
+    // Merged cells, and columns with nothing in them.
+    assert made("<table><tr><td colspan=2>a</td><td>b</td><td></td></tr><tr><td rowspan=2>1</td><td>2</td><td>3</td></tr><tr><td>4</td><td>5</td></tr></table>")
+        == "| a   |     | b   |\n| --- | --- | --- |\n| 1   | 2   | 3   |\n|     | 4   | 5   |"
+    assert made("<table><caption>T</caption><tr><td align=right>a</td><td style='text-align: center'>b</td></tr></table>") == "T\n\n|   a |  b  |\n| --: | :-: |"
+    assert made("<div role=table><div role=row><div role=columnheader>a</div><div role=columnheader>b</div></div><div role=row><div role=cell>1</div><div role=cell>2</div></div></div>") == "| a   | b   |\n| --- | --- |\n| 1   | 2   |"
+    // Pages made with tables are not tables.
+    assert made("<table><tr><td><p>uno</p><table><tr><td>a</td><td>b</td></tr></table></td><td>due</td></tr></table>") == "uno\n\n| a   | b   |\n| --- | --- |\n\ndue"
+    assert made("<table><tr><td><b>uno</b></td></tr><tr><td>due</td></tr></table>") == "**uno**\n\ndue"
+}
+test "what is only text is left to the plain text" {
+    assert made("<meta charset='utf-8'><span style=\"font-weight: 400; white-space: normal\">una * parola</span>") == "(plain)"
+    assert made("<div style=\"font-family: monospace; white-space: pre;\"><div><span style=\"color:#000\"># uno</span></div><div>- due</div></div>") == "(plain)"
+    assert made("") == "(plain)"
+    assert made("<img src=\"data:image/png;base64,AA\">") == "(plain)"
+    assert made("<p>uno</p><p>due</p>") == "uno\n\ndue"
+}
+test "formats, also those said by the properties" {
+    assert made("<b style=\"font-weight:normal;\"><p><span style=\"font-weight:700\">uno</span><span> due </span><span style=\"font-style:italic\">tre</span></p></b>") == "**uno** due *tre*"
+    assert made("a <script>if (a<b) '</p>'</script><button>x</button><i>b</i> <span style='display: none'>no</span>c&nbsp;d &egrave; &amp;amp;") == "a *b* c d è \\&amp;"
+    assert made("<p>1</p>uno<br><br><u>due</u>") == "1\n\nuno\n\n<ins>due</ins>"
+    assert made("<code>a|b*</code>") == "`a|b*`"
+    assert made("<a href='/x'>uno</a> <a href='https://a.b/c d'>due</a>") == "uno [due](https://a.b/c%20d)"
+}
+test "formulas have their TeX with them" {
+    let katex = "<span class=\"katex\"><span class=\"katex-mathml\"><math><semantics><mi>x</mi><annotation encoding=\"application/x-tex\">x^2</annotation></semantics></math></span><span class=\"katex-html\">x2</span></span>"
+    assert made("<p>con $katex qui</p>") == "con $$x^2$$ qui"
+    assert made("<span class=\"katex-display\">$katex</span>") == "$$$$\nx^2\n$$$$"
+}
+test "lists, and those of Word" {
+    assert made("<ul><li>a</li><ul><li>b</li></ul><li><p>c</p></li></ul>") == "- a\n  - b\n- c"
+    let word = "<html xmlns:o=\"x\"><head><style><!-- p {a:b} --></style></head><body><!--StartFragment--><p class=MsoNormal>Testo<o:p></o:p></p>${word_item("1", "·", "uno")}${word_item("2", "o", "dentro")}${word_item("1", "·", "due")}<p class=MsoNormal><b>Poi</b></p>${word_item("1", "2.", "tre")}<!--EndFragment--></body></html>"
+    assert made(word) == "Testo\n\n- uno\n  - dentro\n- due\n\n**Poi**\n\n2. tre"
+}
+priv fn word_item(level: str, sign: str, text: str) -> str {
+    "<p class=MsoListParagraph style='margin-left:36.0pt;mso-list:l0 level$level lfo1'><![if !supportLists]><span style='font-family:Symbol'><span style='mso-list:Ignore'>$sign<span style='font:7.0pt \"Times New Roman\"'>&nbsp;&nbsp; </span></span></span><![endif]>$text<o:p></o:p></p>"
+}
+test "nothing that is written badly stops it" {
+    for x in ["<", "</", "<a", "<a href", "<a href=", "<a href='", "<!--", "<!", "<table><tr>", "</p></td>", "<td>a<td>b", "<li>a<li><b>b", "&", "&#;", "<script>", "<table><td colspan=99999999 rowspan=99999999>a<td>b", "<b><table><tr><td>a</b><td>b"] { let _ = made(x) }
+    assert made("${std.text.repeat("<div><b>", 3000)}x").contains("x")
+    // Cut anywhere.
+    provide { std.sys.SystemFs } {
+        let whole = std.sys.Fs.read_text("testdata/copied/answer.html")?
+        for i in 0..whole.len() / 7 { if whole.is_char_boundary(i * 7) { let _ = made(whole[0..i * 7]) } }
+    }
+}

@@ -107,6 +107,8 @@ pub service Host {
     fn clipboard_write_files(paths: [str]) fails { Error }
     /// Reads PNG bytes from the system clipboard (converting TIFF on macOS), or `.None` when absent.
     fn clipboard_read_png() -> Option<Vec<u8>> fails { Error }
+    /// Reads the HTML of copied text as the system keeps it ("HTML Format" on Windows), or `.None` when absent.
+    fn clipboard_read_html() -> Option<Vec<u8>> fails { Error }
     /// Writes non-empty PNG bytes (up to `MAX_CLIPBOARD_PNG_BYTES`) to the system clipboard.
     fn clipboard_write_png(png: [u8]) fails { Error }
 }
@@ -164,6 +166,11 @@ pub fn clipboard_write_files(paths: [str]) needs { Host } fails { Error } {
 /// Reads PNG image bytes from the system clipboard through the active `Host`.
 pub fn clipboard_read_png() -> Option<Vec<u8>> needs { Host } fails { Error } {
     Host.clipboard_read_png()?
+}
+
+/// Reads the HTML of copied text through the active `Host`.
+pub fn clipboard_read_html() -> Option<Vec<u8>> needs { Host } fails { Error } {
+    Host.clipboard_read_html()?
 }
 
 /// Writes non-empty PNG image bytes to the system clipboard through the active `Host`.
