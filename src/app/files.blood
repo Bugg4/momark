@@ -71,7 +71,66 @@ pub fn load_chapters(text: str, path: str, live: Map<str, str>) -> Map<str, str>
     out
 }
 
-/// What is remembered. The other version has its own: they do not disturb each other.
+/// Where MoMark keeps its own files, as each system wants. What was chosen and written by hand is apart from
+/// what can be lost without harm, and nothing goes in the home folder itself:
+///
+///              settings.json             dictionary.txt               session.json, and what lasts a moment
+///   Linux      ~/.config/momark          ~/.local/share/momark        ~/.local/state/momark
+///   Windows    %APPDATA%\MoMark          %APPDATA%\MoMark             %LOCALAPPDATA%\MoMark
+///   macOS      ~/Library/Application Support/MoMark, for all
+///
+/// On Linux the variables of XDG come first; `MOMARK_USER_DATA` is one folder for all, everywhere.
+pub struct Folders { pub settings: str = "", pub data: str = "", pub state: str = "" }
+
+/// A variable that says where a folder is. By the rules of XDG, a path that is not whole does not count.
+priv fn folder_from(name: str, otherwise: str) -> str needs { std.sys.Env } {
+    if std.sys.Env.var(name) is .Some(own) && (own.starts_with("/") || (std.os.windows() && !own.is_empty())) { own.clone() } else { otherwise.clone() }
+}
+
+pub fn folders() -> Folders needs { std.sys.Env } {
+    if std.sys.Env.var("MOMARK_USER_DATA") is .Some(own) { return Folders { settings: own.clone(), data: own.clone(), state: own.clone() } }
+    if std.os.windows() {
+        let home = std.sys.Env.var("USERPROFILE") ?? "."
+        let own = "${folder_from("APPDATA", "$home\\AppData\\Roaming")}\\MoMark"
+        return Folders { settings: own.clone(), data: own.clone(), state: "${folder_from("LOCALAPPDATA", "$home\\AppData\\Local")}\\MoMark" }
+    }
+    let home = std.sys.Env.var("HOME") ?? "."
+    if std.os.macos() {
+        let own = "$home/Library/Application Support/MoMark"
+        return Folders { settings: own.clone(), data: own.clone(), state: own.clone() }
+    }
+    Folders { settings: "${folder_from("XDG_CONFIG_HOME", "$home/.config")}/momark", data: "${folder_from("XDG_DATA_HOME", "$home/.local/share")}/momark", state: "${folder_from("XDG_STATE_HOME", "$home/.local/state")}/momark" }
+}
+
+/// Up to 0.5 all was in one folder, with another name.
+priv fn folder_before() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("MOMARK_USER_DATA") is .Some(own) { return "$own/blood" }
+    if std.os.windows() { return "${std.sys.Env.var("APPDATA") ?? "."}\\MoMark Blood" }
+    "${std.sys.Env.var("XDG_CONFIG_HOME") ?? "${std.sys.Env.var("HOME") ?? "."}/.config"}/momark-blood"
+}
+
+/// Writes one of the files of MoMark. False if it could not: not worth interrupting anyone.
+pub fn keep(folder: str, name: str, text: str) -> bool needs { std.sys.Fs } {
+    let done = try { std.sys.Fs.make_dir_all(folder)?; std.sys.Fs.write_atomic("$folder/$name", std.bytes.of_str(text))? }
+    done.is_ok()
+}
+
+/// The first time, what was in the old folder goes to its place, and the old folder away. Only when all is
+/// written in the new ones, and only the files that MoMark made.
+pub fn move_in(to: Folders) needs { std.sys.Fs, std.sys.Env } {
+    let old = folder_before()
+    if file_exists("${to.state}/session.json") || !file_exists("$old/session.json") { return }
+    let text = std.sys.Fs.read_text("$old/session.json") catch { _ => return }
+    // Damaged: left where it is.
+    let session = std.json.decode<Session>(text) catch { _ => return }
+    let choices = std.json.decode<Choices>(text) catch { _ => return }
+    if !keep(to.settings, "settings.json", std.json.encode(choices)) || !keep(to.state, "session.json", std.json.encode(session)) { return }
+    for name in ["session.json", "copied.json", "copied.png", "running", "window", "asked", "asking", "answer", "answer.done"] { let _ = try std.sys.Fs.remove("$old/$name") }
+    // Only if nothing else is in it.
+    let left = std.sys.Fs.list(old) catch { _ => return }
+    if left.is_empty() { let _ = try std.sys.Fs.remove_tree(old) }
+}
+
 @derive(std.Json)
 pub struct SavedTab { pub path: str = "", pub draft: str = "", pub cursor: u64 = 0, pub scroll: u64 = 0 }
 
@@ -80,6 +139,11 @@ pub struct Session {
     pub tabs: Vec<SavedTab> = []
     pub active: u64 = 0
     pub recent: Vec<str> = []
+}
+
+/// What was chosen for the program, for all documents.
+@derive(std.Json)
+pub struct Choices {
     pub language: str = "it"
     pub contents_open: bool = true
     pub imports_open: bool = true
@@ -92,21 +156,12 @@ pub struct Session {
 /// Which file the copied text is from, for the other windows. The text itself is not written.
 @derive(std.Json)
 priv struct Clip { file: str = "", hash: u64 = 0 }
-pub fn save_clip(folder: str, file: str, text: str) needs { std.sys.Fs } {
-    let _ = try { std.sys.Fs.make_dir_all(folder)?; std.sys.Fs.write_atomic("$folder/copied.json", std.bytes.of_str(std.json.encode(Clip { file: file.clone(), hash: hash_text(text) })))? }
-}
+pub fn save_clip(folder: str, file: str, text: str) needs { std.sys.Fs } { let _ = keep(folder, "copied.json", std.json.encode(Clip { file: file.clone(), hash: hash_text(text) })) }
 /// Empty if the text comes from somewhere else.
 pub fn load_clip(folder: str, text: str) -> str needs { std.sys.Fs } {
     let raw = std.sys.Fs.read_text("$folder/copied.json") catch { _ => return "" }
     let clip = std.json.decode<Clip>(raw) catch { _ => Clip {} }
     if clip.hash == hash_text(text) { clip.file.clone() } else { "" }
-}
-
-pub fn data_folder() -> str needs { std.sys.Env } {
-    if std.sys.Env.var("MOMARK_USER_DATA") is .Some(own) { return own.clone() }
-    if std.os.windows() { return "${std.sys.Env.var("APPDATA") ?? "."}\\MoMark Blood" }
-    let home = std.sys.Env.var("HOME") ?? "."
-    "${std.sys.Env.var("XDG_CONFIG_HOME") ?? "$home/.config"}/momark-blood"
 }
 
 /// A damaged file is like none. The first time, what the version before this one had open: also text that
@@ -115,17 +170,24 @@ pub fn load_session(folder: str) -> Session needs { std.sys.Fs, std.sys.Env } {
     let text = std.sys.Fs.read_text("$folder/session.json") catch { _ => return session_before() }
     std.json.decode<Session>(text) catch { _ => Session {} }
 }
+pub fn load_choices(folder: str) -> Choices needs { std.sys.Fs, std.sys.Env } {
+    let text = std.sys.Fs.read_text("$folder/settings.json") catch { _ =>
+        return Choices { language: if (std.sys.Fs.read_text("${electron_folder()}/language") ?? "").trim() == "en" { "en" } else { "it" } }
+    }
+    std.json.decode<Choices>(text) catch { _ => Choices {} }
+}
 
 @derive(std.Json) priv struct TabBefore { path: Option<str> = .None, draft: Option<str> = .None }
 @derive(std.Json) priv struct WindowBefore { tabs: Vec<TabBefore> = [], active: u64 = 0 }
 @derive(std.Json) priv struct SessionBefore { windows: Vec<WindowBefore> = [], recent: Vec<str> = [] }
 
 /// That version was made with Electron, and is in legacy/. Its files are only read.
+priv fn electron_folder() -> str needs { std.sys.Env } {
+    if std.sys.Env.var("MOMARK_USER_DATA") is .Some(own) { "$own/before" } else if std.os.windows() { "${std.sys.Env.var("APPDATA") ?? "."}\\MoMark" } else { "${std.sys.Env.var("XDG_CONFIG_HOME") ?? "${std.sys.Env.var("HOME") ?? "."}/.config"}/MoMark" }
+}
 priv fn session_before() -> Session needs { std.sys.Fs, std.sys.Env } {
-    let folder = if std.sys.Env.var("MOMARK_USER_DATA") is .Some(own) { "$own/before" } else if std.os.windows() { "${std.sys.Env.var("APPDATA") ?? "."}\\MoMark" } else { "${std.sys.Env.var("XDG_CONFIG_HOME") ?? "${std.sys.Env.var("HOME") ?? "."}/.config"}/MoMark" }
+    let folder = electron_folder()
     let out = Session {}
-    let language = std.sys.Fs.read_text("$folder/language") ?? ""
-    if language.trim() == "en" { out.language = "en" }
     let text = std.sys.Fs.read_text("$folder/session.json") catch { _ => return out }
     let before = std.json.decode<SessionBefore>(text) catch { _ => return out }
     out.recent = before.recent.clone()
@@ -136,14 +198,4 @@ priv fn session_before() -> Session needs { std.sys.Fs, std.sys.Env } {
         }
     }
     out
-}
-
-pub fn save_session(folder: str, session: Session) needs { std.sys.Fs } {
-    try {
-        std.sys.Fs.make_dir_all(folder)?
-        std.sys.Fs.write_atomic("$folder/session.json", std.bytes.of_str(std.json.encode(session)))?
-    } catch {
-        // Not worth interrupting anyone.
-        std.sys.IoError { path, .. } => { let _ = path }
-    }
 }

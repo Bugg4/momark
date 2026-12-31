@@ -167,7 +167,7 @@ priv fn draw_contents(app: App, mut v: ui.View<Msg>) {
     let w = app.left_w()
     v.col("contents", ui.Box { w: .Fixed { pt: w }, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: w - 1.0, y: 0.0, w: 1.0, h: app.area_h() }, fill: app.ink(.Line) })
-        if !app.session.contents_open {
+        if !app.choices.contents_open {
             v.row("shut", ui.Box { pad: ui.Insets.xy(4.0, 6.0) }) { mut v => tool(app, mut v, "open", .PanelLeftOpen, app.t(.TocShow), .ToggleContents) }
             return
         }
@@ -219,7 +219,7 @@ priv fn contents_line(app: App, mut v: ui.View<Msg>, entry: u64, depth: u64, bod
 
 priv fn draw_imports(app: App, mut v: ui.View<Msg>) {
     let w = app.right_w()
-    let open = app.session.imports_open && !app.narrow()
+    let open = app.choices.imports_open && !app.narrow()
     v.col("imports", ui.Box { w: .Fixed { pt: w }, h: .Fill, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
         let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 0.0, y: 0.0, w: 1.0, h: app.area_h() }, fill: app.ink(.Line) })
         if !open {

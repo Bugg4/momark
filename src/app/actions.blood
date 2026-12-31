@@ -135,14 +135,14 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
                 let _ = ui.WindowHost.clipboard_write(app.handle, std.bytes.of_str(text))
                 app.clip = text.clone()
                 app.clip_file = app.editor().own_path()
-                save_clip(app.folder, app.clip_file, text)
+                save_clip(app.folders.state, app.clip_file, text)
                 if command == .Cut { if app.editor().chosen_picture() is .Some(at) { app.tabs[i].editor.take_picture(at) } else if app.tabs[i].editor.picked is .Some(b) { app.tabs[i].editor.remove_block(b) } else { app.tabs[i].editor.delete_range(app.tabs[i].editor.selection()) } }
             }
         }
         .Paste | .PastePlain => {
             let text = if app.scripted { app.clip.clone() } else { read_clipboard(app.handle) }
             // Addresses are relative to the file they are in: in another they must be different.
-            let from = if text == app.clip { app.clip_file.clone() } else { load_clip(app.folder, text) }
+            let from = if text == app.clip { app.clip_file.clone() } else { load_clip(app.folders.state, text) }
             text = for_file(text, from, app.editor().own_path())
             if text.is_empty() { if command == .Paste { app.when_saved(.PastePicture) } } else { app.tabs[i].editor.paste(text) }
         }
@@ -204,14 +204,14 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
         .Zen => { let on = !app.zen; app.set_zen(on); follow = false }
         .ToggleSource => app.show_source(!app.tabs[i].editor.source)
         .ShowSource(on) => app.show_source(on)
-        .ToggleContents => { app.session.contents_open = !app.session.contents_open; app.session_due = app.now }
-        .ToggleImports => { app.session.imports_open = !app.session.imports_open; app.session_due = app.now }
+        .ToggleContents => { app.choices.contents_open = !app.choices.contents_open; app.session_due = app.now }
+        .ToggleImports => { app.choices.imports_open = !app.choices.imports_open; app.session_due = app.now }
         .Terminal => {
             if app.terminal.open && app.terminal.focused { app.terminal.open = false; app.terminal.focused = false; app.focus = .Some(page_id()) } else {
                 app.terminal.open = true
                 app.terminal.focused = true
                 if app.terminal.list.is_empty() { app.terminal.start(app.home(), app.width) }
-                if app.session.autosave > 0 { app.autosave(app.file_of(app.tabs[i].id)) }
+                if app.choices.autosave > 0 { app.autosave(app.file_of(app.tabs[i].id)) }
                 app.focus = .Some(term_id())
             }
         }
@@ -219,12 +219,12 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
         .TerminalShow(n) => { app.terminal.active = n; app.focus = .Some(term_id()) }
         .TerminalClose(id) => for t in mut app.terminal.list { if t.id == id { t.closing = true } }
         .ZoomIn | .ZoomOut | .ZoomReset => {
-            app.session.zoom = match command { .ZoomIn => std.num.min(app.session.zoom + 1, ZOOM_MOST), .ZoomOut => std.num.max(app.session.zoom - 1, ZOOM_LEAST), _ => 0 }
+            app.choices.zoom = match command { .ZoomIn => std.num.min(app.choices.zoom + 1, ZOOM_MOST), .ZoomOut => std.num.max(app.choices.zoom - 1, ZOOM_LEAST), _ => 0 }
             app.session_due = app.now
         }
         .Language(locale) => {
             app.locale = locale
-            app.session.language = if locale == .It { "it" } else { "en" }
+            app.choices.language = if locale == .It { "it" } else { "en" }
             app.look_version += 1
             app.session_due = app.now
         }
@@ -237,7 +237,7 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
         .DrawOn(at) => { app.open_studio(at); follow = false }
         .Split(block) => if block < app.editor().main().blocks.len() { let at = app.editor().main().blocks[block].span.from; app.when_saved(.Split { at }) }
         .Set(settings) => app.set_settings(settings)
-        .Autosave(n) => { app.session.autosave = n; app.session_due = app.now }
+        .Autosave(n) => { app.choices.autosave = n; app.session_due = app.now }
         .GoEntry(n) => { app.reveal(n); follow = false; app.focus = .Some(page_id()) }
         .OpenPart(part) => { let path = app.editor().whole.parts[part].path.clone(); if app.editor().whole.parts[part].problem != .Missing { app.open_path(path, true) } }
         .Fold(part) => { let key = "${app.tabs[i].id} ${app.editor().whole.parts[part].path} ${app.editor().whole.parts[part].parent}"; if !app.folded.remove(key) { let _ = app.folded.insert(move key) } }

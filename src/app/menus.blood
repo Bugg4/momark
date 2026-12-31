@@ -53,8 +53,8 @@ pub fn App.menu_items(app: App, menu: Menu) -> Vec<MenuItem> {
         .View => {
             items.push(item("${app.t(.ViewDocument)} / ${app.t(.ViewSource)}", "Ctrl+E", .ToggleSource))
             items.push(item(app.t(.Zen), "Alt+Z", .Zen))
-            items.push(choice(app.t(.TocPanel), app.session.contents_open, .ToggleContents))
-            items.push(choice(app.t(.Imports), app.session.imports_open, .ToggleImports))
+            items.push(choice(app.t(.TocPanel), app.choices.contents_open, .ToggleContents))
+            items.push(choice(app.t(.Imports), app.choices.imports_open, .ToggleImports))
             items.push(item(app.t(.Terminal), app.t(.TerminalKey), .Terminal))
             items.push(line())
             items.push(item(app.t(.NextTab), "Ctrl+Tab", .NextTab))
@@ -93,7 +93,7 @@ pub fn App.menu_items(app: App, menu: Menu) -> Vec<MenuItem> {
             items.push(choice(if s.casing[n - 1] == .None { name } else { "$name  –  ${app.t(casing_name(s.casing[n - 1]))}" }, app.case_level == n, .CaseLevel(n)))
         }
         .Casing => for c in CASINGS { items.push(choice(app.t(casing_name(c)), s.casing[app.case_level - 1] == c, .Set(with_casing(s, app.case_level, c)))) }
-        .Autosave => for n in [0u64, 1, 2, 5, 10, 15] { items.push(choice(app.minutes(n), app.session.autosave == n, .Autosave(n))) }
+        .Autosave => for n in [0u64, 1, 2, 5, 10, 15] { items.push(choice(app.minutes(n), app.choices.autosave == n, .Autosave(n))) }
         .Language => { items.push(choice("Italiano", app.locale == .It, .Language(.It))); items.push(choice("English", app.locale == .En, .Language(.En))) }
         .Context => {}
     }

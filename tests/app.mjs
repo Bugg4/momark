@@ -342,6 +342,18 @@ const cases = {
     },
     open: [], steps: 'key Ctrl+Home\ntype X\ntext {}/one\nkey Ctrl+1\ntype Y\ntext {}/two', files: { one: 'Xmai salvato', two: 'Ymio\n' },
   },
+  'the files of 0.5 go to their new places, and nothing else is touched': {
+    start: {
+      'data/blood/session.json': JSON.stringify({ tabs: [{ path: '', draft: 'mai salvato', cursor: 0, scroll: 0 }], active: 0, recent: ['/x.md'], language: 'en', contents_open: false, imports_open: true, autosave: 5, zoom: 0, terminal_height: 300 }),
+      'data/blood/copied.json': '{}', 'data/blood/mio.txt': 'mio',
+    },
+    open: [], steps: 'key Ctrl+Home\ntype X', text: 'Xmai salvato',
+    files: {
+      'data/settings.json': (text) => { const s = JSON.parse(text); return s.language === 'en' && s.autosave === 5 && !s.contents_open && !('tabs' in s) },
+      'data/session.json': (text) => { const s = JSON.parse(text); return s.recent[0] === '/x.md' && !('language' in s) },
+      'data/blood/session.json': null, 'data/blood/copied.json': null, 'data/blood/mio.txt': 'mio',
+    },
+  },
   'the zoom changes what is in the window, not its size': {
     start: { 'a.md': '# T\n' }, steps: 'wait 30\nshot {}/before.png\nkey Ctrl++ Ctrl++ Ctrl++\nwait 30\nshot {}/large.png\nkey Ctrl+0 Ctrl+- Ctrl+- Ctrl+- Ctrl+- Ctrl+- Ctrl++\nwait 30\nshot {}/small.png',
     files: { 'before.png': (png) => (sizeBefore = widthOf(png)) > 0, 'large.png': (png) => Math.abs(widthOf(png) - sizeBefore) <= 3, 'small.png': (png) => Math.abs(widthOf(png) - sizeBefore) <= 3 },

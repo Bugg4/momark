@@ -11,7 +11,7 @@ pub fn main() -> u8 {
         }
     } else {
         provide { std.os.Libc, std.sys.Host, pty.PtySys, ui.WindowHost, mermaid.Engine } {
-            provide { Chooser.Linux(data_folder()) } { run(false) }
+            provide { Chooser.Linux(folders().state.clone()) } { run(false) }
         }
     }
 }
@@ -20,7 +20,7 @@ pub fn main() -> u8 {
 fn alone() -> u8 needs { std.os.Libc, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, pty.PtySys, Chooser, ui.WindowHost, mermaid.Engine, desktop.DesktopSys } {
     let asked = asked_for()
     if asked.fresh || asked.scripted { return run(false) }
-    let folder = data_folder()
+    let folder = folders().state
     let _ = try std.sys.Fs.make_dir_all(folder)
     // If it cannot be known, better two than none.
     let held = std.sys.Fs.try_lock_path("$folder/running") catch { _ => return run(false) }
@@ -49,10 +49,12 @@ priv fn is_dark() -> bool needs { std.sys.Process } {
 
 fn run(only: bool) -> u8 needs { std.os.Libc, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, pty.PtySys, Chooser, ui.WindowHost, mermaid.Engine } {
     std.sys.Process.ignore_sigpipe()
-    let app = App { folder: data_folder(), now: std.perf.now_ns(), only }
-    let _ = try std.sys.Fs.make_dir_all(app.folder)
-    app.session = load_session(app.folder)
-    app.locale = if app.session.language == "en" { .En } else { .It }
+    let app = App { folders: folders(), now: std.perf.now_ns(), only }
+    let _ = try std.sys.Fs.make_dir_all(app.folders.state)
+    move_in(app.folders)
+    app.session = load_session(app.folders.state)
+    app.choices = load_choices(app.folders.settings)
+    app.locale = if app.choices.language == "en" { .En } else { .It }
     app.dark = if std.sys.Env.var("MOMARK_DARK") is .Some(v) { v == "1" } else { is_dark() }
     app.set.dark = app.dark
     let theme: ui.tokens.Theme = if app.dark { .Dark } else { .Light }
@@ -108,11 +110,11 @@ fn live(mut app: App, mut sh: ui.Window) -> u8 needs { std.os.Libc, std.sys.Stdi
     while open && !app.ended {
         app.now = std.perf.now_ns()
         // How large everything is in the window, once its size is known.
-        if ready && app.session.zoom != zoom {
+        if ready && app.choices.zoom != zoom {
             let now = w.vp()
             if now.w > 0.0 && (now.w != app.width || now.h != app.height) { whole = (now.w * scale, now.h * scale) }
-            zoom = std.num.clamp(app.session.zoom, ZOOM_LEAST, ZOOM_MOST)
-            app.session.zoom = zoom
+            zoom = std.num.clamp(app.choices.zoom, ZOOM_LEAST, ZOOM_MOST)
+            app.choices.zoom = zoom
             scale = 1.0
             for _ in 0..(if zoom < 0 { 0 - zoom } else { zoom }) { scale = if zoom > 0 { scale * 1.0954 } else { scale / 1.0954 } }
             let _ = sh.set_ui_scale((scale * 1000.0).to_u64())
@@ -211,7 +213,7 @@ fn on(mut app: App, msg: Msg) needs { std.sys.Fs, std.sys.Env, std.sys.Process, 
         .Pointer(_) => {}
         .Edge(on) => app.cursor = if on { .ResizeNS } else { .Default }
         .EdgeTo { y, done } => {
-            app.session.terminal_height = app.height - y + TERM_EDGE / 2.0
+            app.choices.terminal_height = app.height - y + TERM_EDGE / 2.0
             app.cursor = if done { .Default } else { .ResizeNS }
             if done { app.session_due = app.now }
         }
@@ -225,7 +227,7 @@ pub fn blink_half(now: u64, from: u64) -> u64 { if now <= from { 0 } else { ((no
 /// What goes on by itself. True if the window must be drawn again.
 fn housekeeping(mut app: App, mut sh: ui.Window, mut shells: Shells) -> bool needs { std.os.Libc, std.sys.Fs, std.sys.Env, std.sys.Process, pty.PtySys, Chooser, Metrics, ui.WindowHost } {
     let changed = false
-    let tall = app.terminal.fit(app.session.terminal_height, app.height - TOP)
+    let tall = app.terminal.fit(app.choices.terminal_height, app.height - TOP)
     if tall != app.terminal.height { app.terminal.height = tall; changed = true }
     if app.waiting && !app.scripted && Chooser.answer() is .Some(files) { app.chosen(files); changed = true }
     if shells.sync(mut app.terminal, app.width) { changed = true }
@@ -246,7 +248,7 @@ fn housekeeping(mut app: App, mut sh: ui.Window, mut shells: Shells) -> bool nee
     }
     if app.only && app.now > app.looked + 200000000 {
         app.looked = app.now
-        for f in handed_over(app.folder) { app.run(.OpenFile(f.clone())); changed = true }
+        for f in handed_over(app.folders.state) { app.run(.OpenFile(f.clone())); changed = true }
     }
     app.spread()
     if app.autosave_due() { changed = true }

@@ -97,7 +97,8 @@ pub fn App.write_session(mut app: App) needs { std.sys.Fs } {
     }
     app.session.tabs = move tabs
     app.session.active = active
-    save_session(app.folder, app.session)
+    let _ = keep(app.folders.state, "session.json", std.json.encode(app.session))
+    let _ = keep(app.folders.settings, "settings.json", std.json.encode(app.choices))
     app.session_due = 0
 }
 

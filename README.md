@@ -60,8 +60,15 @@ headings (`upper`, `lower`, `sentence`, `title`, for each level) are only shown,
 - Ctrl+P goes to a document, a chapter or a title in the same way.
 - Alt+Z is zen: only the document, to read. Ctrl+E shows the Markdown source.
 - Documents with a file save themselves a minute after a change, unless another program wrote in it. Text without
-  a file is kept, and comes back at the next start with the open tabs. All of it is in `session.json`, in
-  `%APPDATA%\MoMark Blood` or `~/.config/momark-blood`. The first time, it is read from the Electron version.
+  a file is kept, and comes back at the next start with the open tabs.
+- MoMark's own files are where each system wants them, and never in the home folder itself:
+
+  | | Settings (`settings.json`) | Open tabs, drafts (`session.json`) |
+  | --- | --- | --- |
+  | Linux | `~/.config/momark` | `~/.local/state/momark` |
+  | Windows | `%APPDATA%\MoMark` | `%LOCALAPPDATA%\MoMark` |
+
+  On Linux the `XDG_…_HOME` variables come first. Those of the versions before are moved there the first time.
 - A double click on a picture opens it, for arrows, circles, highlights, words and to crop it. The picture is never
   changed: what is drawn is in an SVG next to it, with all of the picture inside, and can be changed later.
 - A picture is resized from its corner, which writes `<img … width="300">`: Markdown has no sizes.

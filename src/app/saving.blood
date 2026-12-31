@@ -160,10 +160,10 @@ pub fn App.autosave(mut app: App, file: u64) needs { std.sys.Fs } {
 }
 /// Save what has waited enough, one file at a time. True if there was something.
 pub fn App.autosave_due(mut app: App) -> bool needs { std.sys.Fs } {
-    if app.session.autosave == 0 { return false }
+    if app.choices.autosave == 0 { return false }
     for k in 0..app.files.len() {
         if app.files[k].path.is_empty() || !app.dirty(k) { app.files[k].due = 0; continue }
-        if app.files[k].due == 0 { app.files[k].due = app.now + app.session.autosave * 60000000000 } else if app.now > app.files[k].due && app.asking == .None { app.autosave(k); return true }
+        if app.files[k].due == 0 { app.files[k].due = app.now + app.choices.autosave * 60000000000 } else if app.now > app.files[k].due && app.asking == .None { app.autosave(k); return true }
     }
     false
 }

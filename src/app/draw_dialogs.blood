@@ -26,10 +26,10 @@ priv fn App.settings_shown(app: App) -> Vec<Setting> {
         Setting { category: 2, label: .NumberingFrom, hint: .NumberingFromHint, menu: .Some(.NumberFrom), value: move from, off: s.numbering.is_none() }
         Setting { category: 2, label: .CaseLevel, hint: .CaseLevelHint, menu: .Some(.CaseLevel), value: app.with(.Heading, "level", "${app.case_level}") }
         Setting { category: 2, label: .Casing, hint: .CasingHint, menu: .Some(.Casing), value: app.t(casing_name(s.casing[app.case_level - 1])) }
-        Setting { category: 3, label: .Autosave, hint: .AutosaveHint, menu: .Some(.Autosave), value: app.minutes(app.session.autosave) }
+        Setting { category: 3, label: .Autosave, hint: .AutosaveHint, menu: .Some(.Autosave), value: app.minutes(app.choices.autosave) }
         Setting { category: 3, label: .Language, hint: .LanguageHint, menu: .Some(.Language), value: if app.locale == .It { "Italiano" } else { "English" } }
-        Setting { category: 3, label: .TocPanelShow, hint: .TocPanelHint, on: app.session.contents_open, toggle: .ToggleContents }
-        Setting { category: 3, label: .ImportsPanelShow, hint: .ImportsPanelHint, on: app.session.imports_open, toggle: .ToggleImports }
+        Setting { category: 3, label: .TocPanelShow, hint: .TocPanelHint, on: app.choices.contents_open, toggle: .ToggleContents }
+        Setting { category: 3, label: .ImportsPanelShow, hint: .ImportsPanelHint, on: app.choices.imports_open, toggle: .ToggleImports }
     ]
     let words = fold(app.search).split_whitespace()
     let out: Vec<Setting> = []

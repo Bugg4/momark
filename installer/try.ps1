@@ -42,7 +42,7 @@ Start-Sleep 10
 Picture 'window'
 $running = @(Get-Process $name -ErrorAction SilentlyContinue)
 if ($running.Count -ne 1) { throw "$($running.Count) are running" }
-$session = Get-Content "$env:APPDATA/MoMark Blood/session.json" -Raw
+$session = Get-Content "$env:LOCALAPPDATA/MoMark/session.json" -Raw
 Write-Host $session
 foreach ($part in 'mai salvato', 'nota perch', 'altra.md') { if ($session -notmatch $part) { throw "Not there: $part" } }
 
