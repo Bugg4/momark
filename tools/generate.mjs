@@ -119,6 +119,7 @@ const OWN_WORDS = {
   photoDetail: ['With the new one, what you drew may end up in the wrong place.', 'Con quella nuova, i disegni potrebbero finire nel posto sbagliato.'],
   photoTake: ['Use the new one', 'Usa quella nuova'],
   photoKeep: ['Keep the old one', 'Tieni quella di prima'],
+  note_equations: ['equations with something that is not clear here ({count})', 'equazioni con qualcosa che qui non è chiaro ({count})'],
   formula: ['Formula', 'Formula'],
   formulaBlock: ['Formula on its own line', 'Formula su una riga sua'],
   formulaWrong: ['Not clear in this formula: {what}', 'Non chiaro in questa formula: {what}'],
@@ -134,7 +135,7 @@ const OWN_WORDS = {
   casingTitle: ['Each Word of a Title', 'Ogni Parola del Titolo'],
   calloutChange: ['Click to change the kind of callout', 'Clicca per cambiare il tipo di riquadro'],
 }
-keys.push(...Object.keys(OWN_WORDS))
+keys.push(...Object.keys(OWN_WORDS).filter((key) => !keys.includes(key)))
 const enumName = (key) => key.split('_').map((part) => part[0].toUpperCase() + part.slice(1)).join('')
 const quote = (text) => `"${text.replace(/[\\"]/g, '\\$&').replace(/\$/g, '$$$$')}"`
 let messages = `${NOTE}namespace momark\n\n@derive(Copy, Eq, Hash)\npub enum Say {\n${keys.map((k) => `    ${enumName(k)}`).join('\n')}\n}\n`

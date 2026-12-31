@@ -2,7 +2,7 @@
 namespace momark.docx
 
 @derive(Copy, Eq)
-pub enum PieceKind { Text, Break, Picture, Note }
+pub enum PieceKind { Text, Break, Picture, Note, Math }
 
 /// `link` is an address, or "#" and the name of a place in the document. The text of a picture is its
 /// address, that of a note its label.
@@ -24,7 +24,7 @@ pub fn drop_uniform(mut pieces: Vec<Piece>, formats: u16) {
 
 pub fn plain(pieces: Vec<Piece>) -> str {
     let out = ""
-    for p in pieces { if p.kind == .Text { out.push(p.text) } else if p.kind == .Break { out.push("\n") } }
+    for p in pieces { if p.kind == .Text || p.kind == .Math { out.push(p.text) } else if p.kind == .Break { out.push("\n") } }
     out
 }
 
@@ -39,7 +39,7 @@ pub fn drop_start(mut pieces: Vec<Piece>, count: u64) {
 }
 
 pub fn has_content(pieces: Vec<Piece>) -> bool {
-    for p in pieces { if p.kind == .Picture || p.kind == .Note || (p.kind == .Text && !momark.is_blank(p.text)) { return true } }
+    for p in pieces { if p.kind == .Picture || p.kind == .Note || p.kind == .Math || (p.kind == .Text && !momark.is_blank(p.text)) { return true } }
     false
 }
 
@@ -50,6 +50,7 @@ pub fn write_pieces(pieces: Vec<Piece>, in_table: bool, places: Map<str, str>) -
     let list: Vec<Bit> = []
     let lines = false
     for p in pieces { if p.kind == .Break { lines = true } }
+    let after_math = false
     for p in pieces {
         let address = if p.link.starts_with("#") { places.lookup(p.link[1..p.link.len()]) ?? "" } else { p.link.clone() }
         let link = if address.is_empty() { "" } else { "](${momark.encode_link(address)})" }
@@ -63,6 +64,13 @@ pub fn write_pieces(pieces: Vec<Piece>, in_table: bool, places: Map<str, str>) -
                 list.push(bit(if in_table { raw.replace("|", "\\|").clone() } else { raw }, 0, link, false, false))
             }
             .Note => list.push(bit("[^${p.text}]", 0, "", false, false))
+            .Math => {
+                // Next to a letter, a dollar is only a dollar.
+                if list.len() > 0 && !list[list.len() - 1].blank && momark.is_word_char(momark.char_before(list[list.len() - 1].bit.raw, list[list.len() - 1].bit.raw.len())) { list.push(bit(" ", 0, "", true, false)) }
+                list.push(bit("$$${p.text}$$", 0, "", false, false))
+                after_math = true
+                continue
+            }
             .Text => {
                 // An address that shows itself.
                 let shown = p.text.trim().clone()
@@ -71,6 +79,7 @@ pub fn write_pieces(pieces: Vec<Piece>, in_table: bool, places: Map<str, str>) -
                     if p.text.ends_with(" ") { list.push(bit(" ", 0, "", true, false)) }
                     continue
                 }
+                if after_math && !p.text.is_empty() && momark.is_word_char(momark.char_at(p.text, 0)) { list.push(bit(" ", 0, "", true, false)) }
                 let i: u64 = 0
                 while i < p.text.len() {
                     let end = i
@@ -83,6 +92,7 @@ pub fn write_pieces(pieces: Vec<Piece>, in_table: bool, places: Map<str, str>) -
                 }
             }
         }
+        after_math = false
     }
     while list.len() > 0 && (list[list.len() - 1].blank || list[list.len() - 1].stop) { let _ = try list.pop() }
     // The format of a space cannot be seen: it is that of the words around it.
@@ -117,7 +127,9 @@ priv fn escape_word(word: str, in_table: bool, in_link: bool) -> str {
         let b = text.byte(i)
         // "&amp;" and "~~" would become something else.
         let entity = b == '&' && (momark.is_letter(momark.byte_at(text, i + 1)) || momark.byte_at(text, i + 1) == '#') && text[i..text.len()].contains(";")
-        if entity || (b == '~' && (momark.byte_at(text, i + 1) == '~')) || (b == '|' && in_table) { out.push("\\") }
+        // What would start a formula.
+        let dollar = b == '$' && i + 1 < text.len() && !momark.is_digit(text.byte(i + 1))
+        if dollar || entity || (b == '~' && (momark.byte_at(text, i + 1) == '~')) || (b == '|' && in_table) { out.push("\\") }
         if text.is_char_boundary(i) { out.push(text[i..momark.next_char(text, i)]) }
     }
     out

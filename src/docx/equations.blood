@@ -1,0 +1,259 @@
+/// Equations of Word become TeX.
+namespace momark.docx
+
+@derive(Default)
+/// Known names of signs and functions, and whether what is made can be read again.
+pub struct Teller { priv tables: momark.math.Tables = momark.math.Tables {} }
+
+pub fn Teller.is_good(t: Teller, tex: str) -> bool { let read = try momark.math.read_formula(tex, t.tables); read is .Ok(_) }
+
+pub fn Teller.tell(mut w: Teller, t: Tree, id: u64) -> str {
+    w.tables.load()
+    let out = ""
+    w.inside(t, id, false, mut out)
+    out.trim().clone()
+}
+
+/// Commands need a space before a letter.
+priv fn join(mut out: str, more: str) {
+    if more.is_empty() { return }
+    if momark.is_letter(more.byte(0)) {
+        let i = out.len()
+        while i > 0 && momark.is_letter(out.byte(i - 1)) { i -= 1 }
+        if i > 0 && i < out.len() && out.byte(i - 1) == '\\' { out.push(" ") }
+    }
+    out.push(more)
+}
+
+priv fn Teller.of(w: Teller, t: Tree, id: u64, path: str, rows: bool = false) -> str {
+    let out = ""
+    if t.child(id, path) is .Some(k) { w.inside(t, k, rows, mut out) }
+    out.trim().clone()
+}
+/// What an element says of itself; `otherwise` if it says nothing.
+priv fn said(t: Tree, id: u64, path: str, otherwise: str) -> str {
+    if t.child(id, path) is .Some(k) { t.attr_of(k, "m:val") ?? otherwise.clone() } else { otherwise.clone() }
+}
+priv fn is_said(t: Tree, id: u64, path: str) -> bool { if t.child(id, path) is .Some(k) { is_on(t.attr(k, "m:val")) } else { false } }
+
+/// In brackets, unless it is one letter.
+priv fn grouped(s: str) -> str { if s.len() == 1 && s != "\\" { s.clone() } else { "{$s}" } }
+priv fn script(sign: str, s: str) -> str { if s.is_empty() { "" } else { "$sign${grouped(s)}" } }
+/// What a script is on must be one thing.
+priv fn base_of(s: str) -> str {
+    if s.is_empty() { return "{}" }
+    let one = momark.next_char(s, 0) == s.len()
+    let command = s.byte(0) == '\\'
+    for i in 1..s.len() { if !momark.is_letter(s.byte(i)) { command = false } }
+    // Brackets that close, as in (a+b)^2, look better as they are.
+    if one || command || s.ends_with(")") || s.ends_with("\\right]") || s.ends_with("}") && s.starts_with("\\math") && s.count("{") == 1 { s.clone() } else { "{$s}" }
+}
+/// Too tall for brackets of the usual size.
+priv fn is_tall(s: str) -> bool {
+    for word in ["\\frac", "\\sum", "\\int", "\\prod", "\\begin", "\\binom", "\\oint", "\\sqrt", "\\over", "\\under", "\\iint"] { if s.contains(word) { return true } }
+    false
+}
+
+priv fn Teller.inside(w: Teller, t: Tree, id: u64, rows: bool, mut out: str) { for k in t.nodes[id].kids { w.one(t, k, rows, mut out) } }
+
+priv fn Teller.one(w: Teller, t: Tree, k: u64, rows: bool, mut out: str) {
+    let made = match t.nodes[k].name {
+        "m:r" => w.run(t, k, rows)
+        "m:f" => {
+            let (a, b) = (w.of(t, k, "m:num"), w.of(t, k, "m:den"))
+            match said(t, k, "m:fPr/m:type", "bar") { "lin" | "skw" => "$a/$b", "noBar" => "{$a \\atop $b}", _ => "\\frac{$a}{$b}" }
+        }
+        "m:sSup" => "${base_of(w.of(t, k, "m:e"))}${script("^", w.of(t, k, "m:sup"))}"
+        "m:sSub" => "${base_of(w.of(t, k, "m:e"))}${script("_", w.of(t, k, "m:sub"))}"
+        "m:sSubSup" => "${base_of(w.of(t, k, "m:e"))}${script("_", w.of(t, k, "m:sub"))}${script("^", w.of(t, k, "m:sup"))}"
+        "m:sPre" => "{}${script("_", w.of(t, k, "m:sub"))}${script("^", w.of(t, k, "m:sup"))}${w.of(t, k, "m:e")}"
+        "m:rad" => { let deg = if is_said(t, k, "m:radPr/m:degHide") { "" } else { w.of(t, k, "m:deg") }; if deg.is_empty() { "\\sqrt{${w.of(t, k, "m:e")}}" } else { "\\sqrt[$deg]{${w.of(t, k, "m:e")}}" } }
+        "m:nary" => {
+            let sign = w.letters(said(t, k, "m:naryPr/m:chr", "∫"), rows)
+            // The limits of ∫ are beside it unless the document says so, those of ∑ are above and below.
+            let place = said(t, k, "m:naryPr/m:limLoc", "")
+            let beside = sign.contains("int")
+            let limits = if place == "undOvr" && beside { "\\limits" } else if place == "subSup" && !beside { "\\nolimits" } else { "" }
+            let all = "$sign$limits${script("_", w.of(t, k, "m:sub"))}${script("^", w.of(t, k, "m:sup"))}"
+            all.push(" ${w.of(t, k, "m:e")}")
+            all
+        }
+        "m:d" => w.brackets(t, k)
+        "m:m" => {
+            let lines: Vec<str> = []
+            for r in t.nodes[k].kids { if t.is(r, "m:mr") {
+                let cells: Vec<str> = []
+                for c in t.nodes[r].kids { if t.is(c, "m:e") { let cell = ""; w.inside(t, c, false, mut cell); cells.push(cell.trim().clone()) } }
+                lines.push(std.text.join(cells, " & "))
+            } }
+            "\\begin{matrix} ${std.text.join(lines, " \\\\ ")} \\end{matrix}"
+        }
+        "m:eqArr" => { let lines = w.rows_of(t, k); if lines.len() == 1 { lines[0].replace("&", "").clone() } else { "\\begin{aligned} ${std.text.join(lines, " \\\\ ")} \\end{aligned}" } }
+        "m:func" => {
+            let name = w.of(t, k, "m:fName")
+            let arg = w.of(t, k, "m:e")
+            // A name on its own is written upright.
+            let all = if momark.math.is_one_of("\\$name", FUNCTIONS) { "\\$name" } else if is_word(name) { "\\operatorname{$name}" } else { name.replace("\\mathrm{", "\\operatorname{").clone() }
+            join(mut all, if momark.is_letter(momark.byte_at(arg, 0)) || arg.starts_with("\\") { " $arg" } else { arg })
+            all
+        }
+        "m:limLow" => {
+            let (name, under) = (w.of(t, k, "m:e"), w.of(t, k, "m:lim"))
+            if momark.math.is_one_of("\\$name", FUNCTIONS) || momark.math.is_one_of(name, FUNCTIONS) { "${if name.starts_with("\\") { "" } else { "\\" }}$name${script("_", under)}" } else if name.starts_with("\\underbrace") { "$name${script("_", under)}" } else { "\\underset{$under}{$name}" }
+        }
+        "m:limUpp" => { let name = w.of(t, k, "m:e"); let over = w.of(t, k, "m:lim"); if name.starts_with("\\overbrace") { "$name${script("^", over)}" } else { "\\overset{$over}{$name}" } }
+        "m:acc" => {
+            let body = w.of(t, k, "m:e")
+            let wide = body.len() > 1 && !(body.starts_with("\\") && is_word(body[1..body.len()].clone()))
+            let name = match said(t, k, "m:accPr/m:chr", "\u{302}") {
+                "\u{302}" | "^" | "ˆ" => if wide { "widehat" } else { "hat" }, "\u{303}" | "~" | "˜" => if wide { "widetilde" } else { "tilde" }, "\u{304}" | "\u{305}" | "¯" => if wide { "overline" } else { "bar" }
+                "\u{307}" | "˙" => "dot", "\u{308}" | "¨" => "ddot", "\u{20d7}" | "→" => if wide { "overrightarrow" } else { "vec" }, "\u{20d6}" | "←" => "overleftarrow", "\u{20e1}" | "↔" => "overleftrightarrow", "\u{306}" | "˘" => "breve"
+                "\u{30c}" | "ˇ" => "check", "\u{301}" | "´" => "acute", "\u{300}" | "`" => "grave", "\u{30a}" => "mathring", _ => "hat"
+            }
+            "\\$name{$body}"
+        }
+        "m:bar" => if said(t, k, "m:barPr/m:pos", "bot") == "top" { "\\overline{${w.of(t, k, "m:e")}}" } else { "\\underline{${w.of(t, k, "m:e")}}" }
+        "m:groupChr" => {
+            let body = w.of(t, k, "m:e")
+            let above = said(t, k, "m:groupChrPr/m:pos", "bot") == "top"
+            match said(t, k, "m:groupChrPr/m:chr", "⏟") {
+                "⏟" => "\\underbrace{$body}", "⏞" => "\\overbrace{$body}"
+                "→" => if above { "\\overrightarrow{$body}" } else { "\\xrightarrow{$body}" }, "←" => if above { "\\overleftarrow{$body}" } else { "\\xleftarrow{$body}" }
+                "⇒" => "\\xRightarrow{$body}", "⇔" => "\\xLeftrightarrow{$body}", "↔" => "\\xleftrightarrow{$body}", _ => move body
+            }
+        }
+        "m:borderBox" => "\\boxed{${w.of(t, k, "m:e")}}"
+        "m:phant" => if t.child(k, "m:phantPr/m:show") is .Some(s) && !is_on(t.attr(s, "m:val")) { "\\phantom{${w.of(t, k, "m:e")}}" } else { w.of(t, k, "m:e") }
+        "w:del" | "w:moveFrom" => ""
+        "w:br" => " "
+        _ => { let inner = ""; w.inside(t, k, rows, mut inner); inner }
+    }
+    join(mut out, made)
+}
+
+priv const FUNCTIONS: str = "\\arcsin \\arccos \\arctan \\arg \\cos \\cosh \\cot \\coth \\csc \\deg \\det \\dim \\exp \\gcd \\hom \\inf \\ker \\lg \\lim \\limsup \\liminf \\ln \\log \\max \\min \\Pr \\sec \\sin \\sinh \\sup \\tan \\tanh"
+priv fn is_word(s: str) -> bool { for i in 0..s.len() { if !momark.is_letter(s.byte(i)) { return false } }; !s.is_empty() }
+
+/// The lines of a system, with & where they are aligned.
+priv fn Teller.rows_of(w: Teller, t: Tree, k: u64) -> Vec<str> {
+    let lines: Vec<str> = []
+    for e in t.nodes[k].kids { if t.is(e, "m:e") { let line = ""; w.inside(t, e, true, mut line); lines.push(line.trim().clone()) } }
+    lines
+}
+
+priv fn Teller.brackets(w: Teller, t: Tree, k: u64) -> str {
+    let open = said(t, k, "m:dPr/m:begChr", "(")
+    let close = said(t, k, "m:dPr/m:endChr", ")")
+    let kids = [e for e in t.nodes[k].kids if t.is(e, "m:e")]
+    // One thing between them may have its own way to be written.
+    if kids.len() == 1 {
+        let own = [e for e in t.nodes[kids[0]].kids if !t.is(e, "m:ctrlPr") && !t.is(e, "m:argPr")]
+        if own.len() == 1 {
+            if t.is(own[0], "m:eqArr") && open == "{" && close.is_empty() { return "\\begin{cases} ${std.text.join(w.rows_of(t, own[0]), " \\\\ ")} \\end{cases}" }
+            let kind = match "$open$close" { "()" => "pmatrix", "[]" => "bmatrix", "{}" => "Bmatrix", "||" => "vmatrix", "‖‖" => "Vmatrix", _ => "" }
+            if t.is(own[0], "m:m") && !kind.is_empty() { let inner = ""; w.one(t, own[0], false, mut inner); return inner.replace("{matrix}", "{$kind}").clone() }
+            if t.is(own[0], "m:f") && said(t, own[0], "m:fPr/m:type", "bar") == "noBar" && open == "(" && close == ")" { return "\\binom{${w.of(t, own[0], "m:num")}}{${w.of(t, own[0], "m:den")}}" }
+        }
+    }
+    let parts: Vec<str> = []
+    for e in kids { let part = ""; w.inside(t, e, false, mut part); parts.push(part.trim().clone()) }
+    let between = bracket_of(said(t, k, "m:dPr/m:sepChr", "|"))
+    let body = parts[0].clone()
+    let tall = false
+    for p in parts { if is_tall(p) { tall = true } }
+    let plain = !tall && !open.is_empty() && !close.is_empty()
+    for i in 1..std.num.max(1, parts.len()) { body = if plain { "$body $between ${parts[i]}" } else { "$body \\middle$between ${parts[i]}" } }
+    let (a, b) = (bracket_of(open), bracket_of(close))
+    if plain { let out = a.clone(); join(mut out, body); join(mut out, b); return out }
+    let out = "\\left$a"
+    join(mut out, " $body")
+    "$out \\right$b"
+}
+priv fn bracket_of(c: str) -> str {
+    match c { "" => ".", "{" => "\\{", "}" => "\\}", "⟨" | "〈" | "<" => "\\langle", "⟩" | "〉" | ">" => "\\rangle", "‖" | "∥" => "\\|", "⌊" => "\\lfloor", "⌋" => "\\rfloor", "⌈" => "\\lceil", "⌉" => "\\rceil", "|" => "\\vert", _ => c.clone() }
+}
+
+/// Letters, with their font.
+priv fn Teller.run(w: Teller, t: Tree, k: u64, rows: bool) -> str {
+    let text = ""
+    for x in t.nodes[k].kids { if t.is(x, "m:t") || t.is(x, "w:t") { text.push(t.nodes[x].text) } }
+    if text.is_empty() { return "" }
+    if is_said(t, k, "m:rPr/m:nor") {
+        if momark.is_blank(text) { return "\\ " }
+        return if is_word(text.trim().clone()) || text.contains(" ") { "\\text{${text.replace("\\", "").replace("{", "\\{").replace("}", "\\}").replace("$$", "\\$$").replace("%", "\\%").replace("#", "\\#").replace("&", "\\&").replace("_", "\\_")}}" } else { w.letters(text, rows) }
+    }
+    let font = said(t, k, "m:rPr/m:scr", "roman")
+    let style = said(t, k, "m:rPr/m:sty", "i")
+    let made = w.letters(text, rows)
+    let bare = text.trim().clone()
+    let has_letters = momark.is_letter(momark.byte_at(bare, 0))
+    if font != "roman" && has_letters {
+        let name = match font { "double-struck" => "mathbb", "script" => "mathcal", "fraktur" => "mathfrak", "sans-serif" => "mathsf", _ => "mathtt" }
+        return "\\$name{$made}"
+    }
+    if style == "b" && !made.is_empty() { return "\\mathbf{$made}" }
+    if style == "bi" && !made.is_empty() { return "\\boldsymbol{$made}" }
+    if style == "p" && is_word(bare) { return if momark.math.is_one_of("\\$bare", FUNCTIONS) { "\\$bare" } else { "\\mathrm{$bare}" } }
+    made
+}
+
+/// Signs by their name.
+priv fn Teller.letters(w: Teller, text: str, rows: bool) -> str {
+    let out = ""
+    for c in text.chars() {
+        let n: u32 = c
+        let one = std.text.from_scalar(n)
+        let made = match one {
+            "\\" => "\\backslash", "{" => "\\{", "}" => "\\}", "$$" => "\\$$", "%" => "\\%", "#" => "\\#", "_" => "\\_", "&" => if rows { "&" } else { "\\&" }, "~" => "\\sim", "^" => "\\hat{}"
+            "|" | "∣" => "\\vert", "‖" => "\\Vert", "−" | "–" => "-", "≠" => "\\neq", "…" => "\\dots", "⋯" => "\\cdots", "′" => "'", "″" => "''", "·" | "∙" | "⋅" => "\\cdot", "∗" => "*", "→" => "\\to", "≤" => "\\leq", "≥" => "\\geq"
+            "\u{a0}" | "\u{2009}" | "\u{2005}" => "\\,", "\u{2003}" => "\\quad", "\u{2061}" | "\u{2062}" | "\u{200b}" | "\u{2063}" => "", "∂" => "\\partial", "ϵ" => "\\epsilon", "ε" => "\\varepsilon", "∆" => "\\Delta", "Ω" => "\\Omega", "µ" => "\\mu", "°" => "^\\circ"
+            "∑" => "\\sum", "∏" => "\\prod", "∐" => "\\coprod", "∫" => "\\int", "∬" => "\\iint", "∭" => "\\iiint", "∮" => "\\oint", "⋃" => "\\bigcup", "⋂" => "\\bigcap", "⋁" => "\\bigvee", "⋀" => "\\bigwedge", "↔" => "\\leftrightarrow", "∉" => "\\notin", "ℏ" => "\\hbar"
+            _ => if n < 128 { one.clone() } else { w.sign(n) }
+        }
+        join(mut out, made)
+    }
+    out
+}
+
+/// The letters that Unicode has for mathematics are normal ones with a font.
+priv fn Teller.sign(w: Teller, n: u32) -> str {
+    if n >= 0x1d400 && n < 0x1d6a4 {
+        let k = n - 0x1d400
+        let letter = std.text.from_scalar(if k % 52 < 26 { 65 + k % 52 } else { 97 + k % 52 - 26 })
+        return match k / 52 { 1 => letter, 0 => "\\mathbf{$letter}", 2 => "\\boldsymbol{$letter}", 3 | 4 => "\\mathcal{$letter}", 5 | 7 => "\\mathfrak{$letter}", 6 => "\\mathbb{$letter}", 12 => "\\mathtt{$letter}", _ => "\\mathsf{$letter}" }
+    }
+    if n >= 0x1d6a8 && n < 0x1d7cc {
+        let k = (n - 0x1d6a8) % 58
+        let c: u32 = if k < 25 { 0x391 + k } else if k == 25 { 0x2207 } else if k < 51 { 0x3b1 + k - 26 } else { match k { 51 => 0x2202, 52 => 0x3f5, 53 => 0x3d1, 54 => 0x3f0, 55 => 0x3d5, 56 => 0x3f1, _ => 0x3d6 } }
+        return w.sign(c)
+    }
+    if n >= 0x1d7ce && n < 0x1d800 { return std.text.from_scalar(48 + (n - 0x1d7ce) % 10) }
+    if n == 0x210e { return "h" }
+    w.tables.name_of(n) ?? std.text.from_scalar(n)
+}
+
+/// The number of an equation, as "(2.1)".
+pub fn equation_number(text: str) -> Option<str> {
+    let s = text.trim().clone()
+    if s.len() < 3 || s.len() > 14 || !s.starts_with("(") || !s.ends_with(")") || s.contains(" ") { return .None }
+    let inner = s[1..s.len() - 1].clone()
+    let has_digit = false
+    for i in 0..inner.len() { if momark.is_digit(inner.byte(i)) { has_digit = true } }
+    if has_digit && !inner.contains("(") { .Some(move inner) } else { .None }
+}
+
+/// If there is nothing but formulas, and maybe their number: all of it as one.
+pub fn only_formula(pieces: Vec<Piece>) -> Option<str> {
+    let tex = ""
+    let words = ""
+    for p in pieces {
+        if p.kind == .Math { if !tex.is_empty() { tex.push(" ") }; tex.push(p.text) } else if p.kind == .Text { words.push(p.text) } else if p.kind != .Break { return .None }
+    }
+    if tex.is_empty() { return .None }
+    // Word has its own way for numbers: "E=mc^2#(1)".
+    let at = tex.find("\\#(") ?? tex.len()
+    if words.is_empty() && at < tex.len() { if equation_number(tex[at + 2..tex.len()]) is .Some(n) { return .Some("${tex[0..at].trim()} \\tag{$n}") } }
+    if momark.is_blank(words) || words.trim() == "." || words.trim() == "," { return .Some("$tex${words.trim()}") }
+    if equation_number(words) is .Some(n) { return .Some("$tex \\tag{$n}") }
+    .None
+}

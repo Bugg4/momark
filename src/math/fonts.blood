@@ -47,6 +47,7 @@ pub struct Tables {
     /// The key starts with m or t: in formulas, or in text inside them.
     signs: Map<str, Sign> = Map.new()
     macros: Map<str, str> = Map.new()
+    names: Map<u32, str> = Map.new()
 }
 
 priv fn thousandths(n: i64) -> f32 { n.to_f32() / 1000.0 }
@@ -67,6 +68,8 @@ pub fn Tables.load(mut t: Tables) {
             "(" => (SignKind.Classed, Class.Open), ")" => (SignKind.Classed, Class.Close), "p" => (SignKind.Classed, Class.Punct), "n" => (SignKind.Classed, Class.Inner)
             "O" => (SignKind.Op, Class.Op), "a" => (SignKind.Accent, Class.Ord), _ => (SignKind.Space, Class.None)
         }
+        let own = std.num.parse_u32(words[4]) ?? 0
+        if own >= 128 && words[0] == "m" && words[1].starts_with("\\") && !words[1].contains("@") && (t.names.lookup(own) is .Some(known) && known.len() <= words[1].len()) == false { t.names.insert(own, words[1].clone()) }
         t.signs.insert("${words[0]}${words[1]}", Sign { kind, class, ams: words[3] == "a", c: (std.num.parse_u32(words[4]) ?? 0) })
     }
     for line in momark.MATH_MACROS.split("\n") {
@@ -79,3 +82,6 @@ pub fn Tables.letter(t: Tables, face: u8, c: u32) -> Option<Letter> { t.letters.
 pub fn Tables.sign(t: Tables, name: str, text: bool) -> Option<Sign> { t.signs.lookup(if text { "t$name" } else { "m$name" }) }
 pub fn Tables.has_macro(t: Tables, name: str) -> bool { t.macros.contains(name) }
 pub fn Tables.macro_of(t: Tables, name: str) -> str { t.macros.lookup(name) ?? "" }
+
+/// The shortest command for a sign.
+pub fn Tables.name_of(t: Tables, c: u32) -> Option<str> { t.names.lookup(c) }

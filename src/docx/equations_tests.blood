@@ -1,0 +1,58 @@
+namespace momark.docx
+
+priv fn told(xml: str) -> str fails { Bad } {
+    let t = parse(std.bytes.of_str("<m:oMath>$xml</m:oMath>"))?
+    let w = Teller {}
+    let tex = w.tell(t, 1)
+    if w.is_good(tex) { tex } else { "BAD $tex" }
+}
+/// The XML of a short way to write it: name(…) is an element, name=value; a property, '…' some letters; with p
+/// before them they are upright, with n text, with d as those of sets.
+priv fn long(s: str) -> str {
+    let out = ""
+    let names: Vec<str> = []
+    let word = ""
+    let i: u64 = 0
+    while i < s.len() {
+        let next = momark.next_char(s, i)
+        let c = s[i..next].clone()
+        i = next
+        match c {
+            "(" => { out.push("<m:$word>"); names.push(word.clone()); word = "" }
+            ")" => out.push("</m:${names.pop() ?? ""}>")
+            "=" => { let to = i + (s[i..s.len()].find(";") ?? 0); out.push("<m:$word m:val=\"${s[i..to]}\"/>"); word = ""; i = to + 1 }
+            "'" => {
+                let to = i + (s[i..s.len()].find("'") ?? 0)
+                let how = match word { "p" => "<m:sty m:val=\"p\"/>", "n" => "<m:nor/>", "d" => "<m:scr m:val=\"double-struck\"/>", _ => "" }
+                out.push("<m:r><m:rPr>$how</m:rPr><m:t>${s[i..to]}</m:t></m:r>")
+                word = ""
+                i = to + 1
+            }
+            " " => {}
+            _ => word.push(c)
+        }
+    }
+    out
+}
+
+test "equations of Word become TeX" {
+    for pair in [
+        ("'E=m' sSup(e('c') sup('2'))", "E=mc^2"), ("f(num('a+b') den('c'))", "\\frac{a+b}{c}"), ("f(fPr(type=lin;) num('a') den('b'))", "a/b")
+        ("rad(radPr(degHide=1;) deg() e('x'))", "\\sqrt{x}"), ("rad(deg('3') e('x'))", "\\sqrt[3]{x}")
+        ("nary(naryPr(chr=∑;limLoc=undOvr;) sub('i=1') sup('n') e(sSub(e('x') sub('i'))))", "\\sum_{i=1}^n x_i")
+        ("nary(sub('0') sup('∞') e('f'))", "\\int_0^{\\infty} f"), ("'αβ≤γ'", "\\alpha\\beta\\leq\\gamma"), ("'αx'", "\\alpha x")
+        ("d(e(f(num('x') den('2'))))", "\\left( \\frac{x}{2} \\right)"), ("sSup(e(d(e('a+b'))) sup('2'))", "(a+b)^2")
+        ("d(dPr(begChr=[;endChr=];) e(m(mr(e('a') e('b')) mr(e('c') e('d')))))", "\\begin{bmatrix} a & b \\\\ c & d \\end{bmatrix}")
+        ("d(dPr(begChr={;endChr=;) e(eqArr(e('x&amp;=1') e('y&amp;=2'))))", "\\begin{cases} x&=1 \\\\ y&=2 \\end{cases}")
+        ("func(fName(p'sin') e('x'))", "\\sin x"), ("func(fName(limLow(e(p'lim') lim('x→0'))) e('f'))", "\\lim_{x\\to0} f"), ("acc(accPr(chr=\u{20d7};) e('v'))", "\\vec{v}")
+        ("d'R'", "\\mathbb{R}"), ("n'se ' 'x'", "\\text{se }x"), ("'𝑥=𝛼'", "x=\\alpha"), ("'100%'", "100\\%"), ("eqArr(e('a#(1)'))", "a\\#(1)")
+    ] {
+        assert told(long(pair.0))? == pair.1
+    }
+}
+test "a formula with only its number is one" {
+    let math = Piece { kind: .Math, text: "x" }
+    assert only_formula([math.clone(), Piece { text: " (2.1) " }]) == .Some("x \\tag{2.1}")
+    assert only_formula([Piece { kind: .Math, text: "x\\#(3)" }]) == .Some("x \\tag{3}")
+    assert only_formula([Piece { text: "dove " }, math.clone()]) == .None
+}

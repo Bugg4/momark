@@ -2,7 +2,7 @@
 namespace momark.docx
 
 @derive(Copy, Eq)
-pub enum Kind { Para, Heading, Code, Toc, Quote, List, Item, Table, Note }
+pub enum Kind { Para, Math, Heading, Code, Toc, Quote, List, Item, Table, Note }
 
 /// `depth` 0 is the title: Word keeps it apart from the headings.
 pub struct Made {
@@ -31,6 +31,7 @@ pub struct Builder {
     /// The heading that each bookmark is in.
     pub places: Map<str, u64> = Map.new()
     priv has_contents: bool = false
+    priv equations: Teller = Teller {}
     // While a paragraph is read: the fields that are open, with the address of links, and what goes after it.
     priv fields: Vec<str> = [], priv code: str = "", priv beside: Vec<u64> = [], priv marks: Vec<str> = []
 }
@@ -99,7 +100,8 @@ priv fn Builder.walk(mut b: Builder, part: u64, id: u64, style: u16, link: str, 
             "w:pict" => b.beside.push(k)
             "mc:AlternateContent" => if b.tree(part).child(k, "mc:Fallback") is .Some(f) { b.walk(part, f, style, link, p, caps, raised, mut out) }
             "w:sdt" => if b.tree(part).child(k, "w:sdtContent") is .Some(f) { b.walk(part, f, style, link, p, caps, raised, mut out) }
-            "w:del" | "w:moveFrom" | "w:pPr" | "w:rPr" | "w:softHyphen" | "w:p" | "w:tbl" | "m:oMath" | "m:oMathPara" => {}
+            "w:del" | "w:moveFrom" | "w:pPr" | "w:rPr" | "w:softHyphen" | "w:p" | "w:tbl" => {}
+            "m:oMath" => b.equation(part, k, mut out)
             _ => b.walk(part, k, style, link, p, caps, raised, mut out)
         }
         if words.is_empty() { continue }
@@ -112,6 +114,16 @@ priv fn Builder.walk(mut b: Builder, part: u64, id: u64, style: u16, link: str, 
         if caps { text = std.text.upper(text).clone() }
         if !text.is_empty() { out.push(Piece { text: shift(text, raised), style, link: link.clone() }) }
     }
+}
+
+priv fn Builder.equation(mut b: Builder, part: u64, id: u64, mut out: Vec<Piece>) {
+    let teller = move std.mem.take(mut b.equations)
+    let text = teller.tell(b.tree(part), id)
+    if !text.is_empty() {
+        if !teller.is_good(text) { add_note(mut b.notes, .NoteEquations, 1) }
+        out.push(Piece { kind: .Math, text: move text })
+    }
+    b.equations = move teller
 }
 
 /// Bold and so on, capital letters, and whether it is raised.
@@ -314,6 +326,7 @@ priv fn Builder.paragraph(mut b: Builder, part: u64, node: u64, move pieces: Vec
         b.has_contents = true
         return
     }
+    if level.is_none() && !is_title && place.is_none() { if only_formula(pieces) is .Some(tex) { open.clear(); out.push(b.add(Made { kind: .Math, text: tex.clone() })); return } }
     let text = plain(pieces)
     if is_title_of || is_contents_title(text) { return }
     if momark.is_blank(text.replace("\n", " ")) {
@@ -425,6 +438,14 @@ priv fn Builder.table(mut b: Builder, part: u64, node: u64, mut out: Vec<u64>) {
         columns = std.num.max(columns, line.len())
         grid.push(move line)
     }
+    // An equation with its number beside it is not a table.
+    let alone: Vec<str> = []
+    for r in grid {
+        let all: Vec<Piece> = []
+        for c in r { for p in c.pieces { all.push(p.clone()) } }
+        if only_formula(all) is .Some(tex) { alone.push(tex.clone()) } else if has_content(all) { alone.clear(); break }
+    }
+    if alone.len() > 0 { for tex in alone { out.push(b.add(Made { kind: .Math, text: tex.clone() })) }; return }
     add_note(mut b.notes, .NoteMergedCells, merged)
     // Without the columns that only merged cells reached into.
     let used: Vec<u64> = []

@@ -42,7 +42,6 @@ pub fn convert(bytes: [u8]) -> Document fails { Bad } {
         if part(files, "word/$target") is .Some(t) { diagrams.insert(p, diagram_lines(t)) }
     }
     add_note(mut notes, .NoteCharts, tree.all(0, "c:chart").len())
-    add_note(mut notes, .NoteEquations, tree.all(0, "m:oMath").len())
     let infos = read_infos(tree, styles, mut notes)
     let settings = momark.DocSettings { font: main_font(tree, styles), justify: is_justified(tree, styles) }
     let depth = contents_depth(tree)
@@ -135,6 +134,7 @@ priv fn write_blocks(all: Vec<Made>, ids: Vec<u64>, places: Map<str, str>, tight
                 "$fence\n${b.text}\n$fence"
             }
             .Toc => "[toc]"
+            .Math => "$$$$\n${b.text}\n$$$$"
             .Quote => indented(write_blocks(all, b.kids, places, false), "> ", ">")
             .List => {
                 let lines: Vec<str> = []
