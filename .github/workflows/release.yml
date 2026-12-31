@@ -157,6 +157,7 @@ jobs:
       contents: write
       actions: write
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           pattern: '{linux,windows}'
@@ -165,8 +166,17 @@ jobs:
           version=${GITHUB_REF_NAME#v}
           mv momark.exe "momark-windows-$version.exe"
           mv momark-linux-x86_64.tar.gz "momark-linux-$version.tar.gz"
-          gh release create "$GITHUB_REF_NAME" "momark-windows-$version.exe" "momark-linux-$version.tar.gz" --verify-tag --generate-notes --title "MoMark $version"
+          # For the MoMarks that are already installed: see src/app/update.blood.
+          printf 'MoMark\nversion %s\nwindows %s\nsize %s\nsha256 %s\n' "$version" "momark-windows-$version.exe" \
+            "$(stat -c %s "momark-windows-$version.exe")" "$(sha256sum "momark-windows-$version.exe" | cut -d' ' -f1)" > note
+          (umask 077; printf '%s\n' "$UPDATE_KEY" > "$RUNNER_TEMP/key")
+          openssl pkeyutl -sign -inkey "$RUNNER_TEMP/key" -rawin -in note -out signature
+          rm "$RUNNER_TEMP/key"
+          openssl pkeyutl -verify -pubin -inkey installer/update-key.pub -rawin -in note -sigfile signature
+          { cat note; echo "signature $(od -An -v -tx1 signature | tr -d ' \n')"; } | tee momark-update.txt
+          gh release create "$GITHUB_REF_NAME" "momark-windows-$version.exe" "momark-linux-$version.tar.gz" momark-update.txt --verify-tag --generate-notes --title "MoMark $version"
         env:
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
       # It is in the release now: do not keep it twice.

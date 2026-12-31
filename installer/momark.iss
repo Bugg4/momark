@@ -111,3 +111,14 @@ begin
     Log(Format('The version before: %s, still there: %d', [Before, Ord(FileExists(Before))]));
   end;
 end;
+
+{ MoMark updates itself with /reopen="its path": it is opened again when all is over, also if nothing was installed. }
+procedure DeinitializeSetup;
+var
+  Name: String;
+  Code: Integer;
+begin
+  Name := ExpandConstant('{param:reopen|}');
+  if (Name <> '') and FileExists(Name) and not Running then
+    Exec(Name, '', ExtractFileDir(Name), SW_SHOWNORMAL, ewNoWait, Code);
+end;

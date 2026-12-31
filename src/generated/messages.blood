@@ -281,6 +281,30 @@ pub enum Say {
     SpellingLearn
     SpellingIgnore
     SpellingNotKept
+    Help
+    UpdateLook
+    UpdateLooking
+    UpdateNewest
+    UpdateNewestDetail
+    UpdateFound
+    UpdateFoundDetail
+    UpdateTaking
+    UpdateReady
+    UpdateReadyDetail
+    UpdateFailed
+    UpdateFailedDetail
+    UpdateNow
+    UpdateGet
+    UpdateSite
+    UpdateLater
+    UpdateAuto
+    UpdateAutoHint
+    Site
+    About
+    AboutVersion
+    AboutWhat
+    AboutBy
+    AboutLicence
     CalloutChange
 }
 
@@ -564,6 +588,30 @@ pub fn say_en(what: Say) -> str {
         .SpellingLearn => "Add “{word}” to the dictionary"
         .SpellingIgnore => "Ignore in this document"
         .SpellingNotKept => "The dictionary could not be saved"
+        .Help => "Help"
+        .UpdateLook => "Check for updates…"
+        .UpdateLooking => "Looking for a new version…"
+        .UpdateNewest => "MoMark is up to date"
+        .UpdateNewestDetail => "Version {version} is the latest."
+        .UpdateFound => "MoMark {version} is available"
+        .UpdateFoundDetail => "You can download it from its page."
+        .UpdateTaking => "It is being downloaded. You can go on working."
+        .UpdateReady => "MoMark {version} is ready"
+        .UpdateReadyDetail => "MoMark closes, updates and opens again with the same documents."
+        .UpdateFailed => "Could not check for updates"
+        .UpdateFailedDetail => "Is the computer connected? You can also look at the page of MoMark."
+        .UpdateNow => "Restart and update"
+        .UpdateGet => "Download"
+        .UpdateSite => "Open the page"
+        .UpdateLater => "Later"
+        .UpdateAuto => "Look for updates"
+        .UpdateAutoHint => "Once a day, on GitHub. Nothing about the documents is sent."
+        .Site => "MoMark on GitHub"
+        .About => "About MoMark"
+        .AboutVersion => "Version {version}"
+        .AboutWhat => "A simple editor for Markdown documents."
+        .AboutBy => "Made by Marco Bulgarelli"
+        .AboutLicence => "Licence: all rights reserved"
         .CalloutChange => "Click to change the kind of callout"
     }
 }
@@ -848,6 +896,30 @@ pub fn say_it(what: Say) -> str {
         .SpellingLearn => "Aggiungi “{word}” al dizionario"
         .SpellingIgnore => "Ignora in questo documento"
         .SpellingNotKept => "Non è stato possibile salvare il dizionario"
+        .Help => "Aiuto"
+        .UpdateLook => "Cerca aggiornamenti…"
+        .UpdateLooking => "Cerco una nuova versione…"
+        .UpdateNewest => "MoMark è aggiornato"
+        .UpdateNewestDetail => "La versione {version} è la più recente."
+        .UpdateFound => "È disponibile MoMark {version}"
+        .UpdateFoundDetail => "Puoi scaricarla dalla sua pagina."
+        .UpdateTaking => "La sto scaricando. Puoi continuare a lavorare."
+        .UpdateReady => "È pronto MoMark {version}"
+        .UpdateReadyDetail => "MoMark si chiude, si aggiorna e si riapre con gli stessi documenti."
+        .UpdateFailed => "Non riesco a cercare gli aggiornamenti"
+        .UpdateFailedDetail => "Il computer è connesso? Puoi anche guardare la pagina di MoMark."
+        .UpdateNow => "Riavvia e aggiorna"
+        .UpdateGet => "Scarica"
+        .UpdateSite => "Apri la pagina"
+        .UpdateLater => "Più tardi"
+        .UpdateAuto => "Cerca gli aggiornamenti"
+        .UpdateAutoHint => "Una volta al giorno, su GitHub. Dei documenti non viene inviato nulla."
+        .Site => "MoMark su GitHub"
+        .About => "Informazioni su MoMark"
+        .AboutVersion => "Versione {version}"
+        .AboutWhat => "Un editor semplice per documenti Markdown."
+        .AboutBy => "Realizzato da Marco Bulgarelli"
+        .AboutLicence => "Licenza: tutti i diritti riservati"
         .CalloutChange => "Clicca per cambiare il tipo di riquadro"
     }
 }

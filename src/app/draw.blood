@@ -76,14 +76,15 @@ pub fn draw(app: App, mut v: ui.View<Msg>) {
         if app.dialog != .None { draw_dialog(app, mut v) }
         if app.menu is .Some(menu) { draw_menu(app, mut v, menu) }
         if !app.notice.is_empty() { draw_notice(app, mut v) }
+        if app.updates.offered && app.dialog == .None && !app.zen { draw_offer(app, mut v) }
         if app.zen { zen_shortcuts(app, mut v) } else { shortcuts(app, mut v) }
     }
 }
 
 priv fn draw_menu_bar(app: App, mut v: ui.View<Msg>) {
     v.row("menu", ui.Box { h: .Fixed { pt: MENU_H }, align: .Center, pad: ui.Insets.xy(6.0, 0.0), style: v.style(ui.Style { bg: .Some(app.ink(.Hover)) }) }) { mut v =>
-        let names: [(Say, Menu); 3] = [(.File, .File), (.Edit, .Edit), (.View, .View)]
-        for i in 0..3u64 {
+        let names: [(Say, Menu); 4] = [(.File, .File), (.Edit, .Edit), (.View, .View), (.Help, .Help)]
+        for i in 0..4u64 {
             let name = app.t(names[i].0)
             let open = app.menu is .Some(m) && m.menu == names[i].1
             let style = v.style(ui.Style { radius: 4.0, bg: if open { .Some(app.ink(.Line)) } else { .None }, hover_bg: .Some(app.ink(.Line)) })

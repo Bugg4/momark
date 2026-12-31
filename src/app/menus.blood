@@ -7,7 +7,7 @@ priv fn line() -> MenuItem { MenuItem { label: "", line: true } }
 
 pub fn App.open_menu(mut app: App, menu: Menu) {
     let (x, y, width): (f32, f32, f32) = match menu {
-        .File => (6.0, MENU_H, 0.0), .Edit => (app.menu_x(1), MENU_H, 0.0), .View => (app.menu_x(2), MENU_H, 0.0)
+        .File => (6.0, MENU_H, 0.0), .Edit => (app.menu_x(1), MENU_H, 0.0), .View => (app.menu_x(2), MENU_H, 0.0), .Help => (app.menu_x(3), MENU_H, 0.0)
         .Style => (app.tool_x("style") - 4.0, TOP - 6.0, 160.0), .Quote => (app.tool_x("quote") - 2.0, TOP - 6.0, 170.0), .More => (app.tool_x("more"), TOP - 6.0, 0.0), _ => (0.0, 0.0, 0.0)
     }
     app.menu = .Some(OpenMenu { menu, x, y, width, items: app.menu_items(menu) })
@@ -67,6 +67,12 @@ pub fn App.menu_items(app: App, menu: Menu) -> Vec<MenuItem> {
             items.push(line())
             items.push(choice("Italiano", app.locale == .It, .Language(.It)))
             items.push(choice("English", app.locale == .En, .Language(.En)))
+        }
+        .Help => {
+            items.push(item(app.t(.UpdateLook), "", .UpdateLook))
+            items.push(item(app.t(.Site), "", .Site))
+            items.push(line())
+            items.push(item(app.t(.About), "", .About))
         }
         .Quote => {
             let now = app.editor().callout_now()
@@ -131,7 +137,7 @@ pub fn App.minutes(app: App, n: u64) -> str {
 
 pub fn App.menu_x(app: App, n: u64) -> f32 {
     let x: f32 = 6.0
-    let names = [app.t(.File), app.t(.Edit), app.t(.View)]
+    let names = [app.t(.File), app.t(.Edit), app.t(.View), app.t(.Help)]
     for i in 0..n { x += names[i].char_count().to_f32() * 7.0 + 22.0 }
     x
 }

@@ -19,6 +19,14 @@ The build makes its own copies of Blood's `image`, which with one line changed o
 67 million pixels, and of its window library, `ui`, in `.tools`, and adds to the latter the renderer of `drawing/`
 (`tools/ui.sh`). Before the first `./build.sh`, `blood` does not find it.
 
+## Updates
+
+Each release has `momark-update.txt`: the version, and the size and SHA-256 of the installer, signed with an Ed25519 key.
+MoMark (`src/app/update.blood`) reads it once a day and trusts only that; on Windows it gets the installer and runs it with
+`/reopen`, elsewhere it only says that there is a new version. The key is the secret `UPDATE_KEY` of the repository; its other half
+is in `installer/update-key.pub` and in the program. Without the key nobody can update the MoMarks that are installed: keep a copy of it.
+`MOMARK_UPDATE_FROM=http://…` takes the files from elsewhere, for tests: they must be signed all the same.
+
 ## Newer libraries
 
 `tools/update.sh latest` takes again what comes from other projects: the icons of Lucide, hyphenation, and of KaTeX

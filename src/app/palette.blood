@@ -72,6 +72,7 @@ priv fn App.all_actions(app: App, fonts: bool) -> Vec<Doable> {
     let s = e.whole.settings.clone()
     let set = e.whole.settings.clone()
     for x in app.menu_items(.File) { app.add(mut out, if x.command is .OpenFile(_) || x.command == .ClearRecent { .GroupRecent } else { .File }, x) }
+    for x in app.menu_items(.Help) { app.add(mut out, .Help, x) }
     app.add(mut out, .File, item(app.t(.ImageShow), "", if e.path.is_empty() { .None } else { .ShowPart(0) }))
     for x in app.menu_items(.Edit) { if x.command != .NoteAdd && x.command != .Settings { app.add(mut out, .Edit, x) } }
     app.add(mut out, .Edit, item(app.t(.PastePlain), "Ctrl+Shift+V", .PastePlain))

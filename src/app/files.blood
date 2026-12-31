@@ -179,6 +179,8 @@ pub struct Choices {
     pub spelling: bool = true
     /// "it" or "en"; empty for that of each paragraph.
     pub spelling_language: str = ""
+    /// Look for new versions, once a day.
+    pub updates: bool = true
 }
 
 /// Which file the copied text is from, for the other windows. The text itself is not written.

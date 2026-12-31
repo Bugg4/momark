@@ -199,6 +199,12 @@ const cases = {
     start: { 'a.md': '![x](foto.jpg)\n', 'foto.jpg': HUGE }, steps: `${ARROW}key Escape\nwait 60\nkey Ctrl+s`,
     files: { 'a.md': '![x](foto.svg)\n', 'foto.svg': (text) => /viewBox="0 0 10000 7000"/.test(text) && text.includes('<path d="M') },
   },
+  'an update waits for what is not saved, and nothing happens if that is cancelled': {
+    start: { 'a.md': 'uno\n' }, steps: 'type x\nwait 20\nupdate ready 9.9.9\nwait 30\nclick 1130 758\nwait 30\nanswer 2\nwait 30\ntype y\nkey Ctrl+s', files: { 'a.md': 'xyuno\n' },
+  },
+  'and closes MoMark when all is saved': {
+    start: { 'a.md': 'uno\n' }, steps: 'update ready 9.9.9\nwait 30\nclick 1130 758\nwait 30\ntype y\nkey Ctrl+s', files: { 'a.md': 'uno\n' },
+  },
   'a table copied from a page divides the paragraph, and is undone at once': {
     start: { 'a.md': 'uno due\n\nfine\n', 'c.html': '<table><tr><th>a</th><th>b</th></tr><tr><td>1</td><td>2</td></tr></table>' },
     steps: 'key Right Right Right\npaste {}/c.html\nkey Ctrl+s\nwait 20\nkey Ctrl+z',

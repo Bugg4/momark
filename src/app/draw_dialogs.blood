@@ -28,6 +28,7 @@ priv fn App.settings_shown(app: App) -> Vec<Setting> {
         Setting { category: 2, label: .Casing, hint: .CasingHint, menu: .Some(.Casing), value: app.t(casing_name(s.casing[app.case_level - 1])) }
         Setting { category: 3, label: .Autosave, hint: .AutosaveHint, menu: .Some(.Autosave), value: app.minutes(app.choices.autosave) }
         Setting { category: 3, label: .Language, hint: .LanguageHint, menu: .Some(.Language), value: if app.locale == .It { "Italiano" } else { "English" } }
+        Setting { category: 3, label: .UpdateAuto, hint: .UpdateAutoHint, on: app.choices.updates, toggle: .UpdateAuto }
         Setting { category: 3, label: .TocPanelShow, hint: .TocPanelHint, on: app.choices.contents_open, toggle: .ToggleContents }
         Setting { category: 3, label: .ImportsPanelShow, hint: .ImportsPanelHint, on: app.choices.imports_open, toggle: .ToggleImports }
         Setting { category: 4, label: .SpellingShow, hint: .SpellingShowHint, on: app.choices.spelling, toggle: .Spelling }
@@ -85,6 +86,35 @@ pub fn draw_dialog(app: App, mut v: ui.View<Msg>) {
                     write_text(app, mut v, "detail", detail, 14.0, UI_REGULAR, .Muted, .Fill)
                     v.row("buttons", ui.Box { justify: .End, gap: 8.0 }) { mut v =>
                         for n in 0..buttons.len() { button(app, mut v, "b$n", buttons[n], .Answer(n), n == 0) }
+                    }
+                }
+                .About => {
+                    v.row("head", ui.Box { align: .Center, gap: 16.0 }) { mut v =>
+                        if app.logo is .Some(id) { v.image("logo", ui.Size { w: 60.0, h: 60.0 }, id) }
+                        v.col("words", ui.Box { gap: 3.0 }) { mut v =>
+                            write_text(app, mut v, "name", "MoMark", 21.0, UI_SEMIBOLD, .Text, .Fill)
+                            write_text(app, mut v, "version", app.with(.AboutVersion, "version", VERSION), 14.0, UI_REGULAR, .Muted, .Fill)
+                        }
+                    }
+                    write_text(app, mut v, "what", app.t(.AboutWhat), 14.0, UI_REGULAR, .Text, .Fill)
+                    v.col("more", ui.Box { gap: 5.0 }) { mut v =>
+                        write_text(app, mut v, "by", app.t(.AboutBy), 14.0, UI_REGULAR, .Text, .Fill)
+                        write_text(app, mut v, "licence", app.t(.AboutLicence), 14.0, UI_REGULAR, .Muted, .Fill)
+                        v.row("site", ui.Box { w: .Hug, h: .Hug }) { mut v => v.on_click(.Do(.Site)); write_text(app, mut v, "text", SITE.replace("https://", "").clone(), 14.0, UI_REGULAR, .Accent) }
+                    }
+                    v.row("buttons", ui.Box { justify: .End, gap: 8.0 }) { mut v =>
+                        button(app, mut v, "look", app.t(.UpdateLook), .UpdateLook, false)
+                        button(app, mut v, "close", app.t(.SheetClose), .CloseDialog, true)
+                    }
+                }
+                .Update => {
+                    let (title, detail) = app.update_says()
+                    write_text(app, mut v, "title", title, 17.0, UI_SEMIBOLD, .Text, .Fill)
+                    if !detail.is_empty() { write_text(app, mut v, "detail", detail, 14.0, UI_REGULAR, .Muted, .Fill) }
+                    v.row("buttons", ui.Box { justify: .End, gap: 8.0 }) { mut v =>
+                        let name = app.update_button()
+                        button(app, mut v, "close", app.t(if name.is_empty() || app.updates.known.now() == .Failed { .SheetClose } else { .UpdateLater }), if app.updates.known.now() == .Ready { .UpdateLater } else { .CloseDialog }, name.is_empty())
+                        if !name.is_empty() { button(app, mut v, "go", name, if app.updates.known.now() == .Failed { .Site } else { .UpdateNow }, true) }
                     }
                 }
                 .Link { existing } => {
@@ -165,6 +195,24 @@ priv fn draw_settings(app: App, mut v: ui.View<Msg>, style: ui.StyleId) {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// A new version, said once and out of the way.
+pub fn draw_offer(app: App, mut v: ui.View<Msg>) {
+    let (title, detail) = app.update_says()
+    let layer = v.style(ui.Style { overlay: true, blocks_input: false })
+    v.col("offer", ui.Box { h: .Fill, justify: .End, align: .End, pad: ui.Insets.all(18.0), style: layer }) { mut v =>
+        let style = v.style(ui.Style { bg: .Some(app.ink(.Paper)), radius: 10.0, border_w: 1.0, border: .Some(app.ink(.Line)), shadow_blur: 24.0, shadow_dy: 6.0, shadow_alpha: 0.22 })
+        v.col("box", ui.Box { w: .Fixed { pt: 350.0 }, h: .Hug, gap: 8.0, pad: ui.Insets.all(16.0), style }) { mut v =>
+            v.on_click(.Do(.None))
+            write_text(app, mut v, "title", title, 15.0, UI_SEMIBOLD, .Text, .Fill)
+            write_text(app, mut v, "detail", detail, 13.0, UI_REGULAR, .Muted, .Fill)
+            v.row("buttons", ui.Box { justify: .End, gap: 8.0 }) { mut v =>
+                button(app, mut v, "later", app.t(.UpdateLater), .UpdateLater, false)
+                button(app, mut v, "go", app.update_button(), .UpdateNow, true)
             }
         }
     }

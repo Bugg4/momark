@@ -1,0 +1,230 @@
+/// New versions. Once a day, and when asked, a second MoMark without a window looks at GitHub for one, so that the
+/// first never waits. On Windows it also gets the installer; elsewhere it only says that there is one.
+///
+/// Each release has `momark-update.txt`: its version, and the name, size and SHA-256 of the installer, signed with a
+/// key that only who publishes MoMark has. Nothing is installed that this does not vouch for, wherever it came from.
+namespace momark
+
+pub const SITE: str = "https://github.com/Bugg4/momark"
+/// The other half is not in the repository. The same as installer/update-key.pub.
+pub const UPDATE_KEY: str = "783806205da59307afa128d2d00fbd0874893fe20acc74989be7581b747dde8d"
+pub const LOOK_FLAG: str = "--look-for-update"
+/// In seconds.
+const EVERY: i64 = 72000
+/// If there is no answer by then, something is wrong.
+const PATIENCE: i64 = 90
+const LONGEST_WAIT: i64 = 4000
+
+@derive(Copy, Eq)
+pub enum Stage { None, Looking, Newest, Found, Ready, Failed }
+
+/// What is known, in a file that both of them read.
+@derive(std.Json, Eq)
+pub struct Update {
+    /// None, looking, newest, found (and on Windows, being taken), ready, failed.
+    pub stage: str = "", pub version: str = "", pub file: str = "", pub hash: str = ""
+    /// When it was looked for, and when the person said "later".
+    pub time: i64 = 0, pub later: i64 = 0
+}
+pub fn Update.now(u: Update) -> Stage {
+    match u.stage.clone() { "looking" => .Looking, "newest" => .Newest, "found" => .Found, "ready" => .Ready, "failed" => .Failed, _ => .None }
+}
+
+pub struct Updates {
+    pub known: Update = Update {}
+    /// This window looks for them.
+    pub on: bool = false
+    /// The answer has not come yet.
+    pub waiting: bool = false
+    read_at: u64 = 0
+    /// The time of the clock, in seconds.
+    pub wall: i64 = 0
+    /// The small box that offers it.
+    pub offered: bool = false
+    /// It is installed when all is closed.
+    pub now: bool = false
+}
+
+pub struct Release { pub version: str, pub file: str, pub size: u64, pub hash: str }
+
+/// None unless all of it is as it was signed. The last line is the signature of the others.
+pub fn read_release(text: str, key: str) -> Option<Release> {
+    let at = text.find("signature ") ?? 0
+    if at == 0 || text.byte(at - 1) != '\n' { return .None }
+    let signature = std.enc.hex_decode_vec(text[at + 10..text.len()].trim().clone()) catch { _ => return .None }
+    let own = std.enc.hex_decode_vec(key) catch { _ => return .None }
+    if own.len() != 32 || signature.len() != 64 { return .None }
+    let bytes: [u8; 32] = [0u8; 32]
+    for i in 0..32u64 { bytes[i] = own[i] }
+    if !(std.crypto.ed25519_verify(bytes, std.bytes.of_str(text[0..at]), signature) is .Valid) { return .None }
+    let words: Map<str, str> = Map.new()
+    let said = text[0..at].clone()
+    for line in said.split("\n") { let gap = line.find(" ") ?? line.len(); if gap < line.len() { words.insert(line[0..gap].clone(), line[gap + 1..line.len()].trim().clone()) } }
+    let out = Release { version: words.lookup("version") ?? "", file: words.lookup("windows") ?? "", size: digits(words.lookup("size") ?? "") ?? 0, hash: words.lookup("sha256") ?? "" }
+    // It becomes part of an address and of a path.
+    if version_parts(out.version).is_none() || out.file != "momark-windows-${out.version}.exe" || out.size == 0 || out.hash.len() != 64 { return .None }
+    .Some(move out)
+}
+
+priv fn version_parts(v: str) -> Option<(u64, u64, u64)> {
+    let n: Vec<u64> = []
+    for part in v.split(".") { n.push(digits(part)?) }
+    if n.len() == 3 { .Some((n[0], n[1], n[2])) } else { .None }
+}
+pub fn is_newer(a: str, b: str) -> bool {
+    let (.Some(x), .Some(y)) = (version_parts(a), version_parts(b)) else { return false }
+    if x.0 != y.0 { x.0 > y.0 } else if x.1 != y.1 { x.1 > y.1 } else { x.2 > y.2 }
+}
+
+priv fn update_folder(state: str) -> str { "$state/update" }
+pub fn load_update(state: str) -> Update needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text("${update_folder(state)}/update.json") catch { _ => return Update {} }
+    std.json.decode<Update>(text) catch { _ => Update {} }
+}
+pub fn keep_update(state: str, u: Update) needs { std.sys.Fs } { let _ = keep(update_folder(state), "update.json", std.json.encode(u)) }
+
+priv fn is_whole(path: str, hash: str) -> bool needs { std.sys.Fs } {
+    let bytes = std.sys.Fs.read(path) catch { _ => return false }
+    std.enc.hex_str(std.crypto.sha256(bytes.view_of())) == lower(hash)
+}
+pub fn seconds() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1000000000 }
+
+// The second MoMark
+
+pub fn look_for_update() needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    let state = folders().state
+    let folder = update_folder(state)
+    let _ = try std.sys.Fs.make_dir_all(folder)
+    // Two at once would write the same files.
+    let held = std.sys.Fs.try_lock_path("$folder/looking") catch { _ => return }
+    let .Some(lock) = move held else { return }
+    let known = load_update(state)
+    let found = find_update(state, folder, known.later)
+    keep_update(state, Update { time: seconds(), later: load_update(state).later, ..found })
+    std.sys.Fs.Lock.release(move lock)
+}
+
+priv fn find_update(state: str, folder: str, later: i64) -> Update needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock } {
+    let failed = Update { stage: "failed" }
+    // For the tests. It can only change where from: what comes must be signed all the same.
+    let other = std.sys.Env.var("MOMARK_UPDATE_FROM")
+    let from = other ?? "$SITE/releases"
+    let note = "$folder/momark-update.txt"
+    if !fetch("$from/latest/download/momark-update.txt", note, 65536, 60, other.is_some()) { return failed }
+    let text = std.sys.Fs.read_text(note) catch { _ => return failed }
+    let .Some(release) = read_release(text, UPDATE_KEY) else { return failed }
+    if !is_newer(release.version, VERSION) { return Update { stage: "newest", version: VERSION } }
+    let found = Update { stage: "found", version: release.version.clone(), hash: release.hash.clone() }
+    if !std.os.windows() { return found }
+    let file = "$folder/${release.file}"
+    if !is_whole(file, release.hash) {
+        keep_update(state, Update { time: seconds(), later, ..found.clone() })
+        // Those of the versions between.
+        for x in std.sys.Fs.list(folder) ?? [] { if x.name.ends_with(".exe") || x.name.ends_with(".part") { let _ = try std.sys.Fs.remove("$folder/${x.name}") } }
+        let part = "$file.part"
+        if !fetch("$from/download/v${release.version}/${release.file}", part, release.size, 3600, other.is_some()) { return failed }
+        if !is_whole(part, release.hash) { let _ = try std.sys.Fs.remove(part); return failed }
+        let done = try std.sys.Fs.rename(part, file)
+        if !(done is .Ok(_)) { return failed }
+    }
+    Update { stage: "ready", file: move file, ..found }
+}
+
+/// With curl, which Windows has too: it knows the certificates and the settings of the system.
+priv fn fetch(url: str, to: str, most: u64, time: u64, any: bool) -> bool needs { std.sys.Env, std.sys.Process } {
+    let program = if std.os.windows() { "${std.sys.Env.var("SystemRoot") ?? "C:\\Windows"}\\System32\\curl.exe" } else { "curl" }
+    let args: Vec<str> = ["-fsSL", "--max-time", "$time", "--max-filesize", "$most", "--retry", "2", "-A", "MoMark", "-o", to.clone()]
+    if !any { for x in ["--proto", "=https", "--proto-redir", "=https"] { args.push(x.clone()) } }
+    args.push(url.clone())
+    let command = std.sys.command(program)
+    command.args = move args
+    command.stdout = .Null
+    command.stderr = .Null
+    command.timeout_ns = (time + 30) * 3000000000
+    let done = try std.sys.Process.run_status(command)
+    done is .Ok(out) && !out.timed_out && out.status is .Code(0)
+}
+
+// The window
+
+pub fn App.look_for_updates(mut app: App) needs { std.sys.Fs, std.sys.Process } {
+    let last = load_update(app.folders.state)
+    app.updates.known = Update { stage: "looking", time: app.updates.wall, ..last }
+    app.updates.waiting = true
+    app.updates.offered = false
+    keep_update(app.folders.state, app.updates.known)
+    let own = std.sys.Process.self_path() ?? ""
+    if own.is_empty() || app.scripted { return }
+    if std.os.windows() { let _ = try std.sys.Process.run_status(std.sys.Command.win_shell("cmd.exe", "start \"\" \"$own\" $LOOK_FLAG")) } else { let _ = run_quietly("/bin/sh", ["-c", "\"$$1\" $LOOK_FLAG >/dev/null 2>&1 &", "sh", own]) }
+}
+
+/// Now and then, while nothing else happens. True if something new is to be seen.
+pub fn App.watch_updates(mut app: App) -> bool needs { std.sys.Fs, std.sys.Process } {
+    // A question was answered with "cancel": nothing is closed, and so nothing installed.
+    if app.updates.now && app.dialog == .None && app.asking == .None { app.updates.now = false }
+    if app.scripted || app.now < app.updates.read_at { return false }
+    app.updates.read_at = app.now + (if app.updates.waiting { 400000000 } else { 60000000000 })
+    let now = app.updates.wall
+    if !app.updates.waiting {
+        if !app.updates.on || !app.choices.updates || app.updates.offered { return false }
+        let known = load_update(app.folders.state)
+        let good = is_newer(known.version, VERSION) && (known.now() == .Ready || (known.now() == .Found && !std.os.windows()))
+        if good && now - known.later > EVERY { app.updates.known = move known; app.updates.offered = true; return true }
+        if now - known.time > EVERY || known.time > now + EVERY { app.look_for_updates() }
+        return false
+    }
+    let known = load_update(app.folders.state)
+    let stage = known.now()
+    if stage == .Looking && now - known.time > PATIENCE || stage == .Found && now - known.time > LONGEST_WAIT { known.stage = "failed"; stage = .Failed }
+    if known == app.updates.known { return false }
+    app.told(known)
+    true
+}
+
+/// There is an answer.
+pub fn App.told(mut app: App, known: Update) {
+    let stage = known.now()
+    app.updates.known = known.clone()
+    let last = stage != .Looking && !(stage == .Found && std.os.windows())
+    if last { app.updates.waiting = false }
+    // Who asked sees it in the dialog; the others only if there is something for them.
+    if last && (stage == .Ready || stage == .Found) && app.dialog != .Update { app.updates.offered = true }
+}
+
+/// Close all, asking for what is not saved, and then `install` goes on.
+pub fn App.update_now(mut app: App) needs { std.sys.Fs, Chooser } {
+    app.updates.offered = false
+    app.dialog = .None
+    let u = app.updates.known.clone()
+    if !std.os.windows() && !app.scripted { Chooser.open_url("$SITE/releases/latest"); return }
+    if !app.scripted && !is_whole(u.file, u.hash) { app.updates.known.stage = "failed"; app.dialog = .Update; return }
+    app.updates.now = true
+    let all: Vec<u64> = [t.id for t in app.tabs]
+    app.close_tabs(all, true)
+}
+
+/// The installer closes what is left of MoMark, and opens it again when it is done.
+pub fn install(u: Update) needs { std.sys.Process } {
+    let own = std.sys.Process.self_path() ?? ""
+    let _ = try std.sys.Process.run_status(std.sys.Command.win_shell("cmd.exe", "start \"\" \"${u.file.replace("/", "\\")}\" /SILENT /SUPPRESSMSGBOXES /NOCANCEL /NORESTART \"/reopen=$own\""))
+}
+
+pub fn App.update_later(mut app: App) needs { std.sys.Fs } {
+    app.updates.offered = false
+    app.updates.known.later = app.updates.wall
+    if !app.scripted { keep_update(app.folders.state, app.updates.known) }
+}
+
+/// What the dialog says.
+pub fn App.update_says(app: App) -> (str, str) {
+    let u = app.updates.known
+    match u.now() {
+        .None | .Looking => (app.t(.UpdateLooking), "")
+        .Newest => (app.t(.UpdateNewest), app.with(.UpdateNewestDetail, "version", VERSION))
+        .Found => (app.with(.UpdateFound, "version", u.version), if std.os.windows() { app.t(.UpdateTaking) } else { app.t(.UpdateFoundDetail) })
+        .Ready => (app.with(.UpdateReady, "version", u.version), app.t(.UpdateReadyDetail))
+        .Failed => (app.t(.UpdateFailed), app.t(.UpdateFailedDetail))
+    }
+}
+/// The name of its button, if there is something to do.
+pub fn App.update_button(app: App) -> str { match app.updates.known.now() { .Ready => app.t(.UpdateNow), .Found => if std.os.windows() { "" } else { app.t(.UpdateGet) }, .Failed => app.t(.UpdateSite), _ => "" } }

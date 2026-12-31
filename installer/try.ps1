@@ -10,8 +10,8 @@ function Picture($file) {
   [System.Drawing.Graphics]::FromImage($image).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
   $image.Save("$PWD/test-results/$file.png")
 }
-function Setup($why) {
-  $setup = Start-Process release/momark.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', "/LOG=$PWD\test-results\$why.log" -Wait -PassThru
+function Setup($why, $more = @()) {
+  $setup = Start-Process release/momark.exe -ArgumentList (@('/VERYSILENT', '/SUPPRESSMSGBOXES', "/LOG=$PWD\test-results\$why.log") + $more) -Wait -PassThru
   $setup.ExitCode
 }
 
@@ -54,6 +54,13 @@ Picture 'refused'
 Stop-Process -Id $running[0].Id
 Start-Sleep 2
 if ((Setup 'again') -ne 0) { throw 'The second update failed' }
+if (@(Get-Process $name -ErrorAction SilentlyContinue).Count -ne 0) { throw 'It was opened without being asked' }
+# As when it updates itself: it comes back, alone.
+if ((Setup 'itself' @("`"/reopen=$new`"")) -ne 0) { throw 'The update by itself failed' }
+Start-Sleep 5
+if (@(Get-Process $name -ErrorAction SilentlyContinue).Count -ne 1) { throw 'It was not opened again after the update' }
+Stop-Process -Name $name
+Start-Sleep 2
 
 $env:MOMARK_EXE = $new
 node tests/app.mjs 'save'

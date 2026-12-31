@@ -14,6 +14,11 @@ esac
 # at the start.
 export BLOOD_CPU=generic
 tools/ui.sh
+mkdir -p out
+# The version, for the program to say it.
+version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
+printf '// Written by build.sh: do not edit.\nnamespace momark\n\npub const VERSION: str = "%s"\n' "$version" > out/version
+cmp -s out/version src/generated/version.blood || cp out/version src/generated/version.blood
 mkdir -p out/math out/dictionaries
 cp assets/math/* out/math/
 cp assets/dictionaries/* out/dictionaries/

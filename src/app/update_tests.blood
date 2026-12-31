@@ -1,0 +1,31 @@
+namespace momark
+
+// Signed with the real key: the version does not exist, and neither does the file.
+const GOOD: str = "MoMark\nversion 9.8.7\nwindows momark-windows-9.8.7.exe\nsize 1234\nsha256 0000000000000000000000000000000000000000000000000000000000000007\nsignature 05e7bccd70bb722a66b5f79b9a45fdb973abf65e3377e7fcb41c7b1cc1de89ed3d14294d0f7c776c478738e1ae04908e0c8059af702d0f6d67f78687c3073c03\n"
+const BAD_NAME: str = "MoMark\nversion 9.8.7\nwindows ..\\evil.exe\nsize 1234\nsha256 0000000000000000000000000000000000000000000000000000000000000007\nsignature 451f497068ec556d0c4da280c7e83fe283610d70fef85f12bc1407f9713b08d56dca5d661ddf11ae8bb29572355662af79e3d6774deacd14e4eabef611e07e00\n"
+
+test "only what was signed is a release" {
+    let .Some(r) = read_release(GOOD, UPDATE_KEY) else { assert false; return }
+    assert r.version == "9.8.7" && r.file == "momark-windows-9.8.7.exe" && r.size == 1234 && r.hash.ends_with("0007")
+    // Anything changed, or added, or without its signature.
+    assert read_release(GOOD.replace("9.8.7", "9.8.8").clone(), UPDATE_KEY).is_none()
+    assert read_release(GOOD.replace("size 1234", "size 1235").clone(), UPDATE_KEY).is_none()
+    assert read_release("version 9.9.9\n$GOOD", UPDATE_KEY).is_none()
+    assert read_release(GOOD[0..GOOD.find("signature") ?? 0].clone(), UPDATE_KEY).is_none()
+    for i in 0..GOOD.len() / 9 { assert read_release(GOOD[0..i * 9].clone(), UPDATE_KEY).is_none() }
+    // With another key.
+    assert read_release(GOOD, "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a").is_none()
+    // Signed, but not a file of ours.
+    assert read_release(BAD_NAME, UPDATE_KEY).is_none()
+}
+test "the key is the one that releases are checked with" {
+    provide { std.sys.SystemFs } {
+        let lines: Vec<str> = [x.clone() for x in std.sys.Fs.read_text("installer/update-key.pub")?.split("\n")]
+        let der = std.enc.base64_decode_vec(std.bytes.of_str(lines[1]), .Standard) catch { _ => [] }
+        assert der.len() == 44 && std.enc.hex_str(der.view_of()[12..44]) == UPDATE_KEY
+    }
+}
+test "versions are compared as numbers" {
+    assert is_newer("0.6.10", "0.6.9") && is_newer("1.0.0", "0.99.99") && is_newer("0.7.0", "0.6.12")
+    assert !is_newer("0.6.4", "0.6.4") && !is_newer("0.6.3", "0.6.4") && !is_newer("", "0.6.4") && !is_newer("9.9", "0.6.4") && !is_newer("9.9.x", "0.6.4")
+}

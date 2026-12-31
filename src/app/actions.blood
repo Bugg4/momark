@@ -205,6 +205,12 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
         }
         .Submit => if app.dialog == .Palette { let n = app.palette.chosen; app.run(.PaletteRun(n)); return } else { app.submit() }
         .Answer(n) => app.answer(n)
+        .About => app.dialog = .About
+        .Site => { app.dialog = .None; if !app.scripted { Chooser.open_url(SITE) } }
+        .UpdateLook => { app.dialog = .Update; if !app.updates.waiting { app.look_for_updates() } }
+        .UpdateNow => app.update_now()
+        .UpdateLater => { app.dialog = .None; app.update_later() }
+        .UpdateAuto => { app.choices.updates = !app.choices.updates; app.updates.offered = false; app.session_due = app.now }
         .Zen => { let on = !app.zen; app.set_zen(on); follow = false }
         .ToggleSource => app.show_source(!app.tabs[i].editor.source)
         .ShowSource(on) => app.show_source(on)
@@ -351,6 +357,7 @@ priv fn App.submit(mut app: App) needs { std.sys.Fs } {
         .Note { label } => if !is_blank(app.field_a) { let text = app.field_a.clone(); if label.is_empty() { app.tabs[i].editor.add_note(text) } else { app.tabs[i].editor.change_note(label, text) } }
         .Label { at } => if app.picture_from(at) is .Some(p) { let next = p.clone(); next.alt = app.field_a.clone(); app.tabs[i].editor.set_picture(at, next) }
         .Split { at } => if !app.split(at) { app.wrong = true; return }
+        .About | .Update => {}
         _ => return
     }
     app.dialog = .None

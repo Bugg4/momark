@@ -1,0 +1,4 @@
+// Written by build.sh: do not edit.
+namespace momark
+
+pub const VERSION: str = "0.6.4"

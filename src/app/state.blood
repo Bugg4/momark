@@ -27,6 +27,7 @@ pub enum Command {
     /// The command bar, and its other lists.
     Palette(Listing), PaletteMove(i64), PaletteScroll(bool), PaletteRun(u64)
     Settings, Category(u64), CloseDialog, Submit
+    About, Site, UpdateLook, UpdateNow, UpdateLater, UpdateAuto
     Zen, ToggleSource, ShowSource(bool), ToggleContents, ToggleImports, Terminal, TerminalNew, TerminalShow(u64), TerminalClose(u64)
     ZoomIn, ZoomOut, ZoomReset, Language(Locale)
     Format(u16), Heading(u64), List(u64), Callout(Callout), CodeBlock, Rule, Table(TableEdit), InsertTable
@@ -48,7 +49,7 @@ pub enum Command {
 }
 
 @derive(Copy, Eq)
-pub enum Menu { File, Edit, View, Style, Quote, More, Fonts, TocDepth, Numbering, NumberFrom, CaseLevel, Casing, Autosave, Language, SpellingLanguage, Learned, Ignored, Context }
+pub enum Menu { File, Edit, View, Help, Style, Quote, More, Fonts, TocDepth, Numbering, NumberFrom, CaseLevel, Casing, Autosave, Language, SpellingLanguage, Learned, Ignored, Context }
 
 pub struct MenuItem { pub label: str, pub key: str = "", pub command: Command = .None, pub checked: bool = false, pub off: bool = false, pub line: bool = false, pub face_of: str = "", pub icon: Option<IconKey> = .None }
 pub struct OpenMenu { pub menu: Menu, pub x: f32, pub y: f32, pub width: f32 = 0.0, pub items: Vec<MenuItem> }
@@ -59,6 +60,8 @@ pub struct OpenMenu { pub menu: Menu, pub x: f32, pub y: f32, pub width: f32 = 0
 pub enum Dialog {
     None
     Settings
+    About
+    Update
     Palette
     Link { existing: bool }
     Note { label: str }
@@ -138,6 +141,8 @@ pub struct App {
     pub mark: u64 = 0
     pub marks_for: str = ""
     pub notice: str = ""
+    pub updates: Updates = Updates {}
+    pub logo: Option<ui.ImageId> = .None
     pub notice_until: u64 = 0
     pub flash: Vec<Mark> = []
     pub flash_until: u64 = 0
