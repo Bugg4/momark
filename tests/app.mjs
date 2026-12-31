@@ -131,7 +131,7 @@ const cases = {
     text: 'prima\n\n```mermaid\nflowchart TD\n    A[Inizio] --> B{Va bene?}\n    B -->|S\xc3\xac| C[Fine]\n    B -->|No| A\nC --> D\n```\n\ndopo',
   },
   'a click on a diagram opens its source, Ctrl+A takes all of it, Esc closes it': {
-    start: { 'a.md': DRAWN_PIE }, steps: 'wait 40\nclick 620 400\nwait 30\nkey Ctrl+a\ntype pie\nkey Escape\nwait 20\nkey Down\ntype X\nkey Ctrl+s', files: { 'a.md': 'prima\n\n```mermaid\npie\n```\n\ndopoX\n' },
+    start: { 'a.md': DRAWN_PIE }, steps: 'wait 40\nclick 620 400\nwait 30\nkey Ctrl+a\ntype pie\nkey Escape\nwait 20\nkey Down Home\ntype X\nkey Ctrl+s', files: { 'a.md': 'prima\n\n```mermaid\npie\n```\n\nXdopo\n' },
   },
   'twice, Ctrl+A takes all the document': { start: { 'a.md': 'uno\n\n```\ndue\n\ntre\n```\n\nfine\n' }, steps: 'key Ctrl+Home Down Down\nkey Ctrl+a\ntype X\nkey Ctrl+a Ctrl+a\ntype Y', text: 'Y\n' },
   'a click beside the source closes it, and changes nothing': {
