@@ -1666,3 +1666,8 @@ int32_t blood_ui_desktop_clipboard_write_png(const uint8_t *png, uint64_t png_le
         return status;
     }
 }
+
+int32_t blood_ui_desktop_show_process(uint32_t pid) {
+    (void)pid;
+    return BLOOD_DESKTOP_ERR_UNSUPPORTED;
+}

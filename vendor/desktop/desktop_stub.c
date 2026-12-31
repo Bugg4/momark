@@ -68,6 +68,11 @@ int32_t blood_ui_desktop_open_url(const uint8_t *url, uint64_t url_len) {
     return BLOOD_DESKTOP_ERR_UNSUPPORTED;
 }
 
+int32_t blood_ui_desktop_show_process(uint32_t pid) {
+    (void)pid;
+    return BLOOD_DESKTOP_ERR_UNSUPPORTED;
+}
+
 int32_t blood_ui_desktop_reveal_file(const uint8_t *path, uint64_t path_len) {
     (void)path;
     (void)path_len;

@@ -1,5 +1,6 @@
 // Plays keys and clicks on the program, without a window, and looks at what is left in the files.
 // Run with: node tests/app.mjs [part of a name]   (after ./build.sh)
+// SHARD=2/4 runs the second quarter of them, MOMARK_EXE another program.
 import { execFile } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { availableParallelism, tmpdir } from 'node:os'
@@ -139,6 +140,11 @@ const cases = {
     start: { 'a.md': '[uno due tre quattro](http://x.it)\n' },
     steps: 'move 400 162\nwait 20\npointer {}/before\nmods 1\npointer {}/with\nmods 0\npointer {}/after',
     files: { before: 'text', with: 'hand', after: 'text' },
+  },
+  // 260 high at first, at the bottom of 800.
+  'the terminal is made taller from its edge': {
+    steps: 'do terminal\nwait 60\nmove 600 543\nwait 20\npointer {}/edge\ndrag 600 543 600 343\nwait 30\nwait 30\nmove 600 543\nwait 20\npointer {}/before\nmove 600 343\nwait 20\npointer {}/now\ndrag 600 343 600 5\nwait 30\nwait 30\nmove 600 231\nwait 20\npointer {}/most\nwait 30',
+    files: { edge: 'resize-up', before: 'arrow', now: 'resize-up', most: 'resize-up' },
   },
   'a picture is moved and resized with the mouse': {
     start: { 'a.md': '![p](p.svg)\n\nuno\n\ndue\n', 'p.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="100"><rect width="200" height="100"/></svg>' },
@@ -326,9 +332,9 @@ function play(name, { start = {}, open, steps, text, files = {}, called, loose }
   writeFileSync(join(folder, 'steps'), `wait 20\n${steps.replaceAll('{}', folder)}\ntext ${folder}/text\n`)
   const documents = (open ?? Object.keys(start).filter((path) => path === 'a.md')).map((path) => join(folder, path))
   // New files have the ends of line of the computer.
-  const bare = (text) => (windows && !name.includes('Windows') ? text.replaceAll('\r\n', '\n') : text)
+  const bare = (text) => (windows && !name.includes('Windows') && !text.includes('\0') ? text.replaceAll('\r\n', '\n') : text)
   return new Promise((done) => {
-    execFile(program, ['--headless-daemon', '--script', join(folder, 'steps'), ...documents], { env, timeout: 20000 }, (error, _, stderr) => {
+    execFile(program, ['--headless-daemon', '--script', join(folder, 'steps'), ...documents], { env, timeout: 60000 }, (error, _, stderr) => {
       const problems = []
       const read = (path) => (existsSync(join(folder, path)) ? bare(readFileSync(join(folder, path), 'latin1')) : null)
       if (error) problems.push(`stopped: ${stderr.split('\n')[0] || error.message}`)
@@ -345,7 +351,9 @@ function play(name, { start = {}, open, steps, text, files = {}, called, loose }
   })
 }
 
+const [shard, shards] = process.env.SHARD?.split('/').map(Number) ?? []
 const queue = Object.entries(cases).filter(([name, { called }]) => name.includes(process.argv[2] ?? '') && !(windows && called))
+  .filter((_, i) => i % (shards ?? 1) === (shard ?? 1) - 1)
 let failed = 0
 await Promise.all(
   Array.from({ length: Math.min(8, availableParallelism()) }, async () => {

@@ -116,6 +116,6 @@ document also saves the chapters that were changed.
 - Spell checking.
 - Screen readers see little of the page, and on Linux with Wayland there is no composed input
   (accents typed with dead keys may not work).
-- One window for each running program: they do not know about each other's tabs.
+- On Linux each start opens a window of its own, as Ctrl+N does everywhere: they do not know about each other's tabs.
 - A note with several paragraphs is edited in the list of the notes, not in the dialog.
 - Long lines of code wrap instead of scrolling.

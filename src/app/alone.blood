@@ -1,0 +1,38 @@
+/// On Windows a document that is opened goes to the MoMark that is already running, as a tab. Two of them
+/// would write the same list of open tabs, and lose what the other has.
+///
+/// The one that runs holds `running`, with its number in `window`; the others leave what they were asked to
+/// open in `asked`, and end.
+namespace momark
+
+pub struct Asked { pub files: Vec<str> = [], pub fresh: bool = false, pub script: str = "", pub scripted: bool = false }
+
+/// What the command line says.
+pub fn asked_for() -> Asked needs { std.sys.Fs, std.sys.Env } {
+    let out = Asked {}
+    let words = std.os.args()
+    for i in 0..words.len() {
+        if words[i] == "--new-window" { out.fresh = true } else if words[i] == "--script" && i + 1 < words.len() { out.scripted = true; out.script = std.sys.Fs.read_text(words[i + 1]) ?? "" } else if !words[i].starts_with("--") && !(i > 0 && words[i - 1].starts_with("--script")) { out.files.push(std.sys.Fs.resolve(words[i]) ?? words[i].clone()) }
+    }
+    out
+}
+
+/// For the one that runs. A line for each file.
+pub fn hand_over(folder: str, files: Vec<str>) needs { std.sys.Fs } {
+    try { std.sys.Fs.with_lock("$folder/asking", .Exclusive) {
+        let text = std.sys.Fs.read_text("$folder/asked") ?? ""
+        for f in files { text = "$text$f\n" }
+        std.sys.Fs.write_atomic("$folder/asked", std.bytes.of_str(text))?
+    }? } catch { _ => {} }
+}
+
+pub fn handed_over(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    if !(std.sys.Fs.exists("$folder/asked") ?? false) { return out }
+    try { std.sys.Fs.with_lock("$folder/asking", .Exclusive) {
+        let text = std.sys.Fs.read_text("$folder/asked")?
+        std.sys.Fs.remove("$folder/asked")?
+        for line in text.split("\n") { if !line.is_empty() { out.push(line.clone()) } }
+    }? } catch { _ => {} }
+    out
+}

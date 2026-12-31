@@ -59,6 +59,10 @@ pub extern service DesktopSys {
     @target(os = "macos", os = "linux", os = "windows")
     fn reveal_file(path: [u8]) -> i32 = "blood_ui_desktop_reveal_file"
 
+    /// MoMark: brings the window of another process to the front. Only on Windows.
+    @target(os = "macos", os = "linux", os = "windows")
+    fn show_process(pid: u32) -> i32 = "blood_ui_desktop_show_process"
+
     @target(os = "macos", os = "linux", os = "windows")
     fn notify(
         title: [u8],

@@ -41,7 +41,7 @@ pub fn play(line: str, mut app: App, mut sh: ui.Window, mut w: ui.Scene<Msg>) ->
             app.on_page(ui.InputEvent { kind: .Mods, x: 0.0, y: 0.0, rect: ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, mods: ui.Mods { cmd: numbers[0] > 0.0 }, time_ns: app.now })
             app.prepare(); w.invalidate()
         }
-        "pointer" => { let _ = try std.sys.Fs.write(rest, std.bytes.of_str(match app.cursor { .Pointer => "hand", .Text => "text", .ResizeEW => "resize", _ => "arrow" })) }
+        "pointer" => { let _ = try std.sys.Fs.write(rest, std.bytes.of_str(match app.cursor { .Pointer => "hand", .Text => "text", .ResizeEW => "resize", .ResizeNS => "resize-up", _ => "arrow" })) }
         "right" | "ctrl" | "double" => {
             app.on_page(ui.InputEvent {
                 kind: .Down { button: if line.starts_with("right") { .Right } else { .Left }, clicks: if line.starts_with("double") { 2 } else { 1 } }

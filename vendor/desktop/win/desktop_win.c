@@ -316,20 +316,39 @@ static void desktop_com_leave(desktop_com_scope_t scope) {
 
 // ---- The window that dialogs belong to ----
 
-static BOOL CALLBACK desktop_is_owner(HWND window, LPARAM found) {
+typedef struct {
+    DWORD process;
+    HWND window;
+} desktop_main_window_t;
+
+static BOOL CALLBACK desktop_is_main_window(HWND window, LPARAM wanted) {
+    desktop_main_window_t *of = (desktop_main_window_t *)wanted;
     DWORD process = 0u;
     (void)GetWindowThreadProcessId(window, &process);
-    if (process != GetCurrentProcessId() || !IsWindowVisible(window) || !IsWindowEnabled(window)) return TRUE;
+    if (process != of->process || !IsWindowVisible(window)) return TRUE;
     if ((GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOOLWINDOW) != 0 || GetWindow(window, GW_OWNER) != NULL) return TRUE;
-    *(HWND *)found = window;
+    of->window = window;
     return FALSE;
 }
 
-// The topmost of this program; NULL without any.
+// The topmost of a process; NULL without any.
+static HWND desktop_main_window(DWORD process) {
+    desktop_main_window_t of = { process, NULL };
+    (void)EnumWindows(desktop_is_main_window, (LPARAM)&of);
+    return of.window;
+}
+
 static HWND desktop_owner_window(void) {
-    HWND owner = NULL;
-    (void)EnumWindows(desktop_is_owner, (LPARAM)&owner);
-    return owner;
+    HWND owner = desktop_main_window(GetCurrentProcessId());
+    return owner != NULL && IsWindowEnabled(owner) ? owner : NULL;
+}
+
+// Who was just started by the user may do this; the one behind may not.
+int32_t blood_ui_desktop_show_process(uint32_t pid) {
+    HWND window = desktop_main_window((DWORD)pid);
+    if (window == NULL) return BLOOD_DESKTOP_ERR_FAILED;
+    if (IsIconic(window)) (void)ShowWindow(window, SW_RESTORE);
+    return SetForegroundWindow(window) ? BLOOD_DESKTOP_OK : BLOOD_DESKTOP_ERR_FAILED;
 }
 
 // ---- URL validation & opening ----

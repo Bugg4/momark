@@ -18,6 +18,8 @@ OutputDir=..\release
 OutputBaseFilename=momark
 SetupIconFile=momark.ico
 UninstallDisplayIcon={app}\MoMark-editor.exe
+; That of Windows.
+ShowLanguageDialog=no
 WizardStyle=modern
 Compression=lzma2/max
 SolidCompression=yes
@@ -31,6 +33,8 @@ Name: en; MessagesFile: "compiler:Default.isl"
 
 [Files]
 Source: "..\out\momark.exe"; DestDir: "{app}"; DestName: "MoMark-editor.exe"; Flags: ignoreversion
+; Of Microsoft, for who makes programs with its C++ tools: a new Windows does not have it.
+Source: "..\out\vcruntime140.dll"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\MoMark"; Filename: "{app}\MoMark-editor.exe"
@@ -46,7 +50,7 @@ Root: HKCU; Subkey: "Software\Classes\.markdown"; ValueType: string; ValueData: 
 Root: HKCU; Subkey: "Software\Classes\.markdown\OpenWithProgids"; ValueType: string; ValueName: "MoMark.Document"; ValueData: ""; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{app}\MoMark-editor.exe"; Description: "MoMark"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\MoMark-editor.exe"; Description: "{cm:LaunchProgram,MoMark}"; Flags: nowait postinstall skipifsilent
 
 [CustomMessages]
 it.StillOpen=MoMark è ancora aperto. Salva quello che serve e chiudilo, poi premi OK.

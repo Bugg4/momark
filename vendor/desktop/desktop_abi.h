@@ -107,6 +107,9 @@ int32_t blood_ui_desktop_open_url(const uint8_t *url, uint64_t url_len);
  */
 int32_t blood_ui_desktop_reveal_file(const uint8_t *path, uint64_t path_len);
 
+/* MoMark: brings the window of another process to the front. Only on Windows. */
+int32_t blood_ui_desktop_show_process(uint32_t pid);
+
 /* Posts a local user notification. Requires a bundled macOS `.app` with a bundle identifier.
  * When `has_identifier != 0`, `identifier` must be non-empty valid UTF-8 with no embedded NUL
  * (at most `BLOOD_DESKTOP_MAX_INPUT_BYTES`) and is used as the request identifier returned by

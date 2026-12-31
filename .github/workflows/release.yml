@@ -60,12 +60,7 @@ jobs:
       run:
         shell: bash
     steps:
-      # The tests compare whole files.
-      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 26
       - name: Blood
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood.zip" "https://github.com/anomalyco/blood/releases/download/v$BLOOD/blood-$BLOOD-windows-x86_64.zip"
@@ -79,6 +74,11 @@ jobs:
       - name: Make the installer
         run: |
           version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
+          studio=$("/c/Program Files (x86)/Microsoft Visual Studio/Installer/vswhere.exe" -latest -products '*' -property installationPath)
+          cp "$(ls "$(cygpath "$studio")"/VC/Redist/MSVC/*/x64/Microsoft.VC*.CRT/vcruntime140.dll | tail -1)" out/
+          # Of all that the program needs, only this does not come with Windows.
+          "/c/Program Files/LLVM/bin/llvm-readobj.exe" --coff-imports out/momark.exe | sed -n 's/^ *Name: //p' | sort -u | tee "$RUNNER_TEMP/needs.txt"
+          if grep -i -E 'vcruntime|msvcp' "$RUNNER_TEMP/needs.txt" | grep -v -x -i 'vcruntime140.dll'; then exit 1; fi
           MSYS2_ARG_CONV_EXCL='*' "/c/Program Files (x86)/Inno Setup 6/ISCC.exe" /Q "/DVersion=$version" installer/momark.iss
           ls -la release
       # Only to hand it to the next job, or to download it after a trial run.
@@ -88,15 +88,44 @@ jobs:
           path: release/momark.exe
           if-no-files-found: error
           retention-days: 1
-      - name: Test the program
-        run: node tests/app.mjs
+
+  # With the program as it is installed. These computers draw without a graphics card, so slowly: each does a part.
+  windows-tests:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [update, 1/4, 2/4, 3/4, 4/4]
+    steps:
+      # The tests compare whole files.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows
+          path: release
       - name: Install it over the version before
+        if: matrix.part == 'update'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./installer/try.ps1
+      - name: Test the installed program
+        if: matrix.part != 'update'
+        shell: pwsh
+        env:
+          SHARD: ${{ matrix.part }}
+        run: |
+          Start-Process release/momark.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES' -Wait
+          $env:MOMARK_EXE = "$env:LOCALAPPDATA/Programs/MoMark Editor/MoMark-editor.exe"
+          node tests/app.mjs
       - uses: actions/upload-artifact@v7
-        if: always()
+        if: always() && matrix.part == 'update'
         with:
           name: windows-results
           path: test-results
@@ -105,7 +134,7 @@ jobs:
 
   release:
     if: github.ref_type == 'tag'
-    needs: [linux, windows]
+    needs: [linux, windows-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

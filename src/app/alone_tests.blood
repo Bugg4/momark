@@ -1,0 +1,15 @@
+namespace momark
+
+test "files are handed over in order, once" {
+    provide { std.os.Libc, std.sys.Host } {
+        let folder = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/momark-alone-${std.sys.Process.pid()}"
+        std.sys.Fs.make_dir_all(folder)?
+        assert handed_over(folder).is_empty()
+        hand_over(folder, ["/a b.md", "/perché.md"])
+        hand_over(folder, ["/c.md"])
+        let got = handed_over(folder)
+        assert got.len() == 3 && got[0] == "/a b.md" && got[1] == "/perché.md" && got[2] == "/c.md"
+        assert handed_over(folder).is_empty()
+        std.sys.Fs.remove_tree(folder)?
+    }
+}

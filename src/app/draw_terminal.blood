@@ -19,7 +19,11 @@ pub fn draw_terminal(app: App, mut v: ui.View<Msg>) {
     let paper = ui.Color.from_rgb(TERM_PAPER, 1.0)
     let text = ui.Color.from_rgb(TERM_TEXT, 1.0)
     v.col("term", ui.Box { h: .Fixed { pt: t.height }, style: v.style(ui.Style { bg: .Some(paper), clip_children: true }) }) { mut v =>
-        v.row("head", ui.Box { h: .Fixed { pt: TERM_HEAD }, align: .Center, gap: 4.0, pad: ui.Insets { left: 14.0, top: 0.0, right: 6.0, bottom: 0.0 } }) { mut v =>
+        v.row("edge", ui.Box { h: .Fixed { pt: TERM_EDGE }, style: v.style(ui.Style { hover_bg: .Some(ui.Color.from_rgb(0x44464d, 1.0)) }) }) { mut v =>
+            v.on_drag { e => .Some(.EdgeTo { y: e.y, done: e.kind == .End || e.kind == .Cancel }) }
+        }
+        v.on_input { move event => match event.kind { .Move => .Send(.Edge(true)), .Leave => .Send(.Edge(false)), _ => .Pass } }
+        v.row("head", ui.Box { h: .Fixed { pt: TERM_HEAD - TERM_EDGE }, align: .Center, gap: 4.0, pad: ui.Insets { left: 14.0, top: 0.0, right: 6.0, bottom: 0.0 } }) { mut v =>
             let bright = v.style(ui.Style { font: ui.Font.sized(13.0, UI_SEMIBOLD), color: .Some(text) })
             v.text("title", app.t(.Terminal), bright)
             for i in 0..t.list.len() {

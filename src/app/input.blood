@@ -12,6 +12,9 @@ pub enum Msg {
     PartMenu { x: f32, y: f32, part: u64 }
     /// A name to show under the pointer.
     Pointer(ui.InputEvent)
+    /// The upper edge of the terminal: the pointer on it, and where it is dragged.
+    Edge(bool)
+    EdgeTo { y: f32, done: bool }
 }
 
 /// Keys that the page keeps; the others are for the shortcuts of the window.
@@ -141,7 +144,7 @@ pub fn App.on_page(mut app: App, e: ui.InputEvent) needs { std.sys.Fs, std.sys.E
             app.resizing = 0.0
             app.drag = .None
         }
-        .Leave => { app.inside = false; app.on_picture = .None; app.cursor = .Default; app.glow = .None; app.hint = "" }
+        .Leave => { app.inside = false; app.on_picture = .None; if app.cursor != .ResizeNS { app.cursor = .Default }; app.glow = .None; app.hint = "" }
         _ => {}
     }
 }

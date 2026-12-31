@@ -150,6 +150,9 @@ pub struct App {
     pub inbox: Vec<Msg> = []
     /// Played from a script, for the tests: nothing is remembered.
     pub scripted: bool = false
+    /// No other MoMark runs: what it is asked to open comes here.
+    pub only: bool = false
+    pub looked: u64 = 0
     pub terminal: Terminals = Terminals {}
     pub ended: bool = false
     /// Where the keyboard should go next.
