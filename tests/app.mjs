@@ -372,7 +372,8 @@ function play(name, { start = {}, open, steps, text, files = {}, called, loose }
   // New files have the ends of line of the computer.
   const bare = (text) => (windows && !name.includes('Windows') && !text.includes('\0') ? text.replaceAll('\r\n', '\n') : text)
   return new Promise((done) => {
-    execFile(program, ['--headless-daemon', '--script', join(folder, 'steps'), ...documents], { env, timeout: 60000 }, (error, _, stderr) => {
+    // The computers of GitHub with Windows draw without a graphics card, and some are much slower than others.
+    execFile(program, ['--headless-daemon', '--script', join(folder, 'steps'), ...documents], { env, timeout: windows ? 180000 : 60000 }, (error, _, stderr) => {
       const problems = []
       const read = (path) => (existsSync(join(folder, path)) ? bare(readFileSync(join(folder, path), 'latin1')) : null)
       if (error) problems.push(`stopped: ${stderr.split('\n')[0] || error.message}`)
