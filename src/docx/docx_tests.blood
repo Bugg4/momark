@@ -40,3 +40,6 @@ test "lists made by Word are known by their field" {
     let broken = parse(std.bytes.of_str("<w:body><w:p>${code("TOC")}${line("One")}</w:p><w:p>${line("text")}</w:p></w:body>"))?
     assert contents_fields(broken).len() == 0
 }
+test "arrows of Word are those that fonts have" {
+    assert symbol("Wingdings", "F0DF") == "←" && symbol("Wingdings", "F0E0") == "→" && symbol("Wingdings", "F0E4") == "↗"
+}

@@ -164,6 +164,8 @@ priv fn symbol(font: str, code: str) -> str {
     let n = hex(code)
     let found = momark.dingbat(name, n)
     if found == 0 && n >= 0xf000 { found = momark.dingbat(name, n - 0xf000) }
+    // Arrows, as Word makes from "-->": few fonts have those of all weights, all have the plain ones.
+    if found >= 0x1f850 && found <= 0x1f887 { let way = (found - 0x1f850) % 8; found = 0x2190 + way + (if way > 3 { 2 } else { 0 }) }
     if found == 0 { "" } else { std.text.from_scalar(found) }
 }
 priv fn hex(code: str) -> u64 {
