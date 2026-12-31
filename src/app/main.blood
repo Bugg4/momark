@@ -3,8 +3,8 @@ namespace momark
 
 pub fn main() -> u8 {
     if std.os.windows() {
-        provide { std.os.Libc, std.sys.Host, pty.PtySys, ui.WindowHost, ui.desktop.DesktopSys } {
-            provide { ui.desktop.Host.Live } {
+        provide { std.os.Libc, std.sys.Host, pty.PtySys, ui.WindowHost, desktop.DesktopSys } {
+            provide { desktop.Host.Live } {
                 let answers = std.sync.Shared.new_mutex<Vec<Vec<str>>>([])
                 provide { Chooser.Desktop(move answers) } { run() }
             }

@@ -104,6 +104,7 @@ document also saves the chapters that were changed.
 | `src/generated` | Icons, words of the interface, hyphenation and old symbol fonts, by `tools/generate.mjs` |
 | `tests/app.mjs` | Keys and clicks on the running program |
 | `testdata/docx` | Word files with what the Electron version makes of them (`tools/docx-samples.mjs`) |
+| `vendor/desktop` | Blood's own package for dialogs and copied files, repaired for Windows |
 | `installer` | The one for Windows, and how it is tried |
 | `demo` | The film that shows the editor, and what makes it |
 | `legacy` | The version before, with Electron |

@@ -77,24 +77,24 @@ priv fn run_quietly(program: str, args: Vec<str>) -> bool needs { std.sys.Proces
 }
 
 /// On Windows, those of the system; they answer at once.
-pub layer Chooser.Desktop(move answers: std.sync.Shared<std.sync.Mutex<Vec<Vec<str>>>>): Chooser needs { ui.desktop.Host } {
+pub layer Chooser.Desktop(move answers: std.sync.Shared<std.sync.Mutex<Vec<Vec<str>>>>): Chooser needs { desktop.Host } {
     fn ask(q: FileQuestion) -> bool {
         let found: Vec<str> = []
         let good = true
         try {
             if q.save {
-                let options = ui.desktop.SaveFileOptions { title: .Some(q.title.clone()), directory: .Some(folder_of(q.start)), default_name: .Some(base_name(q.start)), allowed_extensions: patterns(q.kind) }
-                if ui.desktop.save_file(options)? is .Some(path) { found.push(path.clone()) }
+                let options = desktop.SaveFileOptions { title: .Some(q.title.clone()), directory: .Some(folder_of(q.start)), default_name: .Some(base_name(q.start)), allowed_extensions: patterns(q.kind) }
+                if desktop.save_file(options)? is .Some(path) { found.push(path.clone()) }
             } else {
-                let options = ui.desktop.OpenFileOptions { title: .Some(q.title.clone()), directory: .Some(folder_of(q.start)), allowed_extensions: patterns(q.kind), allows_multiple: q.many }
-                if ui.desktop.open_files(options)? is .Some(paths) { for p in paths { found.push(p.clone()) } }
+                let options = desktop.OpenFileOptions { title: .Some(q.title.clone()), directory: .Some(folder_of(q.start)), allowed_extensions: patterns(q.kind), allows_multiple: q.many }
+                if desktop.open_files(options)? is .Some(paths) { for p in paths { found.push(p.clone()) } }
             }
         } catch { _ => good = false }
         answers.with_mutex() { mut list => list.push(move found) }
         good
     }
     fn answer() -> Option<Vec<str>> { answers.with_mutex() { mut list => (try list.pop()).ok() } }
-    fn open_url(url: str) { let _ = try ui.desktop.open_url(url) }
-    fn show_file(path: str) { let _ = try ui.desktop.reveal_file(path) }
-    fn copied_picture() -> Option<Vec<u8>> { ui.desktop.clipboard_read_png() ?? .None }
+    fn open_url(url: str) { let _ = try desktop.open_url(url) }
+    fn show_file(path: str) { let _ = try desktop.reveal_file(path) }
+    fn copied_picture() -> Option<Vec<u8>> { desktop.clipboard_read_png() ?? .None }
 }

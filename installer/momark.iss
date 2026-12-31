@@ -92,8 +92,10 @@ begin
   begin
     if not RegQueryStringValue(HKCU, Installed + '\' + Keys[I], 'DisplayName', Name) then Continue;
     if not RegQueryStringValue(HKCU, Installed + '\' + Keys[I], 'UninstallString', Command) then Continue;
-    if (Pos('MoMark', Name) <> 1) or (Pos('Uninstall MoMark.exe', Command) = 0) then Continue;
-    Before := Copy(Command, 2, Pos('Uninstall MoMark.exe', Command) + Length('Uninstall MoMark.exe') - 2);
+    if (Pos('MoMark', Name) <> 1) or (Pos('\Uninstall MoMark', Command) = 0) then Continue;
+    { "C:\...\Uninstall MoMark-editor.exe" /currentuser }
+    Before := Copy(Command, 2, Length(Command));
+    Before := Copy(Before, 1, Pos('"', Before) - 1);
     Exec(Before, '/S /currentuser', '', SW_HIDE, ewWaitUntilTerminated, Code);
     { It goes on by itself from another folder. }
     Waited := 0;
