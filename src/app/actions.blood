@@ -245,6 +245,10 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
         .Import => app.when_saved(.Chapters)
         .Picture => app.when_saved(.Picture)
         .Toc => app.tabs[i].editor.insert_block("[toc]", 5, true)
+        .Diagram(n) => {
+            let text = "```mermaid\n${diagram_start(n, app.locale == .It)}\n```"
+            app.tabs[i].editor.insert_block(text, text.len() - 4)
+        }
         .Formula(alone) => if alone { app.tabs[i].editor.insert_block("$$$$\n\n$$$$", 3) } else { app.tabs[i].editor.insert_formula() }
         _ => if !app.editor().source { app.edit(command) }
     }

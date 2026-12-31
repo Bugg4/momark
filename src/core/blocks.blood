@@ -72,6 +72,8 @@ pub struct Block {
     pub fenced: bool = false
     /// It is a formula: between lines with $$, or code whose language is math.
     pub math: bool = false
+    /// It is a diagram, code whose language is mermaid. `math` is true too: it is edited in the same way.
+    pub diagram: bool = false
     /// Of a definition or an import.
     pub label: Span = Span {}
     pub url: Span = Span {}
@@ -321,7 +323,7 @@ priv fn read_line(mut p: Parser, s: str, start: u64, end: u64, hole: Option<u64>
         while run < end && s.byte(run) == b { run += 1 }
         let info = Span { from: skip_blanks(s, run, end), to: content }
         if run - text >= 3 && !(b == '`' && s[run..end].contains("`")) {
-            p.blocks.push(Block { kind: .Code, span: whole, path: p.stack.clone(), info: if info.from > info.to { Span { from: end, to: end } } else { info }, fenced: true, math: info.from < info.to && s[info.from..info.to] == "math" })
+            p.blocks.push(Block { kind: .Code, span: whole, path: p.stack.clone(), info: if info.from > info.to { Span { from: end, to: end } } else { info }, fenced: true, math: info.from < info.to && (s[info.from..info.to] == "math" || s[info.from..info.to] == "mermaid"), diagram: info.from < info.to && s[info.from..info.to] == "mermaid" })
             p.leaf = .Fence { sign: b, count: run - text, indent: space, depth: p.stack.len() }
             return
         }

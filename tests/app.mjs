@@ -125,6 +125,10 @@ const cases = {
     steps: 'wait 60\nkey Ctrl+End\ntype Fine', files: { 'a.md': (found) => found.includes('justify') },
   },
   'a formula of its own, with two dollars and Enter': { steps: 'type $$\nkey Enter\ntype a^2\nkey Enter\ntype +b\nkey Enter Enter Enter\ntype dopo', text: '$$\na^2\n+b\n$$\n\ndopo', loose: true },
+  'a diagram to start from, and its text is changed': {
+    steps: 'type prima\nkey Enter\ndo diagram\nwait 20\ntype \nkey Enter\ntype C --> D\nkey Enter Enter Enter\ntype dopo', loose: true,
+    text: 'prima\n\n```mermaid\nflowchart TD\n    A[Inizio] --> B{Va bene?}\n    B -->|S\xc3\xac| C[Fine]\n    B -->|No| A\nC --> D\n```\n\ndopo',
+  },
   'a formula in the line, from its key, and around what is selected': {
     steps: 'type sia \ndo formula\ntype x^2\nkey Right\ntype  e y\nkey Shift+Left\ndo formula\nkey End\ntype .', text: 'sia $x^2$ e $y$.',
   },

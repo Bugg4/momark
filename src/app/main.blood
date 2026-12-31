@@ -3,21 +3,21 @@ namespace momark
 
 pub fn main() -> u8 {
     if std.os.windows() {
-        provide { std.os.Libc, std.sys.Host, pty.PtySys, ui.WindowHost, desktop.DesktopSys } {
+        provide { std.os.Libc, std.sys.Host, pty.PtySys, ui.WindowHost, mermaid.Engine, desktop.DesktopSys } {
             provide { desktop.Host.Live } {
                 let answers = std.sync.Shared.new_mutex<Vec<Vec<str>>>([])
                 provide { Chooser.Desktop(move answers) } { alone() }
             }
         }
     } else {
-        provide { std.os.Libc, std.sys.Host, pty.PtySys, ui.WindowHost } {
+        provide { std.os.Libc, std.sys.Host, pty.PtySys, ui.WindowHost, mermaid.Engine } {
             provide { Chooser.Linux(data_folder()) } { run(false) }
         }
     }
 }
 
 /// Or the one that already runs gets the files, and comes to the front.
-fn alone() -> u8 needs { std.os.Libc, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, pty.PtySys, Chooser, ui.WindowHost, desktop.DesktopSys } {
+fn alone() -> u8 needs { std.os.Libc, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, pty.PtySys, Chooser, ui.WindowHost, mermaid.Engine, desktop.DesktopSys } {
     let asked = asked_for()
     if asked.fresh || asked.scripted { return run(false) }
     let folder = data_folder()
@@ -47,13 +47,14 @@ priv fn is_dark() -> bool needs { std.sys.Process } {
     output_of("gsettings", ["get", "org.gnome.desktop.interface", "color-scheme"]).contains("dark")
 }
 
-fn run(only: bool) -> u8 needs { std.os.Libc, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, pty.PtySys, Chooser, ui.WindowHost } {
+fn run(only: bool) -> u8 needs { std.os.Libc, std.sys.Stdio, std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Clock, pty.PtySys, Chooser, ui.WindowHost, mermaid.Engine } {
     std.sys.Process.ignore_sigpipe()
     let app = App { folder: data_folder(), now: std.perf.now_ns(), only }
     let _ = try std.sys.Fs.make_dir_all(app.folder)
     app.session = load_session(app.folder)
     app.locale = if app.session.language == "en" { .En } else { .It }
     app.dark = if std.sys.Env.var("MOMARK_DARK") is .Some(v) { v == "1" } else { is_dark() }
+    app.set.dark = app.dark
     let theme: ui.tokens.Theme = if app.dark { .Dark } else { .Light }
     let sh = ui.Window.open(app.width, app.height, "MoMark", theme, ui.SurfaceMode.Standard { min_w_pt: 520.0, min_h_pt: 400.0 })
     if !sh.is_open() {

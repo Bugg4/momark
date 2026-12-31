@@ -1,0 +1,18 @@
+sequenceDiagram
+  autonumber
+  actor Anna
+  participant B as Banca
+  Anna->>+B: Chiede il saldo
+  Note right of B: Controlla<br/>i dati
+  alt dati giusti
+    B-->>Anna: Saldo
+  else sbagliati
+    B--xAnna: Errore
+  end
+  loop ogni ora
+    B->>B: Aggiorna
+  end
+  B-->>-Anna: Fine
+  rect rgb(200, 230, 255)
+  Anna-)B: Ciao
+  end

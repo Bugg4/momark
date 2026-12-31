@@ -20,7 +20,7 @@ const ITEM_INDENT: f32 = 28.0
 const QUOTE_INDENT: f32 = 21.0
 const NOTE_INDENT: f32 = 30.0
 
-pub struct Words { pub contents: str, pub empty: str, pub missing: str, pub loops: str, pub edit: str, pub blank: str, pub unknown: str = "", pub callouts: Vec<str> = [] }
+pub struct Words { pub contents: str, pub empty: str, pub missing: str, pub loops: str, pub edit: str, pub blank: str, pub unknown: str = "", pub undrawn: str = "", pub callouts: Vec<str> = [] }
 
 /// `old` is the page before the last change: blocks that are the same are only moved.
 pub fn compose(mut set: Setter, w: Whole, look: Look, words: Words, move old: Page) -> Page needs { Metrics } {
@@ -158,9 +158,16 @@ pub fn source_of(s: str, b: Block) -> str {
 priv fn lay_math(mut set: Setter, mut out: Laid, p: Part, b: Block, x: f32, width: f32, em: f32, open: bool) -> bool needs { Metrics } {
     let s = source_of(p.text, b)
     if open || is_blank(s) { return false }
+    let place = Span { from: b.lines[0].from, to: b.lines[b.lines.len() - 1].to }
+    if b.diagram {
+        let (d, wrong) = set.diagram(s, width * 17.0 / em)
+        if !wrong.is_empty() { return false }
+        place_diagram(mut out, move d, x, 0.0, width, em, place)
+        return true
+    }
     let (f, wrong) = set.formula(s, true)
     if !wrong.is_empty() { return false }
-    place_formula(mut out, move f, x, 0.0, width, em, Span { from: b.lines[0].from, to: b.lines[b.lines.len() - 1].to })
+    place_formula(mut out, move f, x, 0.0, width, em, place)
     true
 }
 
@@ -187,12 +194,36 @@ priv fn place_formula(mut out: Laid, move f: momark.math.Formula, x: f32, top: f
     out.h = base + down + 6.0
 }
 
+/// As large as the text around it, or smaller if there is no room.
+priv fn place_diagram(mut out: Laid, move d: momark.diagram.Drawing, x: f32, top: f32, width: f32, em: f32, span: Span) {
+    let own = move d
+    let k = std.num.min(em / 17.0, width / own.w)
+    let (w, h) = (own.w * k, own.h * k)
+    let left = x + (width - w) / 2.0
+    let base = top + 8.0 + h
+    let first = out.frags.len()
+    let kind: FragKind = if span.to > span.from { .Math } else { .Label }
+    out.diagrams.push(move own)
+    out.frags.push(Frag { kind, x: left, y: base, w, from: span.from, to: span.to, face: DOC, size: k, height: h, diagram: out.diagrams.len().to_u32() })
+    if kind == .Math { out.lines.push(Line { x: left, y: top, w, h: h + 16.0, base, from: span.from, to: span.to, first, last: out.frags.len() }) }
+    out.h = base + 8.0
+}
+
 /// Below the source of a formula, how it looks; or what is wrong.
-priv fn lay_preview(mut set: Setter, mut out: Laid, s: str, x: f32, width: f32, em: f32, words: Words) needs { Metrics } {
+priv fn lay_preview(mut set: Setter, mut out: Laid, diagram: bool, s: str, x: f32, width: f32, em: f32, words: Words) needs { Metrics } {
     if is_blank(s) { return }
-    let (f, wrong) = set.formula(s, true)
-    if wrong.is_empty() { let top = out.h + 4.0; place_formula(mut out, move f, x, top, width, em, Span {}); return }
-    let text = words.unknown.clone().replace("{what}", wrong).clone()
+    let top = out.h + 4.0
+    let wrong = ""
+    if diagram {
+        let (d, why) = set.diagram(s, width * 17.0 / em)
+        if why.is_empty() { place_diagram(mut out, move d, x, top, width, em, Span {}); return }
+        wrong = shorten(mut set, why, 13.0, UI_REGULAR, width * 0.72)
+    } else {
+        let (f, why) = set.formula(s, true)
+        if why.is_empty() { place_formula(mut out, move f, x, top, width, em, Span {}); return }
+        wrong = move why
+    }
+    let text = (if diagram { words.undrawn.clone() } else { words.unknown.clone() }).replace("{what}", wrong).clone()
     out.frags.push(label(mut set, text, x + 2.0, out.h + base_in(13.0, UI_REGULAR, 26.0), 13.0, UI_REGULAR, .Error))
     out.h += 26.0
 }
@@ -322,7 +353,7 @@ priv fn lay_block(mut set: Setter, w: Whole, step: Step, look: Look, words: Word
             }
             out.h = y + (if is_code { 18.0 } else { 0.0 })
             if is_code { out.shapes.push(Shape { x, y: 0.0, w: width, h: out.h, fill: .Desk, radius: 7.0 }) }
-            if b.math { lay_preview(mut set, mut out, source_of(p.text, b), x, width, em, words) }
+            if b.math { lay_preview(mut set, mut out, b.diagram, source_of(p.text, b), x, width, em, words) }
         }
         .Rule => {
             out.shapes.push(Shape { x, y: 0.0, w: width, h: 2.0, fill: .Line })

@@ -1,0 +1,264 @@
+/// The SVG that Mermaid writes, as marks. It uses few of the things that an SVG can have: these are they.
+namespace momark.diagram
+
+/// The widths of letters for a size of 1, regular and bold: those that Mermaid was given.
+pub struct Letters { pub known: Map<u32, (f32, f32)> = Map.new() }
+
+pub fn Letters.width(l: Letters, text: str, bold: bool) -> f32 {
+    let sum: f32 = 0.0
+    for c in text.chars() { let n: u32 = c; let w = l.known.lookup(n) ?? (0.6, 0.62); sum += if bold { w.1 } else { w.0 } }
+    sum
+}
+
+/// What an element passes to those inside it.
+priv struct Style {
+    // Where points go: x*a + y*c + e, x*b + y*d + f.
+    a: f32 = 1.0, b: f32 = 0.0, c: f32 = 0.0, d: f32 = 1.0, e: f32 = 0.0, f: f32 = 0.0
+    fill: Tint = Tint { rgb: 0, alpha: 1.0 }, stroke: Tint = Tint {}
+    /// How solid they are.
+    fill_solid: f32 = 1.0, stroke_solid: f32 = 1.0
+    width: f32 = 1.0
+    dash: Vec<f32> = []
+    size: f32 = 14.0
+    bold: bool = false, italic: bool = false
+    /// 0 start, 1 middle, 2 end.
+    anchor: u8 = 0
+    baseline: str = ""
+    shadow: bool = false
+}
+
+priv fn Style.at(s: Style, x: f32, y: f32) -> (f32, f32) { (x * s.a + y * s.c + s.e, x * s.b + y * s.d + s.f) }
+priv fn Style.scale(s: Style) -> f32 { std.f32.sqrt(std.f32.abs(s.a * s.d - s.b * s.c)) }
+/// Boxes stay boxes.
+priv fn Style.is_straight(s: Style) -> bool { std.f32.abs(s.b) < 0.001 && std.f32.abs(s.c) < 0.001 && s.a > 0.0 && std.f32.abs(s.a - s.d) < 0.001 }
+
+priv fn Style.then(mut s: Style, a: f32, b: f32, c: f32, d: f32, e: f32, f: f32) {
+    let (a0, b0, c0, d0) = (s.a, s.b, s.c, s.d)
+    s.a = a0 * a + c0 * b
+    s.b = b0 * a + d0 * b
+    s.c = a0 * c + c0 * d
+    s.d = b0 * c + d0 * d
+    s.e = a0 * e + c0 * f + s.e
+    s.f = b0 * e + d0 * f + s.f
+}
+
+priv fn Style.transform(mut s: Style, text: str) {
+    for one in text.split(")") {
+        let at = spot(one, "(")
+        if at == one.len() { continue }
+        let name = one[0..at].clone().replace(",", " ").trim().clone()
+        let n = numbers(one[at + 1..one.len()].clone())
+        if n.is_empty() { continue }
+        match name {
+            "translate" => s.then(1.0, 0.0, 0.0, 1.0, n[0], if n.len() > 1 { n[1] } else { 0.0 })
+            "scale" => s.then(n[0], 0.0, 0.0, if n.len() > 1 { n[1] } else { n[0] }, 0.0, 0.0)
+            "rotate" => {
+                let t = n[0] * 3.14159265 / 180.0
+                let (sin, cos) = (std.f32.sin(t), std.f32.cos(t))
+                let (x, y): (f32, f32) = if n.len() > 2 { (n[1], n[2]) } else { (0.0, 0.0) }
+                s.then(1.0, 0.0, 0.0, 1.0, x, y)
+                s.then(cos, sin, 0.0 - sin, cos, 0.0, 0.0)
+                s.then(1.0, 0.0, 0.0, 1.0, 0.0 - x, 0.0 - y)
+            }
+            "matrix" if n.len() > 5 => s.then(n[0], n[1], n[2], n[3], n[4], n[5])
+            _ => {}
+        }
+    }
+}
+
+priv fn faded(t: Tint, by: f32) -> Tint { Tint { rgb: t.rgb, alpha: t.alpha * by } }
+
+priv struct Reader { tree: momark.docx.Tree, letters: Letters, out: Drawing = Drawing {}, gradients: Map<str, str> = Map.new(), tick: (f32, f32) }
+
+priv fn Reader.color(r: Reader, value: str) -> Tint {
+    // One of its colours is enough.
+    if value.starts_with("url(#") { return read_color(r.gradients.lookup(value[5..value.find(")") ?? value.len()].clone()) ?? "") }
+    read_color(value)
+}
+
+priv fn Reader.set(r: Reader, mut s: Style, name: str, value: str) {
+    let number = (std.num.parse_f64(value.replace("px", "").trim()) ?? -1.0).to_f32()
+    match name {
+        "fill" => s.fill = r.color(value)
+        "stroke" => s.stroke = r.color(value)
+        "stroke-width" => if number >= 0.0 { s.width = number }
+        "stroke-dasharray" => { s.dash = numbers(value); if s.dash.len() % 2 == 1 { let twice = s.dash.clone(); for n in twice { s.dash.push(n) } } }
+        "font-size" => if number > 0.0 { s.size = if value.ends_with("em") { number * s.size } else { number } }
+        "font-weight" => s.bold = value == "bold" || value == "bolder" || number >= 600.0
+        "font-style" => s.italic = value == "italic"
+        "text-anchor" => s.anchor = if value == "middle" { 1 } else if value == "end" { 2 } else { 0 }
+        "dominant-baseline" => s.baseline = value.clone()
+        "opacity" => if number >= 0.0 { s.fill_solid *= number; s.stroke_solid *= number }
+        "fill-opacity" => if number >= 0.0 { s.fill_solid *= number }
+        "stroke-opacity" => if number >= 0.0 { s.stroke_solid *= number }
+        "filter" => s.shadow = value.starts_with("drop-shadow")
+        _ => {}
+    }
+}
+
+priv fn Reader.styled(r: Reader, id: u64, above: Style) -> Style {
+    let s = above.clone()
+    s.shadow = false
+    for x in r.tree.nodes[id].attrs {
+        if x.0 != "style" { r.set(mut s, x.0, x.1); continue }
+        for one in x.1.split(";") { let at = spot(one, ":"); if at < one.len() { r.set(mut s, one[0..at].trim().clone(), one[at + 1..one.len()].trim().clone()) } }
+    }
+    let moves = r.tree.attr(id, "transform")
+    if !moves.is_empty() { s.transform(moves) }
+    s
+}
+
+priv fn Reader.number(r: Reader, id: u64, name: str, otherwise: f32 = 0.0) -> f32 {
+    let value = r.tree.attr(id, name)
+    if value.is_empty() { otherwise } else { (std.num.parse_f64(value.replace("px", "").trim()) ?? otherwise.to_f64()).to_f32() }
+}
+
+/// One line and what is inside it.
+priv fn Reader.add(mut r: Reader, s: Style, line: Line, fills: bool = true) {
+    let points: Vec<(f32, f32)> = [s.at(p.0, p.1) for p in line.points]
+    let mark = Mark { kind: .Path }
+    if fills && s.fill.alpha > 0.0 && points.len() > 2 { mark.fill = s.fill; mark.corners = triangles(points) }
+    if s.shadow && mark.corners.len() > 0 {
+        let k = 3.0 * s.scale()
+        r.out.marks.push(Mark { kind: .Path, fill: Tint { rgb: 0, alpha: 0.06 }, corners: [(p.0 + k, p.1 + k) for p in mark.corners] })
+    }
+    if s.stroke.alpha > 0.0 && s.width > 0.0 {
+        mark.stroke = s.stroke
+        mark.width = s.width * s.scale()
+        if line.closed && points.len() > 1 { let first = points[0]; points.push(first) }
+        if s.dash.len() > 0 {
+            let pattern: Vec<f32> = [n * s.scale() for n in s.dash]
+            mark.points = dash(points, pattern)
+            mark.dashed = true
+        } else if mark.width > 6.0 && !line.closed {
+            // Round ends would stick out: it is something filled.
+            mark.width = 0.0
+            r.out.marks.push(Mark { kind: .Path, fill: s.stroke, corners: ribbon(points, s.width * s.scale()) })
+        } else { mark.points = move points }
+    }
+    if mark.points.len() > 0 || mark.corners.len() > 0 { r.out.marks.push(move mark) }
+}
+
+priv fn Reader.add_box(mut r: Reader, s: Style, x: f32, y: f32, w: f32, h: f32, radius: f32) {
+    if w <= 0.0 || h <= 0.0 { return }
+    let lined = s.stroke.alpha > 0.0 && s.width > 0.0
+    if !s.is_straight() || (lined && s.dash.len() > 0) { r.add(s, round_box(x, y, w, h, radius)); return }
+    let k = s.scale()
+    let at = s.at(x, y)
+    // The line of a box here is inside it, and there half outside.
+    let half: f32 = if lined { s.width * k / 2.0 } else { 0.0 }
+    let mark = Mark { kind: .Box, fill: s.fill, x: at.0 - half, y: at.1 - half, w: w * k + half * 2.0, h: h * k + half * 2.0, radius: if radius > 0.0 { radius * k + half } else { 0.0 } }
+    if s.shadow { r.out.marks.push(Mark { kind: .Box, fill: Tint { rgb: 0, alpha: 0.06 }, x: mark.x + 3.0 * k, y: mark.y + 3.0 * k, w: mark.w, h: mark.h, radius: mark.radius }) }
+    if lined { mark.stroke = s.stroke; mark.width = s.width * k }
+    if s.fill.alpha > 0.0 || lined { r.out.marks.push(move mark) }
+}
+
+/// The pieces of a text that go one after the other: they are in the middle, or at the end, all together.
+priv fn Reader.flush(mut r: Reader, mut pieces: Vec<(Style, str)>, x: f32, y: f32) -> f32 {
+    if pieces.is_empty() { return x }
+    let whole: f32 = 0.0
+    for p in pieces { whole += r.letters.width(p.1, p.0.bold) * p.0.size }
+    let first = pieces[0].0.clone()
+    let at = x - (if first.anchor == 1 { whole / 2.0 } else if first.anchor == 2 { whole } else { 0.0 })
+    let down: f32 = match first.baseline { "hanging" => 0.75, "text-before-edge" | "text-top" => 0.9, "middle" | "central" => 0.33, _ => 0.0 }
+    for p in pieces {
+        let s = p.0
+        let w = r.letters.width(p.1, s.bold) * s.size
+        let to = s.at(at, y + down * s.size)
+        let k = s.scale()
+        let turn = std.f32.atan2(s.b, s.a) * 180.0 / 3.14159265
+        if s.fill.alpha > 0.0 && !p.1.trim().is_empty() {
+            r.out.marks.push(Mark { kind: .Words, fill: s.fill, x: to.0, y: to.1, w: w * k, text: p.1.clone(), size: s.size * k, bold: s.bold, italic: s.italic, turn: if std.f32.abs(turn) < 0.5 { 0.0 } else { turn } })
+        }
+        at += w
+    }
+    pieces.clear()
+    at
+}
+
+priv fn Reader.words(mut r: Reader, id: u64, s: Style, mut pieces: Vec<(Style, str)>, mut x: f32, mut y: f32) {
+    let text = r.tree.nodes[id].text.clone().replace("\n", " ").clone()
+    if r.tree.attr(id, "xml:space") != "preserve" && r.tree.is(id, "text") { text = text.trim().clone() }
+    if !text.is_empty() { pieces.push((s.clone(), move text)) }
+    let kids = r.tree.nodes[id].kids.clone()
+    for k in kids {
+        if !r.tree.is(k, "tspan") { continue }
+        let own = r.styled(k, s)
+        let (to_x, to_y, by) = (r.tree.attr(k, "x"), r.tree.attr(k, "y"), r.tree.attr(k, "dy"))
+        if !to_x.is_empty() || !to_y.is_empty() || !by.is_empty() {
+            let on = r.flush(mut pieces, x, y)
+            x = if to_x.is_empty() { on } else { r.number(k, "x") }
+            if !to_y.is_empty() { y = r.number(k, "y") }
+            if !by.is_empty() { y += if by.ends_with("em") { (std.num.parse_f64(by[0..by.len() - 2]) ?? 0.0).to_f32() * own.size } else { r.number(k, "dy") } }
+        }
+        r.words(k, own, mut pieces, mut x, mut y)
+    }
+}
+
+priv fn Reader.is_tick(r: Reader, id: u64) -> bool { " ${r.tree.attr(r.tree.nodes[id].parent, "class")} ".contains(" tick ") }
+
+/// The dates of a calendar are left out where they would be one on the other.
+priv fn Reader.thin_out(mut r: Reader, from: u64) {
+    for i in from..r.out.marks.len() {
+        let m = r.out.marks[i]
+        if std.f32.abs(m.y - r.tick.1) < 1.0 && m.x < r.tick.0 + 4.0 && m.x + m.w > r.tick.0 - 200.0 { r.out.marks.truncate(from); return }
+        r.tick = (m.x + m.w, m.y)
+    }
+}
+
+priv fn Reader.walk(mut r: Reader, id: u64, above: Style) {
+    let name = r.tree.nodes[id].name.clone()
+    if name == "defs" || name == "title" || name == "desc" || name == "style" || name == "metadata" || name == "clipPath" || name == "marker" { return }
+    let s = r.styled(id, above)
+    // From here colours are as solid as they are shown.
+    let inside = s.clone()
+    s.fill = faded(s.fill, s.fill_solid)
+    s.stroke = faded(s.stroke, s.stroke_solid)
+    match name {
+        "rect" => {
+            let (w, h) = (r.number(id, "width"), r.number(id, "height"))
+            let rx = r.number(id, "rx", r.number(id, "ry"))
+            r.add_box(s, r.number(id, "x"), r.number(id, "y"), w, h, std.num.min(rx, std.num.min(w, h) / 2.0))
+        }
+        "circle" => { let n = r.number(id, "r"); r.add_box(s, r.number(id, "cx") - n, r.number(id, "cy") - n, n * 2.0, n * 2.0, n) }
+        "ellipse" => r.add(s, ellipse(r.number(id, "cx"), r.number(id, "cy"), r.number(id, "rx"), r.number(id, "ry")))
+        "line" => r.add(s, Line { points: [(r.number(id, "x1"), r.number(id, "y1")), (r.number(id, "x2"), r.number(id, "y2"))] }, false)
+        "polyline" | "polygon" => {
+            let n = numbers(r.tree.attr(id, "points"))
+            let line = Line { closed: name == "polygon" }
+            for i in 0..n.len() / 2 { line.points.push((n[i * 2], n[i * 2 + 1])) }
+            r.add(s, line)
+        }
+        "path" => for line in read_path(r.tree.attr(id, "d")) { r.add(s, line) }
+        "text" => {
+            let pieces: Vec<(Style, str)> = []
+            let (x, y) = (r.number(id, "x"), r.number(id, "y"))
+            let by = r.tree.attr(id, "dy")
+            if !by.is_empty() { y += if by.ends_with("em") { (std.num.parse_f64(by[0..by.len() - 2]) ?? 0.0).to_f32() * s.size } else { r.number(id, "dy") } }
+            r.words(id, s, mut pieces, mut x, mut y)
+            let before = r.out.marks.len()
+            let _ = r.flush(mut pieces, x, y)
+            if r.is_tick(id) { r.thin_out(before) }
+        }
+        _ => { let kids = r.tree.nodes[id].kids.clone(); for k in kids { r.walk(k, inside) } }
+    }
+}
+
+/// Nothing if it is not an SVG.
+pub fn read_drawing(svg: str, letters: Letters, font: [u8]) -> Option<Drawing> {
+    let read = try momark.docx.parse(std.bytes.of_str(svg))
+    let .Ok(tree) = move read else { return .None }
+    let top = tree.child(0, "svg")?
+    let view = numbers(tree.attr(top, "viewBox"))
+    if view.len() < 4 || view[2] <= 0.0 || view[3] <= 0.0 { return .None }
+    let gradients: Map<str, str> = Map.new()
+    for name in ["linearGradient", "radialGradient"] { for g in tree.all(top, name) { for stop in tree.all(g, "stop") { gradients.insert(tree.attr(g, "id"), tree.attr(stop, "stop-color")); break } } }
+    let r = Reader { tree: move tree, letters: Letters { known: letters.known.clone() }, gradients: move gradients, tick: (-1000.0, -1000.0) }
+    r.out.w = view[2]
+    r.out.h = view[3]
+    r.walk(top, Style { e: 0.0 - view[0], f: 0.0 - view[1] })
+    let out = move std.mem.replace(mut r.out, Drawing {})
+    draw_turned(mut out, font)
+    out.arrange()
+    .Some(move out)
+}

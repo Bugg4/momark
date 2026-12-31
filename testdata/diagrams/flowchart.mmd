@@ -1,0 +1,15 @@
+flowchart TD
+  A([Inizio]) --> B{È pronto?}
+  B -->|Sì| C[Servi in tavola]
+  B -- No --> D[/Aspetta 5 minuti/]
+  D -.-> B
+  C ==> E((Fine))
+  subgraph cucina [In cucina]
+    D
+    F[(Dispensa)] --o G{{Forno}}
+  end
+  G --x C
+  H>Nota] ~~~ C
+  style C fill:#ffe0b2,stroke:#e65100,color:#4e2600
+  classDef k fill:#e3f2fd,stroke:#1565c0,stroke-dasharray:5 3
+  class F k

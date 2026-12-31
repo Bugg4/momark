@@ -101,7 +101,7 @@ priv fn command_named(name: str, s: DocSettings) -> Command {
         "source" => .ToggleSource, "zen" => .Zen, "settings" => .Settings, "find" => .Find, "terminal" => .Terminal, "link" => .Link, "note" => .NoteAdd, "file" => .OpenMenu(.File), "quotes" => .OpenMenu(.Quote), "quote" => .Callout(.None), "callout" => .Callout(.Warning)
         "save" => .Save, "saveas" => .SaveAs, "export" => .Export, "picture" => .Picture, "import" => .Import, "new" => .NewTab, "close" => .CloseActive, "english" => .Language(.En), "table" => .InsertTable
         "bullets" => .List(0), "numbers" => .List(1), "tasks" => .List(2), "h2" => .Heading(2), "h0" => .Heading(0)
-        "numbering" => .Category(2), "formula" => .Formula(false), "formulas" => .Formula(true), "capitals" => .Set(with_casing(s, 1, .Upper)), "all" => .SelectAll, "justify" => .Set(DocSettings { justify: true, ..s.clone() }), "georgia" => .Set(DocSettings { font: "Liberation Serif", ..s.clone() }), "fonts" => .OpenMenu(.Fonts), "word" => .ImportWord, "showpicture" => .ShowPicture(0), "closewindow" => .CloseWindow
+        "numbering" => .Category(2), "formula" => .Formula(false), "formulas" => .Formula(true), "diagram" => .Diagram(0), "capitals" => .Set(with_casing(s, 1, .Upper)), "all" => .SelectAll, "justify" => .Set(DocSettings { justify: true, ..s.clone() }), "georgia" => .Set(DocSettings { font: "Liberation Serif", ..s.clone() }), "fonts" => .OpenMenu(.Fonts), "word" => .ImportWord, "showpicture" => .ShowPicture(0), "closewindow" => .CloseWindow
         _ => .None
     }
 }

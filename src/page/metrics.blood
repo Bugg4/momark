@@ -1,4 +1,4 @@
-/// How wide text is, in the fonts of the window.
+/// How wide text is, in the fonts of the window; and what else the page is told from outside.
 namespace momark
 
 /// Tests have letters that are all alike.
@@ -8,9 +8,11 @@ pub service Metrics {
     fn heights(size: f32, face: u8) -> (f32, f32)
     /// Of a capital letter; 0 if the font does not say it.
     fn capital(size: f32, face: u8) -> f32
+    /// An SVG, or after a "!" what is wrong: see vendor/mermaid.
+    fn diagram(text: str, letters: str, dark: bool, width: u64) -> str
 }
 
-pub layer Metrics.Live(move window: u64): Metrics needs { ui.WindowHost } {
+pub layer Metrics.Live(move window: u64): Metrics needs { ui.WindowHost, mermaid.Engine } {
     fn width(text: str, size: f32, face: u8) -> f32 {
         ui.WindowHost.measure_text(window, std.bytes.of_str(text), size, face.to_u64(), b"")
     }
@@ -24,12 +26,17 @@ pub layer Metrics.Live(move window: u64): Metrics needs { ui.WindowHost } {
         let _ = ui.WindowHost.font_metrics(window, size, face.to_u64(), mut slots)
         slots[3]
     }
+    fn diagram(text: str, letters: str, dark: bool, width: u64) -> str { mermaid.svg_of(text, letters, dark, width) }
 }
 
 pub layer Metrics.Fixed: Metrics {
     fn width(text: str, size: f32, face: u8) -> f32 { let _ = face; text.char_count().to_f32() * size * 0.5 }
     fn heights(size: f32, face: u8) -> (f32, f32) { let _ = face; (size * 0.8, size * 0.2) }
     fn capital(size: f32, face: u8) -> f32 { let _ = face; size * 0.7 }
+    fn diagram(text: str, letters: str, dark: bool, width: u64) -> str {
+        let _ = letters.len() + width + (if dark { 1 } else { 0 })
+        if text.contains("?") { "!no" } else { "<svg viewBox=\"0 0 100 40\"><rect width=\"100\" height=\"40\"/></svg>" }
+    }
 }
 
 // The first four are of the interface; those of the document change with it.

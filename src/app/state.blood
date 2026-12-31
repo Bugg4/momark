@@ -16,6 +16,8 @@ pub fn Tab.blank(t: Tab) -> bool { t.editor.path.is_empty() && t.editor.document
 pub enum Command {
     /// In the line, or on a line of its own.
     Formula(bool)
+    /// One to start from, of those in `DIAGRAMS`.
+    Diagram(u64)
     CaseLevel(u64)
     NewTab, NewWindow, Open, OpenFile(str), ClearRecent, ImportWord, Reopen
     Save, SaveAs, Export, CloseTab(u64), CloseActive, CloseWindow
@@ -195,7 +197,7 @@ pub fn App.tab(app: App) -> view Tab from { app } { app.tabs[app.active] }
 pub fn App.editor(app: App) -> view Editor from { app } { app.tabs[app.active].editor }
 
 pub fn App.words(app: App) -> Words {
-    Words { contents: app.t(.Toc), empty: app.t(.TocEmpty), missing: app.t(.ChapterMissing), loops: app.t(.ChapterLoop), edit: app.t(.EditChapter), blank: app.t(.ChapterEmpty), unknown: app.t(.FormulaWrong), callouts: [app.t(callout_name(c)) for c in CALLOUTS] }
+    Words { contents: app.t(.Toc), empty: app.t(.TocEmpty), missing: app.t(.ChapterMissing), loops: app.t(.ChapterLoop), edit: app.t(.EditChapter), blank: app.t(.ChapterEmpty), unknown: app.t(.FormulaWrong), undrawn: app.t(.DiagramWrong), callouts: [app.t(callout_name(c)) for c in CALLOUTS] }
 }
 
 pub fn App.name_of(app: App, t: Tab) -> str { if t.editor.path.is_empty() { app.t(.Untitled) } else { base_name(t.editor.path) } }

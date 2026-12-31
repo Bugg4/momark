@@ -241,6 +241,15 @@ pub enum Say {
     NoteFigures
     Formula
     FormulaBlock
+    DiagramOf
+    DiagramFlow
+    DiagramPie
+    DiagramBars
+    DiagramMind
+    DiagramTime
+    DiagramGantt
+    DiagramTalk
+    DiagramWrong
     FormulaWrong
     SettingsHeadings
     CaseLevel
@@ -495,6 +504,15 @@ pub fn say_en(what: Say) -> str {
         .NoteFigures => "lists of figures or tables, left out ({count})"
         .Formula => "Formula"
         .FormulaBlock => "Formula on its own line"
+        .DiagramOf => "Diagram"
+        .DiagramFlow => "Boxes and arrows"
+        .DiagramPie => "Pie chart"
+        .DiagramBars => "Bar chart"
+        .DiagramMind => "Mind map"
+        .DiagramTime => "Timeline"
+        .DiagramGantt => "Calendar of works"
+        .DiagramTalk => "Who says what to whom"
+        .DiagramWrong => "Not clear in this diagram: {what}"
         .FormulaWrong => "Not clear in this formula: {what}"
         .SettingsHeadings => "Headings"
         .CaseLevel => "Capital letters of"
@@ -750,6 +768,15 @@ pub fn say_it(what: Say) -> str {
         .NoteFigures => "elenchi di figure o tabelle, esclusi ({count})"
         .Formula => "Formula"
         .FormulaBlock => "Formula su una riga sua"
+        .DiagramOf => "Diagramma"
+        .DiagramFlow => "Riquadri e frecce"
+        .DiagramPie => "Grafico a torta"
+        .DiagramBars => "Grafico a barre"
+        .DiagramMind => "Mappa mentale"
+        .DiagramTime => "Linea del tempo"
+        .DiagramGantt => "Calendario dei lavori"
+        .DiagramTalk => "Chi dice cosa a chi"
+        .DiagramWrong => "Non chiaro in questo diagramma: {what}"
         .FormulaWrong => "Non chiaro in questa formula: {what}"
         .SettingsHeadings => "Titoli"
         .CaseLevel => "Maiuscole di"

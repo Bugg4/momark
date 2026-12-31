@@ -75,9 +75,11 @@ priv fn set_face(handle: u64, face: u8, file: str, weight: u64) needs { ui.Windo
     let _ = ui.WindowHost.font(handle, face.to_u64(), std.bytes.of_str(file), weight)
 }
 
-pub fn App.load_own_fonts(app: App) needs { std.sys.Process, ui.WindowHost } {
+pub fn App.load_own_fonts(mut app: App) needs { std.sys.Process, std.sys.Fs, ui.WindowHost } {
     let files = files_of(own_family())
     set_face(app.handle, UI_REGULAR, files[0], 0)
+    let read = try std.sys.Fs.read(files[0])
+    if move read is .Ok(bytes) { app.set.own_font = move bytes }
     set_face(app.handle, UI_SEMIBOLD, files[1], 0)
     let mono = files_of(if std.os.windows() { "Consolas" } else { "monospace" })
     set_face(app.handle, MONO, mono[0], 0)

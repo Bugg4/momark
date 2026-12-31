@@ -32,6 +32,74 @@ priv fn put_formula(app: App, mut v: ui.View<Msg>, f: momark.math.Formula, x: f3
     }
 }
 
+priv fn tint(t: momark.diagram.Tint) -> ui.Color { ui.Color.from_rgb(t.rgb, t.alpha) }
+
+/// Its layers one above the other: see `Drawing.arrange`.
+priv fn draw_diagram(app: App, mut v: ui.View<Msg>, key: u64, d: momark.diagram.Drawing, x: f32, y: f32, k: f32) {
+    let (w, h) = (d.w * k, d.h * k)
+    let whole = ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h } }
+    placed(mut v, key, x, y, w, h) { mut v => v.stack("diagram", whole) { mut v =>
+        for layer in 0..d.layers {
+            if layer % 3 == 1 { draw_paths(mut v, d, layer, k); continue }
+            v.stack("layer$layer", whole) { mut v =>
+                for m in d.marks {
+                    if m.layer != layer { continue }
+                    if m.kind == .Box {
+                        let _ = v.paint_rect(ui.PaintRect { at: rect(m.x * k, m.y * k, m.w * k, m.h * k), fill: tint(m.fill), radius: m.radius * k, border_w: if m.width > 0.0 { std.num.max(m.width * k, 0.75) } else { 0.0 }, border_color: tint(m.stroke) })
+                    } else { put_words(app, mut v, m, m.x * k, m.y * k, k) }
+                }
+            }
+        }
+    } }
+}
+
+priv fn put_words(app: App, mut v: ui.View<Msg>, m: momark.diagram.Mark, x: f32, y: f32, k: f32) {
+    let size = m.size * k
+    let face = if m.bold { UI_SEMIBOLD } else { UI_REGULAR }
+    let (up, down) = app.heights_of(size, face)
+    let _ = v.paint_text(m.text, ui.PaintText { at: rect(x, y - up, m.w * k + 40.0, up + down), color: tint(m.fill), font: ui.Font.sized(size, face) })
+}
+
+/// A canvas has room for some lines only: the others go in the next one.
+priv fn draw_paths(mut v: ui.View<Msg>, d: momark.diagram.Drawing, layer: u64, k: f32) {
+    let (mark, from): (u64, u64) = (0, 0)
+    let sheet: u64 = 0
+    while mark < d.marks.len() {
+        let (next, next_from) = (mark, from)
+        v.canvas("paths$layer-$sheet", ui.Size { w: d.w * k, h: d.h * k }) { mut c, _ =>
+            let (lines, corners): (u64, u64) = (0, 0)
+            while next < d.marks.len() {
+                let m = d.marks[next]
+                if m.layer != layer { next += 1; continue }
+                let threes = m.corners.len() / 3
+                // `next_from` counts triangles, then lines.
+                while next_from < threes && corners < ui.canvas.CTX_TRIS {
+                    let (a, b, z) = (m.corners[next_from * 3], m.corners[next_from * 3 + 1], m.corners[next_from * 3 + 2])
+                    c.tri_solid(ui.canvas.Pt.new(a.0 * k, a.1 * k), ui.canvas.Pt.new(b.0 * k, b.1 * k), ui.canvas.Pt.new(z.0 * k, z.1 * k), tint(m.fill), 0u32)
+                    corners += 1
+                    next_from += 1
+                }
+                if next_from < threes { break }
+                let by: u64 = if m.dashed { 2 } else { 1 }
+                let count = if m.points.len() < 2 { 0 } else if m.dashed { m.points.len() / 2 } else { m.points.len() - 1 }
+                let st = ui.canvas.StrokeStyle { width: std.num.max(m.width * k, 0.75), ink: tint(m.stroke), caps: if m.dashed { 0u32 } else { ui.CAP_ROUND } }
+                while next_from < threes + count && lines < ui.canvas.CTX_STROKES {
+                    let i = (next_from - threes) * by
+                    c.line(ui.canvas.Pt.new(m.points[i].0 * k, m.points[i].1 * k), ui.canvas.Pt.new(m.points[i + 1].0 * k, m.points[i + 1].1 * k), st)
+                    lines += 1
+                    next_from += 1
+                }
+                if next_from < threes + count { break }
+                next += 1
+                next_from = 0
+            }
+        }
+        mark = next
+        from = next_from
+        sheet += 1
+    }
+}
+
 /// Known for each face after the window has opened.
 pub fn App.heights_of(app: App, size: f32, face: u8) -> (f32, f32) {
     let k = (face - UI_REGULAR).to_u64()
@@ -72,6 +140,7 @@ pub fn draw_page(app: App, mut v: ui.View<Msg>) {
                 placed(mut v, i + 4000000, left + l.frags[0].x - l.frags[0].size * 1.45, up + l.y + (l.h - size) / 2.0, size, size) { mut v => show_icon(app, mut v, kind.icon(), kind.ink(), size) }
             }
             for k in 0..l.frags.len() { if l.frags[k].kind == .Image { draw_picture(app, mut v, i, k, left + l.frags[k].x, up + l.y + l.frags[k].y) } }
+            for f in l.frags { if f.diagram > 0 && f.diagram.to_u64() <= l.diagrams.len() { draw_diagram(app, mut v, i + 5000000000, l.diagrams[f.diagram.to_u64() - 1], left + f.x, up + l.y + f.y - f.height, f.size) } }
         }
         if !app.zen && e.table_block() is .Some(block) { draw_table_tools(app, mut v, block, w, h) }
         if app.drop_line is .Some(at) { placed(mut v, 2, at.x, at.y, at.w, at.h) { mut v => v.rect("line", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style: v.style(ui.Style { bg: .Some(app.ink(.Accent)), radius: 1.5 }) }) } }

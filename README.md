@@ -67,6 +67,8 @@ headings (`upper`, `lower`, `sentence`, `title`, for each level) are only shown,
 - A picture is resized from its corner, which writes `<img … width="300">`: Markdown has no sizes.
 - Formulas of TeX, as on GitHub: `$x^2$` in the text (Ctrl+M), and between lines with `$$`, or in a block of code
   whose language is `math`, on their own (Ctrl+Shift+M). The source shows while the cursor is in one.
+- Diagrams: a block of code whose language is `mermaid`. All those of [Mermaid](https://mermaid.js.org), which is in the
+  program; some to start from are in the command bar (Ctrl+Space). `examples/novita.md` has many.
 - Notes, underline (`<ins>`), callouts as on GitHub (`> [!NOTE]`), and tables that scroll sideways or wrap
   (`<!-- momark: fit table -->`).
 - A Word document (`.docx`) that is opened becomes a Markdown copy, with its pictures in `images/`.
@@ -92,6 +94,7 @@ It needs Blood 0.0.28, a later version may not build this without changes, and N
 `tools/update.sh latest` takes again what comes from other projects: the icons of Lucide, hyphenation, and of KaTeX
 the signs, macros, measures and fonts, with the sizes that it gives to the formulas in `testdata/math.txt`. The tests
 then compare them with ours: the layout in `src/math` is written by hand, and a difference says what changed there.
+Mermaid is taken whole. QuickJS is a release of its own: `quickjs-amalgam.zip`, unpacked in `vendor/mermaid`.
 
 ### Release a version
 
@@ -121,6 +124,8 @@ document also saves the chapters that were changed.
 | `src/generated` | Icons, words of the interface, hyphenation and old symbol fonts, by `tools/generate.mjs`; `tools/update.sh` takes newer ones |
 | `tests/app.mjs` | Keys and clicks on the running program |
 | `testdata/docx` | Word files with what the Electron version makes of them (`tools/docx-samples.mjs`) |
+| `src/diagram` | Diagrams: the SVG that Mermaid makes, drawn by the window |
+| `vendor/mermaid` | Mermaid itself, in [QuickJS](https://github.com/quickjs-ng/quickjs): no files, no network, little time |
 | `vendor/desktop` | Blood's own package for dialogs and copied files, repaired for Windows |
 | `installer` | The one for Windows, and how it is tried |
 | `demo` | The film that shows the editor, and what makes it |

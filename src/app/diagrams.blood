@@ -1,0 +1,17 @@
+/// Diagrams to start from. All the others of Mermaid can be written too.
+namespace momark
+
+pub const DIAGRAMS: [Say; 7] = [.DiagramFlow, .DiagramPie, .DiagramBars, .DiagramMind, .DiagramTime, .DiagramGantt, .DiagramTalk]
+
+pub fn diagram_start(n: u64, italian: bool) -> str {
+    let both = match DIAGRAMS[std.num.min(n, DIAGRAMS.len() - 1)] {
+        .DiagramPie => ("pie title Spese\n    \"Casa\" : 50\n    \"Cibo\" : 30\n    \"Altro\" : 20", "pie title Expenses\n    \"House\" : 50\n    \"Food\" : 30\n    \"Other\" : 20")
+        .DiagramBars => ("xychart-beta\n    title \"Visite\"\n    x-axis [gennaio, febbraio, marzo]\n    y-axis \"Persone\" 0 --> 100\n    bar [40, 65, 90]", "xychart-beta\n    title \"Visits\"\n    x-axis [January, February, March]\n    y-axis \"People\" 0 --> 100\n    bar [40, 65, 90]")
+        .DiagramMind => ("mindmap\n    root((Idea))\n        Primo ramo\n            Foglia\n        Secondo ramo", "mindmap\n    root((Idea))\n        First branch\n            Leaf\n        Second branch")
+        .DiagramTime => ("timeline\n    title Storia\n    1492 : Scoperta dell'America\n    1861 : Unità d'Italia\n    1946 : Repubblica", "timeline\n    title History\n    1492 : Discovery of America\n    1789 : French Revolution\n    1969 : First steps on the Moon")
+        .DiagramGantt => ("gantt\n    title Lavori\n    dateFormat YYYY-MM-DD\n    axisFormat %d/%m\n    section Casa\n    Tetto : a, 2026-03-02, 10d\n    Pittura : after a, 6d", "gantt\n    title Works\n    dateFormat YYYY-MM-DD\n    axisFormat %d/%m\n    section House\n    Roof : a, 2026-03-02, 10d\n    Painting : after a, 6d")
+        .DiagramTalk => ("sequenceDiagram\n    Anna->>Luca: Ci sei?\n    Luca-->>Anna: Arrivo!", "sequenceDiagram\n    Anna->>Luke: Are you there?\n    Luke-->>Anna: Coming!")
+        _ => ("flowchart TD\n    A[Inizio] --> B{Va bene?}\n    B -->|Sì| C[Fine]\n    B -->|No| A", "flowchart TD\n    A[Start] --> B{Is it good?}\n    B -->|Yes| C[End]\n    B -->|No| A")
+    }
+    if italian { both.0.clone() } else { both.1.clone() }
+}

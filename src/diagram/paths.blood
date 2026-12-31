@@ -1,0 +1,253 @@
+/// Curves become short lines, and what is inside a line becomes triangles.
+namespace momark.diagram
+
+priv struct Pen { s: str, at: u64 = 0 }
+
+priv fn Pen.skip(mut p: Pen) { while p.at < p.s.len() && (p.s.byte(p.at) <= ' ' || p.s.byte(p.at) == ',') { p.at += 1 } }
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+
+/// The next number, if there is one here.
+priv fn Pen.number(mut p: Pen) -> Option<f32> {
+    p.skip()
+    let from = p.at
+    let i = p.at
+    let n = p.s.len()
+    if i < n && (p.s.byte(i) == '-' || p.s.byte(i) == '+') { i += 1 }
+    let digits = i
+    while i < n && is_digit(p.s.byte(i)) { i += 1 }
+    if i < n && p.s.byte(i) == '.' { i += 1; while i < n && is_digit(p.s.byte(i)) { i += 1 } }
+    if i == digits { return .None }
+    if i + 1 < n && (p.s.byte(i) == 'e' || p.s.byte(i) == 'E') && (is_digit(p.s.byte(i + 1)) || p.s.byte(i + 1) == '-') { i += 2; while i < n && is_digit(p.s.byte(i)) { i += 1 } }
+    p.at = i
+    .Some((std.num.parse_f64(p.s[from..i]) ?? 0.0).to_f32())
+}
+/// 0 or 1: they can be written one after the other.
+priv fn Pen.flag(mut p: Pen) -> bool { p.skip(); p.at += 1; p.at <= p.s.len() && p.s.byte(p.at - 1) == '1' }
+
+pub fn numbers(s: str) -> Vec<f32> {
+    let out: Vec<f32> = []
+    let p = Pen { s: s.clone() }
+    while p.number() is .Some(n) { out.push(n) }
+    out
+}
+
+pub struct Line { pub points: Vec<(f32, f32)> = [], pub closed: bool = false }
+
+priv fn add_cubic(mut out: Vec<(f32, f32)>, a: (f32, f32), b: (f32, f32), c: (f32, f32), d: (f32, f32)) {
+    let far = std.f32.hypot(b.0 - a.0, b.1 - a.1) + std.f32.hypot(c.0 - b.0, c.1 - b.1) + std.f32.hypot(d.0 - c.0, d.1 - c.1)
+    let n = std.num.clamp((far / 4.0).to_u64(), 4, 48)
+    for i in 1..n + 1 {
+        let t = i.to_f32() / n.to_f32()
+        let u = 1.0 - t
+        let (k0, k1, k2, k3) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t)
+        out.push((a.0 * k0 + b.0 * k1 + c.0 * k2 + d.0 * k3, a.1 * k0 + b.1 * k1 + c.1 * k2 + d.1 * k3))
+    }
+}
+
+/// An arc as SVG has it, from its two ends (appendix B.2.4 of the standard).
+priv fn add_arc(mut out: Vec<(f32, f32)>, a: (f32, f32), size_x: f32, size_y: f32, turn: f32, large: bool, sweep: bool, z: (f32, f32)) {
+    let (rx, ry) = (std.f32.abs(size_x), std.f32.abs(size_y))
+    if rx < 0.001 || ry < 0.001 || (a.0 == z.0 && a.1 == z.1) { out.push(z); return }
+    let phi = turn * 3.14159265 / 180.0
+    let (sin, cos) = (std.f32.sin(phi), std.f32.cos(phi))
+    let (dx, dy) = ((a.0 - z.0) / 2.0, (a.1 - z.1) / 2.0)
+    let (x1, y1) = (cos * dx + sin * dy, cos * dy - sin * dx)
+    let over = x1 * x1 / (rx * rx) + y1 * y1 / (ry * ry)
+    if over > 1.0 { let k = std.f32.sqrt(over); rx *= k; ry *= k }
+    let below = rx * rx * y1 * y1 + ry * ry * x1 * x1
+    let k = std.f32.sqrt(std.num.max(0.0, rx * rx * ry * ry - below) / std.num.max(below, 0.000001)) * (if large == sweep { -1.0 } else { 1.0 })
+    let (cx1, cy1) = (k * rx * y1 / ry, 0.0 - k * ry * x1 / rx)
+    let (cx, cy) = (cos * cx1 - sin * cy1 + (a.0 + z.0) / 2.0, sin * cx1 + cos * cy1 + (a.1 + z.1) / 2.0)
+    let from = std.f32.atan2((y1 - cy1) / ry, (x1 - cx1) / rx)
+    let to = std.f32.atan2((0.0 - y1 - cy1) / ry, (0.0 - x1 - cx1) / rx)
+    let whole: f32 = 6.2831853
+    let by = to - from
+    if sweep && by < 0.0 { by += whole }
+    if !sweep && by > 0.0 { by -= whole }
+    let n = std.num.clamp((std.f32.abs(by) * std.num.max(rx, ry) / 1.5).to_u64(), 6, 96)
+    for i in 1..n {
+        let t = from + by * i.to_f32() / n.to_f32()
+        let (x, y) = (rx * std.f32.cos(t), ry * std.f32.sin(t))
+        out.push((cos * x - sin * y + cx, sin * x + cos * y + cy))
+    }
+    out.push(z)
+}
+
+/// The lines of the `d` of a path.
+pub fn read_path(d: str) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let p = Pen { s: d.clone() }
+    let line = Line {}
+    let (now, start): ((f32, f32), (f32, f32)) = ((0.0, 0.0), (0.0, 0.0))
+    // The last control point, for the curves that go on from it.
+    let hand: (f32, f32) = (0.0, 0.0)
+    let last: u8 = 0
+    let sign: u8 = 0
+    while true {
+        p.skip()
+        if p.at >= p.s.len() { break }
+        let b = p.s.byte(p.at)
+        if (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') { sign = b; p.at += 1 } else if sign == 0 || sign == 'z' || sign == 'Z' { break }
+        let near = sign >= 'a'
+        let what = std.text.ascii_lower(sign)
+        let (ox, oy) = if near { now } else { (0.0f32, 0.0f32) }
+        if what == 'z' {
+            if line.points.len() > 1 { line.closed = true; out.push(line_of(line)) }
+            line = Line { points: [start] }
+            now = start
+            last = what
+            continue
+        }
+        if what == 'a' {
+            let .Some(rx) = p.number() else { break }
+            let ry = p.number() ?? rx
+            let turn = p.number() ?? 0.0
+            let large = p.flag()
+            let sweep = p.flag()
+            let to = (ox + (p.number() ?? 0.0), oy + (p.number() ?? 0.0))
+            add_arc(mut line.points, now, rx, ry, turn, large, sweep, to)
+            now = to
+            last = what
+            continue
+        }
+        let count: u64 = match what { 'h' | 'v' => 1, 'm' | 'l' | 't' => 2, 's' | 'q' => 4, 'c' => 6, _ => 0 }
+        if count == 0 { break }
+        let n: [f32; 6] = [0.0; 6]
+        let good = true
+        for i in 0..count { if p.number() is .Some(x) { n[i] = x } else { good = false } }
+        if !good { break }
+        let to = match what {
+            'h' => (ox + n[0], now.1)
+            'v' => (now.0, oy + n[0])
+            _ => (ox + n[count - 2], oy + n[count - 1])
+        }
+        // Where the hand would go on by itself.
+        let on = (2.0 * now.0 - hand.0, 2.0 * now.1 - hand.1)
+        match what {
+            'm' => {
+                if line.points.len() > 1 { out.push(line_of(line)) }
+                line = Line { points: [to] }
+                start = to
+                sign = if near { 'l' } else { 'L' }
+            }
+            'c' | 's' => {
+                let one = if what == 'c' { (ox + n[0], oy + n[1]) } else if last == 'c' || last == 's' { on } else { now }
+                let two = (ox + n[count - 4], oy + n[count - 3])
+                add_cubic(mut line.points, now, one, two, to)
+                hand = two
+            }
+            'q' | 't' => {
+                let one = if what == 'q' { (ox + n[0], oy + n[1]) } else if last == 'q' || last == 't' { on } else { now }
+                add_cubic(mut line.points, now, (now.0 + (one.0 - now.0) * 2.0 / 3.0, now.1 + (one.1 - now.1) * 2.0 / 3.0), (to.0 + (one.0 - to.0) * 2.0 / 3.0, to.1 + (one.1 - to.1) * 2.0 / 3.0), to)
+                hand = one
+            }
+            _ => line.points.push(to)
+        }
+        now = to
+        last = what
+    }
+    if line.points.len() > 1 { out.push(move line) }
+    out
+}
+priv fn line_of(l: Line) -> Line { Line { points: l.points.clone(), closed: l.closed } }
+
+pub fn ellipse(cx: f32, cy: f32, rx: f32, ry: f32) -> Line {
+    let out = Line { closed: true, points: [(cx + rx, cy)] }
+    add_arc(mut out.points, (cx + rx, cy), rx, ry, 0.0, false, true, (cx - rx, cy))
+    add_arc(mut out.points, (cx - rx, cy), rx, ry, 0.0, false, true, (cx + rx, cy))
+    out
+}
+
+pub fn round_box(x: f32, y: f32, w: f32, h: f32, r: f32) -> Line {
+    if r < 0.1 { return Line { closed: true, points: [(x, y), (x + w, y), (x + w, y + h), (x, y + h)] } }
+    let out = Line { closed: true, points: [(x + r, y), (x + w - r, y)] }
+    add_arc(mut out.points, (x + w - r, y), r, r, 0.0, false, true, (x + w, y + r))
+    out.points.push((x + w, y + h - r))
+    add_arc(mut out.points, (x + w, y + h - r), r, r, 0.0, false, true, (x + w - r, y + h))
+    out.points.push((x + r, y + h))
+    add_arc(mut out.points, (x + r, y + h), r, r, 0.0, false, true, (x, y + h - r))
+    out.points.push((x, y + r))
+    add_arc(mut out.points, (x, y + r), r, r, 0.0, false, true, (x + r, y))
+    out
+}
+
+/// The pieces of a dashed line, two points each.
+pub fn dash(points: Vec<(f32, f32)>, pattern: Vec<f32>) -> Vec<(f32, f32)> {
+    let out: Vec<(f32, f32)> = []
+    let sum: f32 = 0.0
+    for n in pattern { sum += n }
+    if sum < 0.2 || points.len() < 2 { return out }
+    let i: u64 = 0
+    let left = pattern[0]
+    let on = true
+    for k in 1..points.len() {
+        let (a, b) = (points[k - 1], points[k])
+        let far = std.f32.hypot(b.0 - a.0, b.1 - a.1)
+        let at: f32 = 0.0
+        while at < far && out.len() < 6000 {
+            let to = std.num.min(far, at + left)
+            if on { out.push((a.0 + (b.0 - a.0) * at / far, a.1 + (b.1 - a.1) * at / far)); out.push((a.0 + (b.0 - a.0) * to / far, a.1 + (b.1 - a.1) * to / far)) }
+            left -= to - at
+            at = to
+            if left <= 0.001 { i = (i + 1) % pattern.len(); left = std.num.max(pattern[i], 0.01); on = !on }
+        }
+    }
+    out
+}
+
+/// A wide line, as triangles.
+pub fn ribbon(points: Vec<(f32, f32)>, width: f32) -> Vec<(f32, f32)> {
+    let sides: Vec<((f32, f32), (f32, f32))> = []
+    let n = points.len()
+    for i in 0..n {
+        let (a, b) = (points[if i == 0 { 0 } else { i - 1 }], points[std.num.min(i + 1, n - 1)])
+        let far = std.num.max(std.f32.hypot(b.0 - a.0, b.1 - a.1), 0.0001)
+        let (x, y) = ((a.1 - b.1) / far * width / 2.0, (b.0 - a.0) / far * width / 2.0)
+        let p = points[i]
+        sides.push(((p.0 + x, p.1 + y), (p.0 - x, p.1 - y)))
+    }
+    let out: Vec<(f32, f32)> = []
+    for i in 1..sides.len() {
+        let (a, b) = (sides[i - 1], sides[i])
+        for p in [a.0, a.1, b.0, b.0, a.1, b.1] { out.push(p) }
+    }
+    out
+}
+
+pub fn area_of(points: Vec<(f32, f32)>) -> f32 {
+    let area: f32 = 0.0
+    for i in 0..points.len() { let (a, b) = (points[i], points[(i + 1) % points.len()]); area += a.0 * b.1 - b.0 * a.1 }
+    area
+}
+
+priv fn cross(a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 { (b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0) }
+
+/// Cut the corners one by one, those with nothing inside.
+pub fn triangles(points: Vec<(f32, f32)>) -> Vec<(f32, f32)> {
+    let out: Vec<(f32, f32)> = []
+    let left: Vec<(f32, f32)> = []
+    for p in points { if left.is_empty() || std.f32.abs(left[left.len() - 1].0 - p.0) + std.f32.abs(left[left.len() - 1].1 - p.1) > 0.01 { left.push(p) } }
+    while left.len() > 1 && std.f32.abs(left[left.len() - 1].0 - left[0].0) + std.f32.abs(left[left.len() - 1].1 - left[0].1) <= 0.01 { let _ = try left.pop() }
+    let way: f32 = if area_of(left) < 0.0 { -1.0 } else { 1.0 }
+    while left.len() > 3 {
+        let n = left.len()
+        let cut: Option<u64> = .None
+        for i in 0..n {
+            let (a, b, c) = (left[(i + n - 1) % n], left[i], left[(i + 1) % n])
+            let turn = cross(a, b, c) * way
+            if turn < 0.0 { continue }
+            let free = true
+            if turn > 0.0001 { for k in 0..n {
+                if k == i || k == (i + 1) % n || k == (i + n - 1) % n { continue }
+                let p = left[k]
+                if cross(a, b, p) * way > 0.0 && cross(b, c, p) * way > 0.0 && cross(c, a, p) * way > 0.0 { free = false; break }
+            } }
+            if free { cut = .Some(i); if turn > 0.0001 { out.push(a); out.push(b); out.push(c) }; break }
+        }
+        // It crosses itself: what is left is not drawn.
+        let .Some(i) = cut else { return out }
+        let _ = try left.remove(i)
+    }
+    if left.len() == 3 { for p in left { out.push(p) } }
+    out
+}

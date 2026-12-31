@@ -1,0 +1,12 @@
+stateDiagram-v2
+  [*] --> Fermo
+  Fermo --> Corsa : via
+  state Corsa {
+    [*] --> Piano
+    Piano --> Forte
+  }
+  Corsa --> [*]
+  state scelta <<choice>>
+  Fermo --> scelta
+  scelta --> Corsa : sì
+  note right of Fermo : riposa

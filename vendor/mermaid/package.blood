@@ -1,0 +1,13 @@
+/// Mermaid, the real one, in QuickJS: the text of a diagram becomes an SVG. `tools/update.sh` makes
+/// `mermaid.js.inc`; `quickjs-amalgam.c` and `quickjs.h` are those of a release of QuickJS-ng.
+Package {
+    name: "mermaid"
+    src: "."
+    caps: []
+    deps: []
+    ffi: Ffi {
+        symbols: ["momark_diagram_*"]
+        common: Link { c_sources: ["engine.c", "quickjs-amalgam.c"], include_dirs: ["."], c_flags: ["-O2", "-w", "-D_GNU_SOURCE"] }
+        linux: Link { libs: ["m"], ld_flags: ["-pthread"] }
+    }
+}

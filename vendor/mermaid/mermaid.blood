@@ -1,0 +1,18 @@
+/// The text of a diagram becomes an SVG.
+namespace mermaid
+
+pub extern service Engine {
+    fn draw(text: [u8]) -> u64 = "momark_diagram_draw"
+    fn take(mut out: [u8]) = "momark_diagram_take"
+}
+
+/// `dark` is for the colours, `width` for the kinds that fill the page. `letters` has the widths of the letters in the
+/// font it will be shown with: "code regular bold", all on one line. What is wrong comes back after a "!"; it is empty
+/// if there was no time or memory.
+pub fn svg_of(text: str, letters: str, dark: bool, width: u64) -> str needs { Engine } {
+    let whole = "${if dark { "1" } else { "0" }} $width\n$letters\n$text"
+    let len = Engine.draw(std.bytes.of_str(whole))
+    let out: Vec<u8> = Vec.zeroed_u8(len)
+    Engine.take(mut out)
+    std.text.from_utf8_lossy(out)
+}

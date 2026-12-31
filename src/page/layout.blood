@@ -54,6 +54,8 @@ pub struct Frag {
     pub action: Action = .None
     /// Of a formula of the block, plus one.
     pub formula: u32 = 0
+    /// Of a diagram of the block, plus one.
+    pub diagram: u32 = 0
 }
 
 /// A line of text. Its places in the source go from `from` to `to`.
@@ -79,6 +81,7 @@ pub struct Laid {
     pub lines: Vec<Line> = []
     pub shapes: Vec<Shape> = []
     pub formulas: Vec<momark.math.Formula> = []
+    pub diagrams: Vec<momark.diagram.Drawing> = []
     /// Of a table that is wider than the page.
     pub wide: f32 = 0.0
     pub key: u64 = 0
@@ -128,6 +131,29 @@ pub struct Setter {
     pub math: momark.math.Tables = momark.math.Tables {}
     /// The formula that the cursor is in, and its file: its source is shown.
     pub open: Option<(u64, Span)> = .None
+    /// The colours of diagrams are chosen when they are made.
+    pub dark: bool = false
+    /// The file of the font of the program, for the words that are not straight.
+    pub own_font: Vec<u8> = []
+}
+
+/// A diagram ready to be drawn, or what is wrong in it.
+pub fn Setter.diagram(mut set: Setter, s: str, width: f32) -> (momark.diagram.Drawing, str) needs { Metrics } {
+    // The letters that are in it, and those that Mermaid could add: numbers, dates.
+    let letters = momark.diagram.Letters {}
+    let told = ""
+    let all = "$s ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,:;-+/%()[]«»<>|#~*\"'"
+    for c in all.chars() {
+        let n: u32 = c
+        if n < 32 || letters.known.contains(n) { continue }
+        let one = std.text.from_scalar(n)
+        let (thin, bold) = (set.fonts.width(one, 100.0, UI_REGULAR) / 100.0, set.fonts.width(one, 100.0, UI_SEMIBOLD) / 100.0)
+        letters.known.insert(n, (thin, bold))
+        told.push("$n $thin $bold ")
+    }
+    let made = Metrics.diagram(s, told, set.dark, std.num.max(width, 200.0).to_u64())
+    if made.starts_with("!") { return (momark.diagram.Drawing {}, made[1..made.find("\n") ?? made.len()].clone()) }
+    if momark.diagram.read_drawing(made, letters, set.own_font) is .Some(d) { (move d, "") } else { (momark.diagram.Drawing {}, "?") }
 }
 
 /// How large the letters of formulas are, to look like those around: their fonts are small.

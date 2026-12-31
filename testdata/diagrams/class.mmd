@@ -1,0 +1,14 @@
+classDiagram
+  direction LR
+  class Animale {
+    <<abstract>>
+    +String nome
+    -int eta
+    +verso() String
+  }
+  Animale <|-- Gatto
+  Animale <|-- Cane : estende
+  Cane "1" *-- "4" Zampa
+  Cane ..> Cibo
+  Gatto o-- Padrone
+  note for Gatto "Dorme molto"

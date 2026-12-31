@@ -1,0 +1,95 @@
+/// Words that are not straight: the window cannot turn letters, so they are drawn as what is inside their lines, from
+/// the file of the font.
+namespace momark.diagram
+
+/// Gathers the lines of a letter, from its own measures to where it goes.
+struct Outline { lines: Vec<Vec<(f32, f32)>> = [], now: (f32, f32), x: f32, y: f32, k: f32, sin: f32, cos: f32 }
+
+priv fn Outline.place(o: Outline, x: f32, y: f32) -> (f32, f32) { (o.x + x * o.k * o.cos + y * o.k * o.sin, o.y + x * o.k * o.sin - y * o.k * o.cos) }
+impl text.font.OutlineSink for Outline {
+    fn move_to(mut o: Outline, x: f32, y: f32) { o.lines.push([o.place(x, y)]); o.now = (x, y) }
+    fn line_to(mut o: Outline, x: f32, y: f32) { o.add(x, y) }
+    fn quad_to(mut o: Outline, cx: f32, cy: f32, x: f32, y: f32) {
+        let from = o.now
+        for i in 1..5u64 { let t = i.to_f32() / 4.0; let u = 1.0 - t; o.add(from.0 * u * u + cx * 2.0 * u * t + x * t * t, from.1 * u * u + cy * 2.0 * u * t + y * t * t) }
+    }
+    fn cubic_to(mut o: Outline, c1x: f32, c1y: f32, c2x: f32, c2y: f32, x: f32, y: f32) {
+        let from = o.now
+        for i in 1..7u64 {
+            let t = i.to_f32() / 6.0
+            let u = 1.0 - t
+            let (a, b, c, d) = (u * u * u, 3.0 * u * u * t, 3.0 * u * t * t, t * t * t)
+            o.add(from.0 * a + c1x * b + c2x * c + x * d, from.1 * a + c1y * b + c2y * c + y * d)
+        }
+    }
+    fn close(mut o: Outline) { let _ = o.now }
+}
+priv fn Outline.add(mut o: Outline, x: f32, y: f32) {
+    if o.lines.len() == 0 { return }
+    let p = o.place(x, y)
+    let last = o.lines.len() - 1
+    o.lines[last].push(p)
+    o.now = (x, y)
+}
+
+priv fn is_inside(p: (f32, f32), line: Vec<(f32, f32)>) -> bool {
+    let inside = false
+    for i in 0..line.len() {
+        let (a, b) = (line[i], line[(i + 1) % line.len()])
+        if (a.1 > p.1) != (b.1 > p.1) && p.0 < (b.0 - a.0) * (p.1 - a.1) / (b.1 - a.1) + a.0 { inside = !inside }
+    }
+    inside
+}
+
+/// Holes are joined to what they are in by a cut, where the two are nearest.
+priv fn fill_letter(lines: Vec<Vec<(f32, f32)>>, mut out: Vec<(f32, f32)>) {
+    let most: f32 = 0.0
+    for line in lines { let a = area_of(line); if std.f32.abs(a) > std.f32.abs(most) { most = a } }
+    for line in lines {
+        if area_of(line) * most <= 0.0 { continue }
+        let whole = line.clone()
+        for hole in lines {
+            if hole.is_empty() || area_of(hole) * most >= 0.0 || !is_inside(hole[0], line) { continue }
+            let (i, k): (u64, u64) = (0, 0)
+            let least: f32 = 1000000000.0
+            for n in 0..whole.len() { for m in 0..hole.len() {
+                let far = std.f32.hypot(whole[n].0 - hole[m].0, whole[n].1 - hole[m].1)
+                if far < least { least = far; i = n; k = m }
+            } }
+            let joined: Vec<(f32, f32)> = []
+            for n in 0..i + 1 { joined.push(whole[n]) }
+            for m in 0..hole.len() + 1 { joined.push(hole[(k + m) % hole.len()]) }
+            for n in i..whole.len() { joined.push(whole[n]) }
+            whole = move joined
+        }
+        for p in triangles(whole) { out.push(p) }
+    }
+}
+
+/// Those that cannot be drawn so stay straight.
+pub fn draw_turned(mut d: Drawing, font: [u8]) {
+    let any = false
+    for m in d.marks { if m.turn != 0.0 { any = true } }
+    if !any { return }
+    let read = try text.font.Face.from_bytes(font)
+    let .Ok(face) = move read else { for m in mut d.marks { m.turn = 0.0 }; return }
+    let em = face.metrics().units_per_em.to_f32()
+    let scratch = text.font.Scratch.new()
+    for m in mut d.marks {
+        if m.turn == 0.0 { continue }
+        let t = m.turn * 3.14159265 / 180.0
+        let o = Outline { now: (0.0, 0.0), x: m.x, y: m.y, k: m.size / em, sin: std.f32.sin(t), cos: std.f32.cos(t) }
+        let corners: Vec<(f32, f32)> = []
+        for c in m.text.chars() {
+            let .Some(letter) = face.glyph_id(c) else { continue }
+            o.lines = []
+            let _ = try face.outline_into(letter, mut scratch, mut o)
+            fill_letter(o.lines, mut corners)
+            let on = face.advance_width(letter).to_f32() * o.k
+            o.x += on * o.cos
+            o.y += on * o.sin
+        }
+        m.turn = 0.0
+        if corners.len() > 0 { m.kind = .Path; m.width = 0.0; m.corners = move corners }
+    }
+}

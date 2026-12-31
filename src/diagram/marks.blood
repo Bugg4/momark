@@ -1,0 +1,69 @@
+/// A diagram ready to be drawn. Mermaid makes it, as an SVG (see vendor/mermaid); here are only boxes, lines with what
+/// is inside them, and words, in points from the top left.
+namespace momark.diagram
+
+@derive(Copy, Eq)
+pub enum MarkKind { Box, Path, Words }
+
+/// A colour, and how solid it is: 0 is nothing.
+@derive(Copy, Eq)
+pub struct Tint { pub rgb: u32 = 0, pub alpha: f32 = 0.0 }
+
+pub struct Mark {
+    pub kind: MarkKind
+    pub fill: Tint = Tint {}
+    pub stroke: Tint = Tint {}
+    /// Of the line.
+    pub width: f32 = 0.0
+    /// Of a box; of words, `y` is the line they stand on.
+    pub x: f32 = 0.0, pub y: f32 = 0.0, pub w: f32 = 0.0, pub h: f32 = 0.0, pub radius: f32 = 0.0
+    /// Of a path, curves too; those of dashes are two by two.
+    pub points: Vec<(f32, f32)> = []
+    pub dashed: bool = false
+    /// Three by three, what is inside a path.
+    pub corners: Vec<(f32, f32)> = []
+    pub text: str = "", pub size: f32 = 0.0, pub bold: bool = false, pub italic: bool = false
+    /// In degrees, clockwise, around the start of the words; only until `draw_turned`.
+    pub turn: f32 = 0.0
+    /// Boxes, paths and words are drawn all together, by turns: 0, 3… are of boxes, 1, 4… of paths, 2, 5… of words.
+    pub layer: u64 = 0
+}
+
+pub struct Drawing { pub w: f32 = 0.0, pub h: f32 = 0.0, pub marks: Vec<Mark> = [], pub layers: u64 = 0 }
+
+priv fn MarkKind.turn_of(k: MarkKind) -> u64 { match k { .Box => 0, .Path => 1, .Words => 2 } }
+
+/// The room a mark takes: left, top, right, bottom.
+priv fn Mark.room(m: Mark) -> (f32, f32, f32, f32) {
+    let more = m.width / 2.0 + 0.5
+    if m.kind == .Box { return (m.x - more, m.y - more, m.x + m.w + more, m.y + m.h + more) }
+    if m.kind == .Words { return (m.x, m.y - m.size, m.x + m.w, m.y + m.size * 0.3) }
+    let (x0, y0, x1, y1): (f32, f32, f32, f32) = (1000000.0, 1000000.0, -1000000.0, -1000000.0)
+    for p in m.points { x0 = std.num.min(x0, p.0); y0 = std.num.min(y0, p.1); x1 = std.num.max(x1, p.0); y1 = std.num.max(y1, p.1) }
+    for p in m.corners { x0 = std.num.min(x0, p.0); y0 = std.num.min(y0, p.1); x1 = std.num.max(x1, p.0); y1 = std.num.max(y1, p.1) }
+    (x0 - more, y0 - more, x1 + more, y1 + more)
+}
+
+/// Each mark goes in the first layer where it is above those before it that it touches.
+pub fn Drawing.arrange(mut d: Drawing) {
+    let rooms: Vec<(f32, f32, f32, f32)> = [m.room() for m in d.marks]
+    for i in 0..d.marks.len() {
+        let own = d.marks[i].kind.turn_of()
+        let layer = own
+        let filled = d.marks[i].corners.len() > 0
+        let r = rooms[i]
+        for k in 0..i {
+            let o = rooms[k]
+            let below = d.marks[k].layer
+            if below < layer && below + 3 > layer && d.marks[k].kind != d.marks[i].kind { continue }
+            if below < layer { continue }
+            if o.0 >= r.2 || r.0 >= o.2 || o.1 >= r.3 || r.1 >= o.3 { continue }
+            // In a layer lines are above what is filled.
+            let over = d.marks[k].kind == .Path && own == 1 && filled && d.marks[k].points.len() > 0
+            if below == layer { if over { layer += 3 }; continue }
+            while layer < below || (layer == below && over) { layer += 3 }
+        }
+        d.marks[i].layer = layer
+        d.layers = std.num.max(d.layers, layer + 1)
+    }
+}
