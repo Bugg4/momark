@@ -19,3 +19,19 @@ test "the turn of a photo is read from its file" {
     assert turn_of(b) == 6
     assert turn_of([0xff, 0xd8, 0xff, 0xda, 0, 0, 0, 0]) == 1 && turn_of([]) == 1
 }
+
+test "large pictures are made smaller, and keep the size that they say" {
+    let words = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 30000 20000\"><rect width=\"30000\" height=\"20000\"/></svg>"
+    let .Some(wall) = read_pixels(std.bytes.of_str(words), 1800.0, LONGEST) else { assert false; return }
+    assert wall.full_w == 30000.0 && wall.full_h == 20000.0 && wall.w <= 4096 && wall.w > 3000
+    let small = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30px\" height=\"20\"/>"
+    let .Some(own) = read_pixels(std.bytes.of_str(small), 1800.0, LONGEST) else { assert false; return }
+    assert own.w == 30 && own.h == 20 && own.full_w == 30.0
+    // A high one, as a whole page in one picture, is not made as thin as a thread.
+    let high = image.png_encode(image.Image { w: 100, h: 20000, pixels: Vec.filled(100 * 20000 * 4, 255u8) })?
+    let .Some(page) = read_pixels(high, 1800.0, LONGEST) else { assert false; return }
+    assert page.h == 16384 && page.w == 81 && page.full_h == 20000.0
+    let .Some(less) = read_pixels(high, 1800.0, LONGEST, 500000.0) else { assert false; return }
+    assert less.w == 50 && less.h == 10000
+    assert read_pixels([1, 2, 3], 10.0, 10.0).is_none() && read_pixels([], 10.0, 10.0).is_none()
+}

@@ -85,7 +85,10 @@ pub struct Mark { pub laid: u64, pub x: f32, pub y: f32, pub w: f32, pub h: f32 
 
 @derive(Copy, Eq, Hash) pub struct IconKey { pub icon: Icon, pub ink: Ink }
 
-pub struct Shown { pub id: ui.ImageId, pub w: f32, pub h: f32, pub sketch: Sketch = Sketch {} }
+pub struct Shown { pub id: ui.ImageId, pub w: f32, pub h: f32, pub sketch: Sketch = Sketch {}
+    /// How many of its pixels the window has for each of the photo, on a side.
+    pub fine: f32 = 1.0
+}
 
 pub struct App {
     pub handle: u64 = 0

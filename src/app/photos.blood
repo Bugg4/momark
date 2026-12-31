@@ -6,6 +6,7 @@ pub struct Pixels { pub pixels: Vec<u8>, pub w: u32, pub h: u32, pub full_w: f32
 /// Read the pictures of the document that were not read yet.
 pub fn load_pictures(mut app: App, mut sh: ui.Window) -> bool needs { std.sys.Fs, ui.WindowHost } {
     for id in move std.mem.take(mut app.spent) { sh.release_image(id) }
+    if app.width > 0.0 { app.sharpen(sh.pixel_size().w.to_f32() / app.width) }
     let new = app.studio.show_photo(mut sh)
     let wanted: Vec<str> = []
     if app.editor().source { return new }
@@ -32,13 +33,16 @@ pub fn load_pictures(mut app: App, mut sh: ui.Window) -> bool needs { std.sys.Fs
                 more = std.num.min(4.0, now.w / now.crop.w)
             }
             // Photos are much larger than the page.
-            if read_pixels(bytes, 1800.0 * more, 2400.0 * more) is .Some(p) {
+            // Some graphics cards take no more than half of that on a side.
+            for longest in [LONGEST, LONGEST / 2.0] {
+                if good { break }
+                let .Some(p) = read_pixels(bytes, 1800.0 * more, longest, PAGE_PIXELS * more) else { break }
                 if sketch.crop.w <= 0.0 { sketch.crop = Area { w: p.full_w, h: p.full_h } }
                 let (w, h) = (sketch.crop.w, sketch.crop.h)
                 let id = sh.upload_image(p.pixels, p.w.to_u64(), p.h.to_u64())
                 if !id.is_none() {
                     app.set.sizes.known.insert(key.clone(), (w, h))
-                    app.pictures.insert(key.clone(), Shown { id, w: p.full_w, h: p.full_h, sketch: move sketch })
+                    app.pictures.insert(key.clone(), Shown { id, w: p.full_w, h: p.full_h, sketch: sketch.clone(), fine: p.w.to_f32() / p.full_w })
                     good = true
                 }
             }
@@ -78,23 +82,108 @@ pub fn up_to_date(path: str, d: Drawing) -> (Drawing, bool) needs { std.sys.Fs }
     (move same, false)
 }
 
-/// No larger than wanted, and standing as it was taken.
-pub fn read_pixels(bytes: Vec<u8>, most_w: f32, most_h: f32) -> Option<Pixels> {
-    if bytes.len() > 4 && bytes[0] != 0xff && bytes[0] != 0x89 {
-        let made = try svg.render(bytes, 0, 0)
-        if made is .Ok(s) { return .Some(Pixels { pixels: s.pixels.clone(), w: s.width.to_u32(), h: s.height.to_u32(), full_w: s.width.to_f32(), full_h: s.height.to_f32() }) }
-    }
-    let made = try image.decode(bytes, image.Caps.default())
-    let .Ok(p) = made else { return .None }
-    let (w, h) = (p.w.to_f32(), p.h.to_f32())
+/// The most pixels that are kept of a picture on the page, and of one that is looked at closely: four bytes each.
+const PAGE_PIXELS: f32 = 9000000.0
+pub const CLOSE_PIXELS: f32 = 25000000.0
+/// The longest side that graphics cards take.
+pub const LONGEST: f32 = 16384.0
+/// What the library can open at once.
+const AT_ONCE: u64 = 67108864
+const SMALLER_AT_ONCE: u64 = 32000000
+
+/// No larger than wanted, and standing as it was taken. The photos of phones can have two hundred million pixels:
+/// JPEG is read smaller from the start, and never takes the memory of all of them.
+pub fn read_pixels(bytes: Vec<u8>, most_w: f32, most_h: f32, most: f32 = PAGE_PIXELS) -> Option<Pixels> {
+    if bytes.len() > 4 && bytes[0] != 0xff && bytes[0] != 0x89 && drawn_with_words(bytes) { return read_svg(bytes, most_w, most_h, most) }
+    let any = image.Caps { max_pixels: 4294836225, max_chunks: 1000000 }
+    let found = try image.inspect(bytes, any)
+    let .Ok(head) = found else { return .None }
+    let (w, h) = (head.w.to_f32(), head.h.to_f32())
     let turn = turn_of(bytes)
-    let k = std.num.min(most_w / w, most_h / h)
-    if k < 1.0 {
-        let small = try image.resample(p, std.num.max(1.0, w * k).to_u32(), std.num.max(1.0, h * k).to_u32(), .Bilinear)
-        if small is .Ok(s) { return .Some(turned(s.pixels, s.w.to_u64(), s.h.to_u64(), w, h, turn)) }
+    // The limits are for how it stands.
+    let k = if turn >= 5 { smaller(h, w, most_w, most_h, most) } else { smaller(w, h, most_w, most_h, most) }
+    // Not for so little, as with a picture of the screen.
+    if k > 0.75 && w * h <= most && std.num.max(w, h) <= LONGEST / 2.0 && most_w > 1000.0 { k = 1.0 }
+    let count = head.w.to_u64() * head.h.to_u64()
+    let made = if head.format == .Jpeg {
+        let eighths: u32 = 1
+        while eighths < 8 && eighths.to_f32() / 8.0 < k { eighths = eighths * 2 }
+        while eighths > 1 && count * eighths.to_u64() * eighths.to_u64() / 64 > AT_ONCE { eighths = eighths / 2 }
+        try image.jpeg_decode_with(bytes, any, image.JpegOptions { scale: eighths })
+    } else { if count > AT_ONCE { return .None }; try image.decode(bytes, any) }
+    let .Ok(p) = made else { return .None }
+    // The library makes smaller only what is not too large.
+    while p.w.to_u64() * p.h.to_u64() > SMALLER_AT_ONCE { p = halved(p) }
+    let (to_w, to_h) = (std.num.max(1.0, w * k).to_u32(), std.num.max(1.0, h * k).to_u32())
+    if to_w < p.w || to_h < p.h {
+        let small = try image.resample(p, std.num.min(to_w, p.w), std.num.min(to_h, p.h), .Bilinear)
+        let .Ok(s) = small else { return .None }
+        return .Some(turned(s.pixels, s.w.to_u64(), s.h.to_u64(), w, h, turn))
     }
     .Some(turned(p.pixels, p.w.to_u64(), p.h.to_u64(), w, h, turn))
 }
+
+/// Each pixel is the middle of four.
+priv fn halved(p: image.Image) -> image.Image {
+    let (w, h) = (std.num.max(1, p.w.to_u64() / 2), std.num.max(1, p.h.to_u64() / 2))
+    let out: Vec<u8> = Vec.filled(w * h * 4, 0u8)
+    let (right, down): (u64, u64) = (if p.w > 1 { 4 } else { 0 }, if p.h > 1 { p.w.to_u64() * 4 } else { 0 })
+    for y in 0..h {
+        for x in 0..w {
+            let (a, to) = ((y * 2 * p.w.to_u64() + x * 2) * 4, (y * w + x) * 4)
+            let four: [u64; 4] = [a, a + right, a + down, a + right + down]
+            // What cannot be seen has no colour.
+            let seen: u32 = 0
+            for i in four { seen += p.pixels[i + 3].to_u32() }
+            if seen == 0 { continue }
+            for c in 0..3u64 {
+                let sum: u32 = 0
+                for i in four { sum += p.pixels[i + c].to_u32() * p.pixels[i + 3].to_u32() }
+                out[to + c] = ((sum + seen / 2) / seen).to_u8()
+            }
+            out[to + 3] = ((seen + 2) / 4).to_u8()
+        }
+    }
+    image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move out }
+}
+
+/// How much smaller it must be, or 1.
+priv fn smaller(w: f32, h: f32, most_w: f32, most_h: f32, most: f32) -> f32 {
+    std.num.min(std.num.min(1.0, std.f32.sqrt(most / (w * h))), std.num.min(most_w / w, most_h / h))
+}
+
+priv fn drawn_with_words(bytes: Vec<u8>) -> bool {
+    for i in 0..std.num.min(bytes.len(), 400) { if bytes[i] == '<' { return true }; if bytes[i] == 0 { return false } }
+    false
+}
+
+/// A drawing has the size that it says, and some say that of a wall.
+priv fn read_svg(bytes: Vec<u8>, most_w: f32, most_h: f32, most: f32) -> Option<Pixels> {
+    let (w, h) = svg_size(bytes)
+    let k = if w > 0.0 && h > 0.0 { smaller(w, h, std.num.max(most_w, 4096.0), std.num.max(most_h, 4096.0), most) } else { 1.0 }
+    if k < 1.0 {
+        let made = try svg.render(bytes, std.num.max(1.0, w * k).to_u64(), 0)
+        if made is .Ok(s) { return .Some(Pixels { pixels: s.pixels.clone(), w: s.width.to_u32(), h: s.height.to_u32(), full_w: w, full_h: h }) }
+    }
+    let made = try svg.render(bytes, 0, 0)
+    if made is .Ok(s) { .Some(Pixels { pixels: s.pixels.clone(), w: s.width.to_u32(), h: s.height.to_u32(), full_w: s.width.to_f32(), full_h: s.height.to_f32() }) } else { .None }
+}
+
+/// 0 if it does not say it in pixels.
+priv fn svg_size(bytes: Vec<u8>) -> (f32, f32) {
+    let head = std.text.from_utf8_lossy(bytes.view_of()[0..std.num.min(bytes.len(), 6000)])
+    let at = head.find("<svg") ?? head.len()
+    let tag = head[at..at + (head[at..head.len()].find(">") ?? 0)].clone()
+    let sides: Vec<f32> = [pixels_of(attribute(tag, "width").to_owned()), pixels_of(attribute(tag, "height").to_owned())]
+    let box: Vec<f32> = []
+    for word in attribute(tag, "viewBox").to_owned().replace(",", " ").split_whitespace() { box.push(std.num.parse_f32(word) ?? 0.0) }
+    if box.len() != 4 || box[2] <= 0.0 || box[3] <= 0.0 { return (sides[0], sides[1]) }
+    if sides[0] > 0.0 && sides[1] > 0.0 { return (sides[0], sides[1]) }
+    if sides[0] > 0.0 { return (sides[0], sides[0] * box[3] / box[2]) }
+    if sides[1] > 0.0 { return (sides[1] * box[2] / box[3], sides[1]) }
+    (box[2], box[3])
+}
+priv fn pixels_of(value: str) -> f32 { std.num.parse_f32(value.trim().clone().replace("px", "").clone()) ?? 0.0 }
 
 /// How a photo must be turned to be seen straight: phones write it in the file, from 1 to 8, and do not
 /// turn the picture itself.

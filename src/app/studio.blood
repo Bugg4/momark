@@ -27,6 +27,8 @@ pub struct Studio {
     /// The pixels wait here to be given to the window.
     pub pixels: Option<Pixels> = .None
     pub image: Option<ui.ImageId> = .None
+    /// It is on the screen, with the pixels that the page has.
+    pub seen_once: bool = false
     pub tool: Tool = .Choose
     pub ink: u32 = 0xe02424
     pub marker: u32 = 0xffd60a
@@ -47,6 +49,24 @@ pub fn Studio.show_photo(mut s: Studio, mut sh: ui.Window) -> bool needs { ui.Wi
     true
 }
 
+/// The picture as it is seen: all its pixels if they are there, or those that the page has.
+pub fn App.studio_image(app: App) -> Option<ui.ImageId> {
+    if app.studio.image is .Some(id) { return .Some(id) }
+    if app.pictures.get_view(app.studio.path) is .Some(shown) { .Some(shown.id) } else { .None }
+}
+
+/// Open the whole picture when it is seen larger than what the page has of it. `dots` are those of the screen for a
+/// point.
+pub fn App.sharpen(mut app: App, dots: f32) {
+    let s = app.studio
+    if !s.open || s.image.is_some() || s.pixels.is_some() || s.drawing.photo.is_empty() { return }
+    let enough = if app.pictures.get_view(s.path) is .Some(shown) { shown.fine >= 1.0 || app.studio_place().2 * dots <= shown.fine * 1.02 } else { false }
+    if enough { return }
+    // First it is seen, then it is seen well.
+    if app.pictures.contains(s.path) && !s.seen_once { app.studio.seen_once = true; return }
+    app.studio.pixels = read_pixels(s.drawing.photo, LONGEST, LONGEST, CLOSE_PIXELS)
+}
+
 pub fn App.open_studio(mut app: App, at: u64, look: bool = false) needs { std.sys.Fs, Metrics } {
     let .Some(picture) = app.picture_from(at) else { return }
     let path = picture_key(picture.url, app.editor().own_path())
@@ -58,14 +78,19 @@ pub fn App.open_studio(mut app: App, at: u64, look: bool = false) needs { std.sy
         let (now, other) = up_to_date(path, d)
         s.original = resolve_from(.Some(path.clone()), d.link) ?? ""
         bytes = now.photo.clone()
+        // The page may still have the one from before.
+        if now.photo != d.photo { app.forget_picture(path) }
         s.drawing = move now
         ask = other
-        // The page may still have the one from before.
-        app.forget_picture(path)
     } else { s.original = path.clone(); s.fixed = extension(path) == "svg" }
-    let .Some(p) = read_pixels(bytes, 8192.0, 8192.0) else { return }
-    if s.drawing.photo.is_empty() { s.drawing = Drawing { w: p.full_w, h: p.full_h, crop: Area { w: p.full_w, h: p.full_h }, link: encode_url(base_name(path)), photo: move bytes } }
-    s.pixels = .Some(move p)
+    // The page has it already, smaller: to open all of it takes long, and is only for looking closely.
+    let size = (0.0f32, 0.0f32)
+    if app.pictures.get_view(path) is .Some(shown) { size = (shown.w, shown.h) } else {
+        let .Some(p) = read_pixels(bytes, LONGEST, LONGEST, CLOSE_PIXELS) else { return }
+        size = (p.full_w, p.full_h)
+        s.pixels = .Some(move p)
+    }
+    if s.drawing.photo.is_empty() { s.drawing = Drawing { w: size.0, h: size.1, crop: Area { w: size.0, h: size.1 }, link: encode_url(base_name(path)), photo: move bytes } }
     s.first = s.drawing.sketch()
     if look { s.look = true; s.fixed = true; s.view.loose = true; ask = false }
     app.studio = move s
@@ -82,7 +107,7 @@ pub fn App.open_studio(mut app: App, at: u64, look: bool = false) needs { std.sy
 /// The new version of the picture, with another shape. What was drawn is where it was, in proportion.
 pub fn App.take_photo(mut app: App) needs { std.sys.Fs } {
     let bytes = std.sys.Fs.read(app.studio.original) ?? []
-    let .Some(p) = read_pixels(bytes, 8192.0, 8192.0) else { return }
+    let .Some(p) = read_pixels(bytes, LONGEST, LONGEST, CLOSE_PIXELS) else { return }
     app.studio.drawing.resize(p.full_w, p.full_h)
     app.studio.drawing.photo = move bytes
     if app.studio.image is .Some(id) { app.spent.push(id) }

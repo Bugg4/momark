@@ -1,1 +1,1 @@
-Workspace { members: [".", "vendor/desktop", "vendor/mermaid", ".tools/ui", ".tools/ui.authority", ".tools/ui.doc", ".tools/ui.handoff", ".tools/ui.render_plan", ".tools/ui.tokens", ".tools/vt"] }
+Workspace { members: [".", "vendor/desktop", "vendor/mermaid", ".tools/ui", ".tools/ui.authority", ".tools/ui.doc", ".tools/ui.handoff", ".tools/ui.render_plan", ".tools/ui.tokens", ".tools/vt", ".tools/image"] }

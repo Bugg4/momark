@@ -92,7 +92,7 @@ pub fn draw_studio(app: App, mut v: ui.View<Msg>) {
         let (w, h) = app.sheet_room()
         v.stack("area", ui.Box { w: .Fixed { pt: w }, h: .Fixed { pt: h }, style: v.style(ui.Style { bg: .Some(app.ink(.Desk)), clip_children: true }) }) { mut v =>
             let seen = s.seen()
-            placed(mut v, 1, left, top, seen.w * k, seen.h * k) { mut v => draw_sheet(app, mut v, s.image, s.drawing.w, s.drawing.h, s.drawing.sketch(), seen, seen.w * k, seen.h * k, if s.typing { s.chosen } else { .None }) }
+            placed(mut v, 1, left, top, seen.w * k, seen.h * k) { mut v => draw_sheet(app, mut v, app.studio_image(), s.drawing.w, s.drawing.h, s.drawing.sketch(), seen, seen.w * k, seen.h * k, if s.typing { s.chosen } else { .None }) }
             if s.tool == .Crop { draw_crop(app, mut v, left, top, k) }
             if s.chosen is .Some(i) {
                 let d = s.drawing.drawn[i]

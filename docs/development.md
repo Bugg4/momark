@@ -15,7 +15,8 @@ It needs Blood 0.0.28, a later version may not build this without changes, and N
 - **Windows**: LLVM, and the C++ tools of Visual Studio with the Windows SDK; the commands run in Git Bash. The
   installer is made with Inno Setup: `iscc /DVersion=0.3.0 installer\momark.iss`.
 
-The build makes its own copy of Blood's window library, `ui`, in `.tools`, and adds to it the renderer of `drawing/`
+The build makes its own copies of Blood's `image`, which with one line changed opens the photos of phones with more than
+67 million pixels, and of its window library, `ui`, in `.tools`, and adds to the latter the renderer of `drawing/`
 (`tools/ui.sh`). Before the first `./build.sh`, `blood` does not find it.
 
 ## Newer libraries
