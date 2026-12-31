@@ -10,7 +10,8 @@ case "$(uname -s)" in
   MINGW* | MSYS*) program=out/momark.exe ;;
   *) [ -x .tools/bin/wgpu-clang ] || ./setup.sh; export BLOOD_CC="$PWD/.tools/bin/wgpu-clang" ;;
 esac
-mkdir -p out
+mkdir -p out/math
+cp assets/math/* out/math/
 case "${1:-}" in
   "") blood build -o $program ;;
   dev) blood build --dev -o $program ;;

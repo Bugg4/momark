@@ -21,6 +21,8 @@ pub enum PieceKind {
     Image
     Note
     Html
+    /// A formula: `shown` is what is between the dollars, and `index` 1 if it is written large.
+    Math
 }
 
 @derive(Eq)
@@ -181,6 +183,7 @@ priv fn scan(mut r: Reader, t: str, defs: Definitions) {
         if b == '`' { i = read_code(mut r, t, i); continue }
         if b == '<' { i = read_tag(mut r, t, i); continue }
         if b == '&' { i = read_entity(mut r, t, i); continue }
+        if b == '$' { i = read_math(mut r, t, i); continue }
         if b == '!' && byte_at(t, i + 1) == '[' {
             r.brackets.push(Bracket { at: i, image: true, runs: r.runs.len() })
             i += 2
@@ -224,6 +227,28 @@ priv fn read_code(mut r: Reader, t: str, at: u64) -> u64 {
         return i
     }
     open_to
+}
+
+/// As on GitHub, and strict: prices are more common than formulas.
+priv fn read_math(mut r: Reader, t: str, at: u64) -> u64 {
+    if byte_at(t, at + 1) == '$' {
+        if std.text.find_sub_in(t, at + 2, t.len(), "$$$$") is .Some(to) && !is_blank(t[at + 2..to]) {
+            r.atom(at, to + 2, Piece { kind: .Math, span: r.span(at, to + 2), index: 1, shown: t[at + 2..to].clone() })
+            return to + 2
+        }
+        return at + 2
+    }
+    let first = byte_at(t, at + 1)
+    if at + 1 >= t.len() || is_blank_byte(first) || first == '\n' || (at > 0 && is_word_char(char_before(t, at))) { return at + 1 }
+    let to = at + 1
+    while to < t.len() && t.byte(to) != '$' { to += if t.byte(to) == '\\' { 2 } else { 1 } }
+    if to >= t.len() || to == at + 1 || is_blank_byte(t.byte(to - 1)) || t.byte(to - 1) == '\n' { return at + 1 }
+    let after = byte_at(t, to + 1)
+    if is_digit(after) || is_letter(after) { return at + 1 }
+    let inner = t[at + 1..to].clone()
+    if inner.len() > 2 && inner.starts_with("`") && inner.ends_with("`") { inner = inner[1..inner.len() - 1].clone() }
+    r.atom(at, to + 1, Piece { kind: .Math, span: r.span(at, to + 1), shown: move inner })
+    to + 1
 }
 
 priv fn read_tag(mut r: Reader, t: str, at: u64) -> u64 {
@@ -582,7 +607,7 @@ priv fn build(mut r: Reader, t: str) {
             let k = (class - FIRST_ATOM).to_u64()
             let atom = r.atoms[k].clone()
             atom.style = style
-            if atom.kind != .Image { atom.index = link }
+            if atom.kind != .Image && atom.kind != .Math { atom.index = link }
             r.out.pieces.push(move atom)
             i = whole
             continue
@@ -608,6 +633,7 @@ pub fn plain_of(s: str, line: Inline) -> str {
             .Text => if piece.shown.is_empty() { out.push(s[piece.span.from..piece.span.to]) } else { out.push(piece.shown) }
             .Soft | .Break => out.push(" ")
             .Image => out.push(line.pictures[piece.index.to_u64()].alt)
+            .Math => out.push(piece.shown)
             _ => {}
         }
     }

@@ -5,9 +5,31 @@ priv fn rect(x: f32, y: f32, w: f32, h: f32) -> ui.Rect { ui.Rect { x, y, w, h }
 
 /// A word where it belongs: `y` is the line that letters stand on.
 priv fn put(app: App, mut v: ui.View<Msg>, f: Frag, x: f32, y: f32) {
-    if f.text.is_empty() || f.kind == .Space { return }
+    if f.text.is_empty() || f.kind == .Space || f.formula > 0 { return }
     let (up, down) = app.heights_of(f.size, f.face)
     let _ = v.paint_text(f.text, ui.PaintText { at: rect(x, y - up, f.w + 40.0, up + down), color: app.ink(f.ink), font: ui.Font.sized(f.size, f.face) })
+}
+
+/// A formula: its letters one by one, each where the layout says.
+priv fn put_formula(app: App, mut v: ui.View<Msg>, f: momark.math.Formula, x: f32, y: f32, k: f32, ink: Ink) {
+    for i in f.shape.ink {
+        let color = if i.colored { ui.Color.from_rgb(i.color, 1.0) } else { app.ink(ink) }
+        if i.c == 0 {
+            // Not thinner than what a screen shows.
+            let h = std.num.max(i.h * k, 1.0)
+            let w = std.num.max(i.w * k, 1.0)
+            let _ = v.paint_rect(ui.PaintRect { at: rect(x + i.x * k, y - i.y * k - h, w, h), fill: color })
+            continue
+        }
+        let size = i.size * k
+        let face = momark.math.FIRST_FACE + i.face
+        // What is drawn outside its room is cut, and tall signs are taller than their font says. In a room of any
+        // height, `trim_cap` puts the middle of a capital letter in the middle.
+        let (up, down) = app.heights_of(size, face)
+        let capital = app.capitals[(face - UI_REGULAR).to_u64()] * size
+        let half = (if capital > 0.0 { capital } else { up - down }) / 2.0
+        let _ = v.paint_text(std.text.from_scalar(i.c), ui.PaintText { at: rect(x + i.x * k, y - i.y * k - half - size * 3.0, size * 3.0, size * 6.0), color, font: ui.Font.sized(size, face), trim_cap: true })
+    }
 }
 
 /// Known for each face after the window has opened.
@@ -133,6 +155,7 @@ priv fn paint_block(app: App, mut v: ui.View<Msg>, i: u64, x: f32, y: f32) {
         if f.kind == .Image { continue }
         if f.kind == .Label && f.style & UNDER != 0 { let _ = v.paint_rect(ui.PaintRect { at: rect(x + f.x, y + f.y + f.size * 0.13, f.w, 1.0), fill: app.ink(f.ink) }) }
         put(app, mut v, f, x + f.x, y + f.y)
+        if f.formula > 0 && f.formula.to_u64() <= l.formulas.len() { put_formula(app, mut v, l.formulas[f.formula.to_u64() - 1], x + f.x, y + f.y, f.size, f.ink) }
     }
     for g in app.ghosts { if g.laid == i {
         let ink = ui.Color.with_alpha(app.ink(.Muted), 0.85)

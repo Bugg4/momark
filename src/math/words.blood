@@ -1,0 +1,224 @@
+/// The source of a formula in its smallest parts, and the commands that stand for others.
+namespace momark.math
+
+/// Commands with their backslash, single characters, and " " for any space.
+pub fn split_source(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < s.len() {
+        let b = s.byte(i)
+        if b == ' ' || b == '\n' || b == '\t' || b == '\r' {
+            while i < s.len() && (s.byte(i) == ' ' || s.byte(i) == '\n' || s.byte(i) == '\t' || s.byte(i) == '\r') { i += 1 }
+            out.push(" ")
+            continue
+        }
+        if b == '%' {
+            while i < s.len() && s.byte(i) != '\n' { i += 1 }
+            i += 1
+            continue
+        }
+        if b != '\\' || i + 1 >= s.len() { let next = after(s, i); out.push(s[i..next].clone()); i = next; continue }
+        let end = i + 1
+        while end < s.len() && (is_letter(s.byte(end)) || s.byte(end) == '@') { end += 1 }
+        if end == i + 1 { end = after(s, end); let one = s[i..end].clone(); out.push(if one == "\\\n" || one == "\\\t" { "\\ " } else { move one }); i = end; continue }
+        out.push(s[i..end].clone())
+        i = end
+        while i < s.len() && (s.byte(i) == ' ' || s.byte(i) == '\n' || s.byte(i) == '\t') { i += 1 }
+    }
+    out
+}
+
+priv fn after(s: str, at: u64) -> u64 { std.num.min(momark.next_char(s, at), s.len()) }
+/// One of some words with spaces between them.
+pub fn is_one_of(word: str, words: str) -> bool { !word.is_empty() && " $words ".contains(" $word ") }
+pub fn is_letter(b: u8) -> bool { (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+/// What a formula defines for itself, as with \newcommand.
+pub struct Own { pub count: u64, pub body: Vec<str> }
+
+pub enum Wrong { Formula { why: str } }
+
+pub struct Words {
+    /// What is left to read: the next is the last.
+    pub rest: Vec<str> = []
+    pub own: Map<str, Own> = Map.new()
+    /// Inside \text and the like.
+    pub text: bool = false
+    priv spent: u64 = 0
+}
+
+pub fn Words.push_all(mut w: Words, words: Vec<str>) {
+    let i = words.len()
+    while i > 0 { i -= 1; w.rest.push(words[i].clone()) }
+}
+pub fn Words.push_source(mut w: Words, s: str) { w.push_all(split_source(s)) }
+
+/// The next one as it is written. Empty at the end.
+pub fn Words.raw(w: Words) -> str { if w.rest.is_empty() { "" } else { w.rest[w.rest.len() - 1].clone() } }
+pub fn Words.drop(mut w: Words) { if w.rest.len() > 0 { w.rest.truncate(w.rest.len() - 1) } }
+pub fn Words.skip_spaces(mut w: Words) { while w.raw() == " " { w.drop() } }
+
+/// What is in the next brackets, or the next one.
+pub fn Words.group(mut w: Words) -> Vec<str> fails { Wrong } {
+    w.skip_spaces()
+    let first = w.raw()
+    if first.is_empty() || first == "}" { fail .Formula { why: "{…}" } }
+    w.drop()
+    if first != "{" { return [move first] }
+    let out: Vec<str> = []
+    let deep: u64 = 0
+    while true {
+        let t = w.raw()
+        if t.is_empty() { fail .Formula { why: "}" } }
+        w.drop()
+        if t == "{" { deep += 1 }
+        if t == "}" { if deep == 0 { break }; deep -= 1 }
+        out.push(move t)
+    }
+    out
+}
+/// What is in the next square brackets, if there are.
+pub fn Words.optional(mut w: Words) -> Option<Vec<str>> fails { Wrong } {
+    w.skip_spaces()
+    if w.raw() != "[" { return .None }
+    w.drop()
+    let out: Vec<str> = []
+    let deep: u64 = 0
+    while true {
+        let t = w.raw()
+        if t.is_empty() { fail .Formula { why: "]" } }
+        w.drop()
+        if t == "{" { deep += 1 }
+        if t == "}" && deep > 0 { deep -= 1 }
+        if t == "]" && deep == 0 { break }
+        out.push(move t)
+    }
+    .Some(move out)
+}
+
+priv fn Words.expand(mut w: Words, count: u64, body: Vec<str>) fails { Wrong } {
+    let args: Vec<Vec<str>> = []
+    for _ in 0..count { args.push(w.group()?) }
+    let out: Vec<str> = []
+    let i: u64 = 0
+    while i < body.len() {
+        if body[i] != "#" || i + 1 >= body.len() { out.push(body[i].clone()); i += 1; continue }
+        let n = std.num.parse_u64(body[i + 1]) ?? 0
+        if n >= 1 && n <= args.len() { for a in args[n - 1] { out.push(a.clone()) } } else { out.push("#") }
+        i += 2
+    }
+    w.push_all(out)
+}
+
+/// The next one, after what stands for others has been put in its place.
+pub fn Words.next(mut w: Words, t: Tables) -> str fails { Wrong } {
+    while true {
+        let name = w.raw()
+        if name.is_empty() { return name }
+        w.spent += 1
+        if w.spent > 20000 { fail .Formula { why: "\\newcommand" } }
+        if w.own.contains(name) {
+            let count: u64 = 0
+            let body: Vec<str> = []
+            if w.own.get_view(name) is .Some(o) { count = o.count; body = o.body.clone() }
+            w.drop()
+            w.expand(count, body)?
+            continue
+        }
+        if !(name.len() > 1 || name == "~" || name == "'") { return name }
+        if w.special(name, t)? { continue }
+        if name == "\\tag" || !t.has_macro(name) { return name }
+        let body = split_source(t.macro_of(name))
+        let count: u64 = 0
+        for i in 0..body.len() { if body[i] == "#" && i + 1 < body.len() { count = std.num.max(count, std.num.parse_u64(body[i + 1]) ?? 0) } }
+        w.drop()
+        w.expand(count, body)?
+    }
+    ""
+}
+
+/// Those that look at what is around them. False if it is not one.
+priv fn Words.special(mut w: Words, name: str, t: Tables) -> bool fails { Wrong } {
+    match name {
+        "\\relax" | "\\allowbreak" | "\\nobreak" | "\\DOTSB" | "\\DOTSI" | "\\DOTSX" | "\\nonumber" | "\\notag" | "\\long" | "\\global" | "\\displaylimits" => w.drop()
+        "\\html@mathml" => { w.drop(); let shown = w.group()?; let _ = w.group()?; w.push_all(shown) }
+        "\\TextOrMath" => { w.drop(); let a = w.group()?; let b = w.group()?; let text = w.text; w.push_all(if text { a } else { b }) }
+        "\\@ifstar" => {
+            w.drop()
+            let a = w.group()?
+            let b = w.group()?
+            w.skip_spaces()
+            if w.raw() == "*" { w.drop(); w.push_all(a) } else { w.push_all(b) }
+        }
+        "\\tmspace" => {
+            w.drop()
+            let sign = w.raw()
+            w.drop()
+            let a = w.group()?
+            let b = w.group()?
+            let text = w.text
+            w.push_all(if text { b } else { a })
+            if sign == "-" { w.rest.push("-") }
+            w.rest.push(if text { "\\kern" } else { "\\mskip" })
+        }
+        "\\quad" => { w.drop(); w.push_source("\\kern1em ") }
+        "\\qquad" => { w.drop(); w.push_source("\\kern2em ") }
+        "\\dots" | "\\ldots" | "\\cdots" | "\\dotso" | "\\dotsc" => {
+            w.drop()
+            w.skip_spaces()
+            let next = w.raw()
+            let centered = name == "\\cdots"
+            if name == "\\dots" {
+                let sign = t.sign(next, false)
+                let is_bin = sign is .Some(s) && (s.class == .Bin || s.class == .Rel)
+                centered = is_bin || next.starts_with("\\not") || is_one_of(next, "\\sum \\prod \\coprod \\bigcup \\bigcap \\bigoplus \\bigotimes \\int \\oint \\iint \\xrightarrow \\xleftarrow \\implies \\iff")
+            }
+            let closes = is_one_of(next, ") ] \\rbrack \\} \\rbrace \\rangle \\rceil \\rfloor \\rgroup \\right $") || (name != "\\cdots" && !centered && is_one_of(next, "; ."))
+            if closes && name != "\\ldots" { w.push_source("\\,") }
+            w.rest.push(if centered { "\\@cdots" } else { "\\@ldots" })
+        }
+        "\\newcommand" | "\\renewcommand" | "\\providecommand" | "\\DeclareMathOperator" => {
+            w.drop()
+            w.skip_spaces()
+            let star = w.raw() == "*"
+            if star { w.drop() }
+            let what = w.group()?
+            if what.len() != 1 { fail .Formula { why: name.clone() } }
+            let count: u64 = 0
+            if name != "\\DeclareMathOperator" { if w.optional()? is .Some(n) { count = std.num.parse_u64(std.text.join(n, "")) ?? 0 } }
+            let body = w.group()?
+            if name == "\\DeclareMathOperator" {
+                let all: Vec<str> = ["\\operatorname"]
+                if star { all.push("*") }
+                all.push("{")
+                for b in body { all.push(b.clone()) }
+                all.push("}")
+                body = move all
+            }
+            w.own.insert(what[0].clone(), Own { count, body: move body })
+        }
+        "\\def" | "\\gdef" | "\\edef" | "\\xdef" => {
+            w.drop()
+            w.skip_spaces()
+            let what = w.raw()
+            w.drop()
+            let count: u64 = 0
+            while w.raw() == "#" { w.drop(); w.drop(); count += 1 }
+            let body = w.group()?
+            w.own.insert(move what, Own { count, body: move body })
+        }
+        "\\let" => {
+            w.drop()
+            w.skip_spaces()
+            let what = w.raw()
+            w.drop()
+            w.skip_spaces()
+            if w.raw() == "=" { w.drop(); w.skip_spaces() }
+            let old = w.raw()
+            w.drop()
+            w.own.insert(move what, Own { count: 0, body: [move old] })
+        }
+        _ => return false
+    }
+    true
+}

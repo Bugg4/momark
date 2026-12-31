@@ -1,0 +1,650 @@
+/// Formulas of TeX become a tree. The same commands as KaTeX, whose source this follows; what is not known is
+/// said, with its name.
+namespace momark.math
+
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    None
+    /// A letter or a sign.
+    Sign
+    /// Things in brackets, which count as one.
+    Group
+    SupSub
+    Frac
+    Sqrt
+    /// Between \left and \right.
+    Fenced
+    Middle
+    /// A bracket of a given size.
+    Bracket
+    /// ∑ and ∫; or words, such as sin.
+    Op
+    Accent
+    Line
+    Brace
+    Arrow
+    /// How what is in it is shown: its things still belong to what is around it.
+    Style
+    Size
+    Font
+    Color
+    Text
+    Space
+    Phantom
+    Lap
+    Raise
+    /// Counts as another kind of sign.
+    AsClass
+    Array
+    Framed
+    Struck
+    Rule
+    Choice
+}
+
+@derive(Copy, Eq)
+pub struct Column { pub align: u8 = 'c', pub before: f32 = -1.0, pub after: f32 = -1.0, pub lines: u64 = 0 }
+
+/// One for all kinds. Others are named by their place in the tree; the first is nothing.
+pub struct Node {
+    pub kind: Kind = .None
+    pub kids: Vec<u64> = []
+    pub a: u64 = 0
+    pub b: u64 = 0
+    pub c: u64 = 0
+    /// The command, or a bracket.
+    pub name: str = ""
+    pub other: str = ""
+    pub sign: Sign = Sign { kind: .Plain, class: .Ord, ams: false, c: 0 }
+    pub text: bool = false
+    pub on: bool = false
+    pub also: bool = false
+    pub n: f32 = 0.0
+    pub m: f32 = 0.0
+    pub color: u32 = 0
+    pub rows: Vec<Vec<u64>> = []
+    pub columns: Vec<Column> = []
+    /// Of an array: more room after each row, lines above each and at the end, and their names.
+    pub gaps: Vec<f32> = []
+    pub rules: Vec<u64> = []
+    pub tags: Vec<u64> = []
+}
+
+pub struct Tree { pub nodes: Vec<Node> = [], pub root: u64 = 0, pub tag: u64 = 0 }
+
+priv struct Reader { w: Words, t: Tree, deep: u64 = 0 }
+
+pub fn read_formula(s: str, t: Tables) -> Tree fails { Wrong } {
+    let r = Reader { w: Words {}, t: Tree {} }
+    r.t.nodes.push(Node {})
+    r.w.push_source(s)
+    let kids = r.list(t)?
+    let left = r.w.next(t)?
+    if !left.is_empty() { fail .Formula { why: move left } }
+    let root = r.add(Node { kind: .Group, kids: move kids })
+    r.t.root = root
+    std.mem.replace(mut r.t, Tree {})
+}
+
+priv fn Reader.add(mut r: Reader, move n: Node) -> u64 { r.t.nodes.push(move n); r.t.nodes.len() - 1 }
+
+/// The next that is not a space, after macros.
+priv fn Reader.peek(mut r: Reader, t: Tables) -> str fails { Wrong } {
+    while true {
+        let x = r.w.next(t)?
+        if x == " " && !r.w.text { r.w.drop(); continue }
+        return x
+    }
+    ""
+}
+
+priv fn ends(x: str) -> bool { x.is_empty() || is_one_of(x, "} \\end \\right & \\\\ \\cr \\hline \\hdashline \\endgroup") }
+
+/// All until something that ends it, which stays.
+priv fn Reader.list(mut r: Reader, t: Tables) -> Vec<u64> fails { Wrong } {
+    let out: Vec<u64> = []
+    r.deep += 1
+    if r.deep > 200 { fail .Formula { why: "{{{…" } }
+    while true {
+        let x = r.peek(t)?
+        if ends(x) { break }
+        // A formula in the text of a formula.
+        if r.w.text && x == "$" {
+            r.w.drop()
+            let words: Vec<str> = []
+            while r.w.raw() != "$" { if r.w.raw().is_empty() { fail .Formula { why: "$" } }; words.push(r.w.raw()); r.w.drop() }
+            r.w.drop()
+            r.w.text = false
+            let inner = r.inside(words, t)?
+            r.w.text = true
+            out.push(inner)
+            continue
+        }
+        // What comes before is above.
+        if !r.w.text && is_one_of(x, "\\over \\choose \\atop \\brace \\brack \\above") {
+            r.w.drop()
+            let size: f32 = -1.0
+            if x == "\\above" { size = r.size(t)? }
+            let above = r.add(Node { kind: .Group, kids: std.mem.take(mut out) })
+            let rest = r.list(t)?
+            let below = r.add(Node { kind: .Group, kids: move rest })
+            let (open, close) = match x { "\\choose" => ("(", ")"), "\\brace" => ("\\{", "\\}"), "\\brack" => ("[", "]"), _ => ("", "") }
+            out.push(r.add(Node { kind: .Frac, a: above, b: below, n: if x == "\\over" { -1.0 } else { std.num.max(size, 0.0) }, name: open.clone(), other: close.clone(), m: -1.0 }))
+            break
+        }
+        // These are for all that follows.
+        if style_of(x) is .Some(style) { r.w.drop(); let kids = r.list(t)?; out.push(r.add(Node { kind: .Style, n: style, kids: move kids })); break }
+        if size_of(x) is .Some(size) { r.w.drop(); let kids = r.list(t)?; out.push(r.add(Node { kind: .Size, n: size, kids: move kids })); break }
+        if old_font(x) is .Some(font) { r.w.drop(); let kids = r.list(t)?; out.push(r.add(Node { kind: .Font, name: font.clone(), kids: move kids })); break }
+        if x == "\\color" {
+            r.w.drop()
+            let color = r.color(t)?
+            let kids = r.list(t)?
+            out.push(r.add(Node { kind: .Color, color, kids: move kids }))
+            break
+        }
+        if x == "\\tag" {
+            r.w.drop()
+            let star = r.w.raw() == "*"
+            if star { r.w.drop() }
+            let inner = r.words_in(t, "\\text")?
+            r.t.tag = if star { inner } else { let a = r.plain("("); let b = r.plain(")"); r.add(Node { kind: .Group, kids: [a, inner, b] }) }
+            continue
+        }
+        if is_one_of(x, "\\label \\ref") { r.w.drop(); let _ = r.w.group()?; continue }
+        let atom = r.scripted(t)?
+        if atom > 0 { out.push(atom) }
+    }
+    r.deep -= 1
+    out
+}
+
+priv fn style_of(x: str) -> Option<f32> { match x { "\\displaystyle" => .Some(0.0), "\\textstyle" => .Some(2.0), "\\scriptstyle" => .Some(4.0), "\\scriptscriptstyle" => .Some(6.0), _ => .None } }
+priv fn size_of(x: str) -> Option<f32> {
+    match x {
+        "\\tiny" => .Some(1.0), "\\sixptsize" => .Some(2.0), "\\scriptsize" => .Some(3.0), "\\footnotesize" => .Some(4.0), "\\small" => .Some(5.0), "\\normalsize" => .Some(6.0)
+        "\\large" => .Some(7.0), "\\Large" => .Some(8.0), "\\LARGE" => .Some(9.0), "\\huge" => .Some(10.0), "\\Huge" => .Some(11.0), _ => .None
+    }
+}
+priv fn old_font(x: str) -> Option<str> {
+    match x { "\\rm" => .Some("\\mathrm"), "\\sf" => .Some("\\mathsf"), "\\tt" => .Some("\\mathtt"), "\\bf" => .Some("\\mathbf"), "\\it" => .Some("\\mathit"), "\\cal" => .Some("\\mathcal"), _ => .None }
+}
+
+priv fn Reader.plain(mut r: Reader, c: str) -> u64 { r.add(Node { kind: .Sign, name: c.clone(), text: true, sign: Sign { kind: .Plain, class: .Ord, ams: false, c: momark.char_at(c, 0) } }) }
+
+/// What comes next with what is above and below it.
+priv fn Reader.scripted(mut r: Reader, t: Tables) -> u64 fails { Wrong } {
+    let base: u64 = 0
+    let first = r.peek(t)?
+    if !is_one_of(first, "^ _ '") { base = r.atom(t)? }
+    if r.w.text { return base }
+    let above: u64 = 0
+    let below: u64 = 0
+    while true {
+        let x = r.peek(t)?
+        if x == "\\limits" || x == "\\nolimits" {
+            if base > 0 && r.t.nodes[base].kind == .Op { r.t.nodes[base].on = x == "\\limits"; r.t.nodes[base].also = x == "\\limits" }
+            r.w.drop()
+        } else if x == "^" {
+            if above > 0 { fail .Formula { why: "^ ^" } }
+            r.w.drop()
+            above = r.argument(t)?
+        } else if x == "_" {
+            if below > 0 { fail .Formula { why: "_ _" } }
+            r.w.drop()
+            below = r.argument(t)?
+        } else if x == "'" {
+            if above > 0 { fail .Formula { why: "^ ^" } }
+            let kids: Vec<u64> = []
+            while r.w.raw() == "'" { r.w.drop(); kids.push(r.named("\\prime", t)?) }
+            if r.peek(t)? == "^" { r.w.drop(); kids.push(r.argument(t)?) }
+            above = r.add(Node { kind: .Group, kids: move kids })
+        } else if small_digit(x) is .Some(digit) {
+            if (if digit.0 { above } else { below }) > 0 { break }
+            let kids: Vec<u64> = []
+            while true {
+                let next = r.w.raw()
+                let .Some(more) = small_digit(next) else { break }
+                if more.0 != digit.0 { break }
+                r.w.drop()
+                kids.push(r.named(more.1, t)?)
+            }
+            let all = r.add(Node { kind: .Group, kids: move kids })
+            if digit.0 { above = all } else { below = all }
+        } else { break }
+    }
+    if above == 0 && below == 0 { return base }
+    r.add(Node { kind: .SupSub, a: base, b: above, c: below })
+}
+
+/// ² and the like: whether it is above, and the letter.
+priv fn small_digit(x: str) -> Option<(bool, str)> {
+    if x.len() < 2 || x.byte(0) < 128 { return .None }
+    let over: [str; 14] = ["⁰", "¹", "²", "³", "⁴", "⁵", "⁶", "⁷", "⁸", "⁹", "⁺", "⁻", "ⁿ", "ⁱ"]
+    let under: [str; 12] = ["₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉", "₊", "₋"]
+    let same: [str; 14] = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "+", "-", "n", "i"]
+    for i in 0..14u64 { if over[i] == x { return .Some((true, same[i].clone())) } }
+    for i in 0..12u64 { if under[i] == x { return .Some((false, same[i].clone())) } }
+    .None
+}
+
+priv fn Reader.named(mut r: Reader, name: str, t: Tables) -> u64 fails { Wrong } {
+    let .Some(sign) = t.sign(name, r.w.text) else { fail .Formula { why: name.clone() } }
+    let text = r.w.text
+    r.add(Node { kind: .Sign, name: name.clone(), sign, text })
+}
+
+/// What a command works on: what is in the next brackets, or the next thing.
+priv fn Reader.argument(mut r: Reader, t: Tables) -> u64 fails { Wrong } {
+    r.w.skip_spaces()
+    let x = r.peek(t)?
+    if ends(x) { fail .Formula { why: "{…}" } }
+    if x == "{" { return r.atom(t)? }
+    let one = r.atom(t)?
+    r.add(Node { kind: .Group, kids: [one] })
+}
+
+/// Text inside a formula.
+priv fn Reader.words_in(mut r: Reader, t: Tables, font: str) -> u64 fails { Wrong } {
+    r.w.skip_spaces()
+    let was = r.w.text
+    r.w.text = true
+    let kids: Vec<u64> = []
+    if r.w.raw() == "{" {
+        r.w.drop()
+        kids = r.list(t)?
+        r.close("}", t)?
+    } else { kids.push(r.atom(t)?) }
+    r.w.text = was
+    r.add(Node { kind: .Text, name: font.clone(), kids: move kids })
+}
+
+priv fn Reader.close(mut r: Reader, what: str, t: Tables) fails { Wrong } {
+    let x = r.peek(t)?
+    if x != what { fail .Formula { why: what.clone() } }
+    r.w.drop()
+}
+
+priv fn Reader.color(mut r: Reader, _t: Tables) -> u32 fails { Wrong } {
+    let name = std.text.join(r.w.group()?, "").trim().clone()
+    let hex = if name.starts_with("#") { name[1..name.len()].clone() } else { name.clone() }
+    if hex.len() == 3 && !(hex == "red") { let full = ""; for i in 0..3u64 { full.push(hex[i..i + 1]); full.push(hex[i..i + 1]) }; hex = move full }
+    let known: u32 = match name {
+        "red" => 0xff0000, "blue" => 0x0000ff, "green" => 0x008000, "orange" => 0xffa500, "purple" => 0x800080, "gray" | "grey" => 0x808080, "black" => 0x000000, "white" => 0xffffff
+        "brown" => 0xa52a2a, "cyan" | "aqua" => 0x00ffff, "magenta" | "fuchsia" => 0xff00ff, "yellow" => 0xffff00, "pink" => 0xffc0cb, "teal" => 0x008080, "navy" => 0x000080, "violet" => 0xee82ee
+        "maroon" => 0x800000, "olive" => 0x808000, "lime" => 0x00ff00, "gold" => 0xffd700, "crimson" => 0xdc143c, "darkgreen" => 0x006400, "royalblue" => 0x4169e1, "tomato" => 0xff6347
+        _ => { if hex.len() != 6 { fail .Formula { why: move name } }; let n = momark.entity("#x$hex"); if n.is_none() && hex.len() != 6 { fail .Formula { why: move hex } }; hex_of(hex)? }
+    }
+    known
+}
+priv fn hex_of(s: str) -> u32 fails { Wrong } {
+    let n: u32 = 0
+    for i in 0..s.len() {
+        let b = std.text.ascii_lower(s.byte(i))
+        let digit: u8 = if b >= '0' && b <= '9' { b - '0' } else if b >= 'a' && b <= 'f' { b - 'a' + 10 } else { fail .Formula { why: s.clone() } }
+        n = n * 16 + digit.to_u32()
+    }
+    n
+}
+
+/// A length such as 2em, in brackets or not. In ems; those that depend on the letters around are for normal ones.
+priv fn Reader.size(mut r: Reader, _t: Tables) -> f32 fails { Wrong } {
+    r.w.skip_spaces()
+    let s = ""
+    if r.w.raw() == "{" { s = std.text.join(r.w.group()?, "") } else {
+        let has_unit: u64 = 0
+        while has_unit < 2 && !r.w.raw().is_empty() {
+            let x = r.w.raw()
+            if x == " " && has_unit == 0 { r.w.drop(); continue }
+            let b = x.byte(0)
+            if x.len() == 1 && is_letter(b) { has_unit += 1 } else if !(x.len() == 1 && ((b >= '0' && b <= '9') || b == '.' || b == '-' || b == '+')) { break }
+            s.push(x)
+            r.w.drop()
+        }
+        if r.w.raw() == " " { r.w.drop() }
+    }
+    length(s)?
+}
+pub fn length(text: str) -> f32 fails { Wrong } {
+    let s = text.trim().clone().replace(" ", "").clone()
+    if s.len() < 3 { fail .Formula { why: move s } }
+    let unit = s[s.len() - 2..s.len()].clone()
+    let n = std.num.parse_f32(s[0..s.len() - 2]) catch { _ => fail .Formula { why: s.clone() } }
+    let each: f32 = match unit {
+        "em" => 1.0, "ex" => 0.431, "mu" => 1.0 / 18.0, "pt" => 0.1, "mm" => 0.2845, "cm" => 2.845, "in" => 7.227, "bp" => 0.10037, "pc" => 1.2, "px" => 0.10037, "dd" => 0.107, "cc" => 1.284, "sp" => 0.0
+        _ => fail .Formula { why: s.clone() }
+    }
+    n * each
+}
+
+/// A bracket after \left, \big and so on. Empty for a point, which is nothing.
+priv fn Reader.bracket(mut r: Reader, t: Tables) -> str fails { Wrong } {
+    let x = r.peek(t)?
+    r.w.drop()
+    if x == "." { return "" }
+    let name = match x { "<" | "\\lt" | "⟨" => "\\langle", ">" | "\\gt" | "⟩" => "\\rangle", "\\lparen" => "(", "\\rparen" => ")", "\\lbrack" => "[", "\\rbrack" => "]", "\\lbrace" => "\\{", "\\rbrace" => "\\}", "\\vert" | "\\lvert" | "\\rvert" | "∣" => "|", "\\Vert" | "\\lVert" | "\\rVert" | "‖" | "∥" => "\\|", _ => x.clone() }
+    if !is_one_of(name, "( ) [ ] \\{ \\} \\langle \\rangle | \\| / \\backslash \\lfloor \\rfloor \\lceil \\rceil \\uparrow \\downarrow \\updownarrow \\Uparrow \\Downarrow \\Updownarrow \\lgroup \\rgroup \\lmoustache \\rmoustache \\ulcorner \\urcorner \\llcorner \\lrcorner") { fail .Formula { why: move x } }
+    name
+}
+
+/// One thing: a letter, a group, or a command with what it needs.
+priv fn Reader.atom(mut r: Reader, t: Tables) -> u64 fails { Wrong } {
+    let x = r.peek(t)?
+    if ends(x) { fail .Formula { why: if x.is_empty() { "{…}" } else { move x } } }
+    r.w.drop()
+    if x == "{" || x == "\\begingroup" {
+        let kids = r.list(t)?
+        r.close(if x == "{" { "}" } else { "\\endgroup" }, t)?
+        return r.add(Node { kind: .Group, kids: move kids })
+    }
+    if x == " " || x == "~" || is_one_of(x, "\\  \\space \\nobreakspace") || x == "\\ " { return r.add(Node { kind: .Space, n: 0.25 }) }
+    if x == "$" && !r.w.text { fail .Formula { why: "$" } }
+    if r.w.text && x == "-" && r.w.raw() == "-" {
+        r.w.drop()
+        let three = r.w.raw() == "-"
+        if three { r.w.drop() }
+        return r.named(if three { "---" } else { "--" }, t)?
+    }
+    if r.w.text && (x == "`" || x == "'") && r.w.raw() == x { r.w.drop(); return r.named(if x == "`" { "``" } else { "''" }, t)? }
+    if x.len() == 1 && r.w.text && t.sign(x, true) is .Some(_) { return r.named(x, t)? }
+    if x.starts_with("\\") && x.len() > 1 { if r.command(x, t)? is .Some(found) { return found } }
+    if big_sign(x) is .Some(name) { return r.op(name, t) }
+    if t.sign(x, r.w.text) is .Some(sign) {
+        if sign.kind == .Op { return r.op(x, t) }
+        return r.named(x, t)?
+    }
+    // Letters with an accent are not in the fonts, but both parts are.
+    if accented(x) is .Some(parts) {
+        let base = r.named(parts.0, t)?
+        return if parts.1.is_empty() { base } else { r.add(Node { kind: .Accent, name: parts.1.clone(), a: base, on: false, text: true }) }
+    }
+    fail .Formula { why: move x }
+}
+
+priv fn accented(x: str) -> Option<(str, str)> {
+    if x.is_empty() || x.byte(0) < 0xc3 { return .None }
+    let groups: [(str, str); 7] = [("àèìòùÀÈÌÒÙ", "\\`"), ("áéíóúýÁÉÍÓÚÝ", "\\'"), ("âêîôûÂÊÎÔÛ", "\\^"), ("äëïöüÿÄËÏÖÜ", "\\\""), ("ãñõÃÑÕ", "\\~"), ("åÅ", "\\r"), ("çÇ", "")]
+    let plain: [str; 7] = ["aeiouAEIOU", "aeiouyAEIOUY", "aeiouAEIOU", "aeiouyAEIOU", "anoANO", "aA", "cC"]
+    for g in 0..7u64 {
+        let at: u64 = 0
+        let n: u64 = 0
+        while at < groups[g].0.len() {
+            let next = momark.next_char(groups[g].0, at)
+            if groups[g].0[at..next] == x { return .Some((plain[g][n..n + 1].clone(), groups[g].1.clone())) }
+            at = next
+            n += 1
+        }
+    }
+    .None
+}
+
+priv fn big_sign(x: str) -> Option<str> {
+    match x { "∏" => .Some("\\prod"), "∐" => .Some("\\coprod"), "∑" => .Some("\\sum"), "⋀" => .Some("\\bigwedge"), "⋁" => .Some("\\bigvee"), "⋂" => .Some("\\bigcap"), "⋃" => .Some("\\bigcup"), "∫" => .Some("\\int"), "∬" => .Some("\\iint"), "∭" => .Some("\\iiint"), "∮" => .Some("\\oint"), _ => .None }
+}
+
+/// ∑ and ∫.
+priv fn Reader.op(mut r: Reader, name: str, t: Tables) -> u64 {
+    let limits = !is_one_of(name, "\\int \\intop \\iint \\iiint \\oint \\smallint \\oiint \\oiiint")
+    r.add(Node { kind: .Op, name: name.clone(), sign: t.sign(name, false) ?? Sign { kind: .Op, class: .Op, ams: false, c: 0x222b }, on: limits || name == "\\intop", text: false })
+}
+
+priv fn Reader.command(mut r: Reader, x: str, t: Tables) -> Option<u64> fails { Wrong } {
+    if is_one_of(x, "\\frac \\dfrac \\tfrac \\cfrac \\binom \\dbinom \\tbinom") {
+        let a = r.argument(t)?
+        let b = r.argument(t)?
+        let binom = x.contains("binom")
+        let style: f32 = if x == "\\dfrac" || x == "\\cfrac" || x == "\\dbinom" { 0.0 } else if x == "\\tfrac" || x == "\\tbinom" { 2.0 } else { -1.0 }
+        return .Some(r.add(Node { kind: .Frac, a, b, n: if binom { 0.0 } else { -1.0 }, m: style, name: if binom { "(" } else { "" }, other: if binom { ")" } else { "" }, on: x == "\\cfrac" }))
+    }
+    if x == "\\genfrac" {
+        let open = std.text.join(r.w.group()?, "")
+        let close = std.text.join(r.w.group()?, "")
+        let bar = std.text.join(r.w.group()?, "")
+        let style = std.text.join(r.w.group()?, "")
+        let a = r.argument(t)?
+        let b = r.argument(t)?
+        return .Some(r.add(Node { kind: .Frac, a, b, n: if bar.is_empty() { -1.0 } else { length(bar)? }, m: match style { "0" => 0.0, "1" => 2.0, "2" => 4.0, "3" => 6.0, _ => -1.0 }, name: move open, other: move close }))
+    }
+    if x == "\\sqrt" {
+        let index: u64 = 0
+        if r.w.optional()? is .Some(words) { index = r.inside(words, t)? }
+        let a = r.argument(t)?
+        return .Some(r.add(Node { kind: .Sqrt, a, b: index }))
+    }
+    if x == "\\left" {
+        let open = r.bracket(t)?
+        let kids = r.list(t)?
+        r.close("\\right", t)?
+        let close = r.bracket(t)?
+        return .Some(r.add(Node { kind: .Fenced, kids: move kids, name: move open, other: move close }))
+    }
+    if x == "\\middle" { let name = r.bracket(t)?; return .Some(r.add(Node { kind: .Middle, name: move name })) }
+    if big_bracket(x) is .Some(big) { let name = r.bracket(t)?; return .Some(r.add(Node { kind: .Bracket, n: big.0, name: move name, sign: Sign { kind: .Classed, class: big.1, ams: false, c: 0 } })) }
+    if x == "\\begin" { return .Some(r.environment(t)?) }
+    if is_one_of(x, "\\text \\textrm \\textnormal \\textup \\textmd \\textbf \\textit \\emph \\textsf \\texttt \\hbox \\mbox") { return .Some(r.words_in(t, x)?) }
+    if is_one_of(x, "\\mathrm \\mathit \\mathbf \\mathnormal \\mathsfit \\mathbb \\mathcal \\mathfrak \\mathscr \\mathsf \\mathtt \\Bbb \\bold \\frak \\boldsymbol \\bm \\pmb \\mathop \\mathbin \\mathrel \\mathopen \\mathclose \\mathpunct \\mathinner \\mathord") {
+        let a = r.argument(t)?
+        let class: Option<Class> = match x { "\\mathop" => .Some(.Op), "\\mathbin" => .Some(.Bin), "\\mathrel" => .Some(.Rel), "\\mathopen" => .Some(.Open), "\\mathclose" => .Some(.Close), "\\mathpunct" => .Some(.Punct), "\\mathinner" => .Some(.Inner), "\\mathord" => .Some(.Ord), _ => .None }
+        if class is .Some(own) {
+            if own == .Op { return .Some(r.add(Node { kind: .Op, a, on: true, name: "" })) }
+            return .Some(r.add(Node { kind: .AsClass, a, sign: Sign { kind: .Classed, class: own, ams: false, c: 0 } }))
+        }
+        let name = match x { "\\Bbb" => "\\mathbb", "\\bold" => "\\mathbf", "\\frak" => "\\mathfrak", "\\bm" | "\\pmb" => "\\boldsymbol", _ => x.clone() }
+        return .Some(r.add(Node { kind: .Font, name: move name, a, on: true }))
+    }
+    if x == "\\operatorname" {
+        let star = r.w.raw() == "*"
+        if star { r.w.drop() }
+        let body = r.argument(t)?
+        let upright = r.add(Node { kind: .Font, name: "\\mathrm", a: body, on: true, also: true })
+        return .Some(r.add(Node { kind: .Op, a: upright, on: star, name: "\\operatorname" }))
+    }
+    if is_one_of(x, "\\arcsin \\arccos \\arctan \\arctg \\arcctg \\arg \\ch \\cos \\cosec \\cosh \\cot \\cotg \\coth \\csc \\ctg \\cth \\deg \\dim \\exp \\hom \\ker \\lg \\ln \\log \\sec \\sin \\sinh \\sh \\tan \\tanh \\tg \\th") { return .Some(r.add(Node { kind: .Op, name: x.clone() })) }
+    if is_one_of(x, "\\det \\gcd \\inf \\lim \\max \\min \\Pr \\sup") { return .Some(r.add(Node { kind: .Op, name: x.clone(), on: true })) }
+    let shape = is_one_of(x, "\\widehat \\widetilde \\widecheck \\overrightarrow \\overleftarrow \\overleftrightarrow \\Overrightarrow \\overleftharpoon \\overrightharpoon \\overgroup \\overlinesegment")
+    if shape || is_one_of(x, "\\acute \\grave \\ddot \\tilde \\bar \\breve \\check \\hat \\vec \\dot \\mathring") || (r.w.text && is_one_of(x, "\\' \\` \\^ \\~ \\= \\u \\. \\\" \\r \\H \\v \\textcircled")) {
+        let a = r.argument(t)?
+        let text = r.w.text
+        return .Some(r.add(Node { kind: .Accent, name: x.clone(), a, on: shape, text }))
+    }
+    if is_one_of(x, "\\underrightarrow \\underleftarrow \\underleftrightarrow \\utilde \\undergroup \\underlinesegment") { let a = r.argument(t)?; return .Some(r.add(Node { kind: .Accent, name: x.clone(), a, on: true, also: true })) }
+    if x == "\\overline" || x == "\\underline" { let a = r.argument(t)?; return .Some(r.add(Node { kind: .Line, a, on: x == "\\overline" })) }
+    if x == "\\overbrace" || x == "\\underbrace" { let a = r.argument(t)?; return .Some(r.add(Node { kind: .Brace, a, on: x == "\\overbrace" })) }
+    if is_one_of(x, "\\xrightarrow \\xleftarrow \\xleftrightarrow \\xRightarrow \\xLeftarrow \\xLeftrightarrow \\xmapsto \\xhookrightarrow \\xhookleftarrow \\xlongequal \\xrightharpoonup \\xrightharpoondown \\xleftharpoonup \\xleftharpoondown \\xrightleftharpoons") {
+        let b: u64 = 0
+        if r.w.optional()? is .Some(words) { b = r.inside(words, t)? }
+        let a = r.argument(t)?
+        return .Some(r.add(Node { kind: .Arrow, name: x.clone(), a, b }))
+    }
+    if is_one_of(x, "\\stackrel \\overset \\underset") {
+        let small = r.argument(t)?
+        let base = r.argument(t)?
+        // It stays what its base is.
+        let class = r.class_of(base)
+        let op = r.add(Node { kind: .Op, a: base, on: true, also: true, name: "\\set" })
+        let all = r.add(Node { kind: .SupSub, a: op, b: if x == "\\underset" { 0 } else { small }, c: if x == "\\underset" { small } else { 0 } })
+        return .Some(r.add(Node { kind: .AsClass, a: all, sign: Sign { kind: .Classed, class: if x == "\\stackrel" { .Rel } else { class }, ams: false, c: 0 } }))
+    }
+    if x == "\\textcolor" { let color = r.color(t)?; let a = r.argument(t)?; return .Some(r.add(Node { kind: .Color, color, kids: [a] })) }
+    if x == "\\colorbox" || x == "\\fcolorbox" {
+        let edge: u32 = if x == "\\fcolorbox" { r.color(t)? } else { 0 }
+        let color = r.color(t)?
+        let a = r.words_in(t, "\\text")?
+        return .Some(r.add(Node { kind: .Framed, a, color, on: true, also: x == "\\fcolorbox", n: edge.to_f32() }))
+    }
+    if x == "\\fbox" { let a = r.words_in(t, "\\text")?; return .Some(r.add(Node { kind: .Framed, a, also: true })) }
+    if is_one_of(x, "\\cancel \\bcancel \\xcancel \\sout") { let a = r.argument(t)?; return .Some(r.add(Node { kind: .Struck, name: x.clone(), a })) }
+    if is_one_of(x, "\\kern \\mkern \\mskip \\hskip \\hspace") {
+        if r.w.raw() == "*" { r.w.drop() }
+        let n = r.size(t)?
+        return .Some(r.add(Node { kind: .Space, n }))
+    }
+    if is_one_of(x, "\\phantom \\hphantom \\vphantom \\smash") {
+        let part = ""
+        if x == "\\smash" { if r.w.optional()? is .Some(words) { part = std.text.join(words, "") } }
+        let a = r.argument(t)?
+        return .Some(r.add(Node { kind: .Phantom, name: x.clone(), other: move part, a }))
+    }
+    if is_one_of(x, "\\mathllap \\mathrlap \\mathclap") { let a = r.argument(t)?; return .Some(r.add(Node { kind: .Lap, name: x.clone(), a })) }
+    if x == "\\raisebox" { let n = r.size(t)?; let a = r.words_in(t, "\\text")?; return .Some(r.add(Node { kind: .Raise, n, a })) }
+    if x == "\\vcenter" { let a = r.argument(t)?; return .Some(r.add(Node { kind: .Raise, on: true, a })) }
+    if x == "\\rule" {
+        let up: f32 = 0.0
+        if r.w.optional()? is .Some(words) { up = length(std.text.join(words, ""))? }
+        let n = r.size(t)?
+        let m = r.size(t)?
+        return .Some(r.add(Node { kind: .Rule, n, m, name: "$up" }))
+    }
+    if x == "\\mathchoice" {
+        let kids: Vec<u64> = []
+        for _ in 0..4 { kids.push(r.argument(t)?) }
+        return .Some(r.add(Node { kind: .Choice, kids: move kids }))
+    }
+    if x == "\\href" { let _ = r.w.group()?; return .Some(r.argument(t)?) }
+    if x == "\\char" { return .Some(r.char_code()?) }
+    // In formulas, text between dollars in \text.
+    .None
+}
+
+priv fn Reader.char_code(mut r: Reader) -> u64 fails { Wrong } {
+    r.w.skip_spaces()
+    let first = r.w.raw()
+    r.w.drop()
+    let c: u32 = 0
+    if first == "`" { let one = r.w.raw(); r.w.drop(); c = momark.char_at(one, if one.starts_with("\\") { 1 } else { 0 }) } else {
+        let digits = if first == "\"" { "" } else { first.clone() }
+        while r.w.raw().len() == 1 && (is_letter(r.w.raw().byte(0)) || (r.w.raw().byte(0) >= '0' && r.w.raw().byte(0) <= '9')) { digits.push(r.w.raw()); r.w.drop() }
+        c = if first == "\"" { hex_of(digits)? } else { std.num.parse_u32(digits) ?? 0 }
+    }
+    let text = r.w.text
+    r.add(Node { kind: .Sign, name: std.text.from_scalar(c), text, sign: Sign { kind: .Plain, class: .Ord, ams: false, c } })
+}
+
+/// Read some words as a formula of their own.
+priv fn Reader.inside(mut r: Reader, words: Vec<str>, t: Tables) -> u64 fails { Wrong } {
+    r.w.rest.push("}")
+    r.w.push_all(words)
+    let kids = r.list(t)?
+    r.close("}", t)?
+    r.add(Node { kind: .Group, kids: move kids })
+}
+
+/// What a thing counts as, for the space around it.
+priv fn Reader.class_of(r: Reader, node: u64) -> Class {
+    let n = r.t.nodes[node]
+    match n.kind {
+        .Group => if n.kids.len() == 1 { r.class_of(n.kids[0]) } else { .Ord }
+        .Sign => if n.sign.class == .Bin || n.sign.class == .Rel { n.sign.class } else { .Ord }
+        .AsClass => n.sign.class
+        _ => .Ord
+    }
+}
+
+priv fn big_bracket(x: str) -> Option<(f32, Class)> {
+    let sizes: [str; 4] = ["\\big", "\\Big", "\\bigg", "\\Bigg"]
+    for i in 0..4u64 {
+        let n = (i + 1).to_f32()
+        if x == sizes[i] { return .Some((n, .Ord)) }
+        if x == "${sizes[i]}l" { return .Some((n, .Open)) }
+        if x == "${sizes[i]}r" { return .Some((n, .Close)) }
+        if x == "${sizes[i]}m" { return .Some((n, .Rel)) }
+    }
+    .None
+}
+
+priv fn Reader.environment(mut r: Reader, t: Tables) -> u64 fails { Wrong } {
+    let full = std.text.join(r.w.group()?, "")
+    let star = full.ends_with("*")
+    let name = if star { full[0..full.len() - 1].clone() } else { full.clone() }
+    let columns: Vec<Column> = []
+    let open = ""
+    let close = ""
+    // As \displaystyle, \textstyle, \scriptstyle.
+    let style: f32 = 2.0
+    let stretch: f32 = 1.0
+    let jot = false
+    let wide = false
+    let aligned = false
+    match name {
+        "array" | "darray" | "subarray" => {
+            if r.w.optional()? is .Some(_) {}
+            let spec = r.w.group()?
+            let lines: u64 = 0
+            for c in spec {
+                if c == "|" || c == ":" { lines += 1 } else if is_one_of(c, "l c r") { columns.push(Column { align: c.byte(0), lines }); lines = 0 } else if c != " " { fail .Formula { why: c.clone() } }
+            }
+            columns.push(Column { align: 0, lines })
+            wide = name != "subarray"
+            if name == "darray" { style = 0.0 }
+            if name == "subarray" { style = 4.0; stretch = 0.5 }
+        }
+        "matrix" | "pmatrix" | "bmatrix" | "Bmatrix" | "vmatrix" | "Vmatrix" => {
+            let align: u8 = 'c'
+            if star { if r.w.optional()? is .Some(a) { for c in a { if is_one_of(c, "l c r") { align = c.byte(0) } } } }
+            for _ in 0..40 { columns.push(Column { align }) }
+            open = match name { "pmatrix" => "(", "bmatrix" => "[", "Bmatrix" => "\\{", "vmatrix" => "|", "Vmatrix" => "\\|", _ => "" }
+            close = match name { "pmatrix" => ")", "bmatrix" => "]", "Bmatrix" => "\\}", "vmatrix" => "|", "Vmatrix" => "\\|", _ => "" }
+        }
+        "smallmatrix" => { style = 4.0; stretch = 0.5; for _ in 0..40 { columns.push(Column { before: 0.19446, after: 0.19446 }) } }
+        "cases" | "dcases" | "rcases" | "drcases" => {
+            stretch = 1.2
+            columns.push(Column { align: 'l', before: 0.0, after: 1.0 })
+            columns.push(Column { align: 'l', before: 0.0, after: 0.0 })
+            if name.starts_with("d") { style = 0.0 }
+            if name.contains("r") { close = "\\}" } else { open = "\\{" }
+        }
+        "align" | "aligned" | "split" | "alignat" | "alignedat" | "eqnarray" => {
+            if name == "alignat" || name == "alignedat" { let _ = r.w.group()? }
+            style = 0.0
+            jot = true
+            aligned = true
+            let apart = !name.contains("at")
+            for i in 0..40u64 { columns.push(Column { align: if i % 2 == 0 { 'r' } else { 'l' }, before: if i > 0 && i % 2 == 0 && apart { 1.0 } else { 0.0 }, after: 0.0 }) }
+        }
+        "gather" | "gathered" | "equation" | "multline" | "displaymath" | "math" => { style = 0.0; jot = true; columns.push(Column {}) }
+        _ => fail .Formula { why: move full }
+    }
+    let out = Node { kind: .Array, columns: move columns, n: stretch, m: style, on: jot, also: wide }
+    let row: Vec<u64> = []
+    let outer_tag = r.t.tag
+    r.t.tag = 0
+    out.rules.push(r.lines_here(t)?)
+    while true {
+        let kids = r.list(t)?
+        // So that a sign at the start of a column has the space of one between two things.
+        if aligned && row.len() % 2 == 1 { let empty = r.add(Node { kind: .Group }); let _ = try kids.insert(0, empty) }
+        let empty_cell = kids.len() == 0
+        row.push(r.add(Node { kind: .Group, kids: move kids }))
+        let next = r.peek(t)?
+        if next == "&" { r.w.drop(); continue }
+        if next == "\\\\" || next == "\\cr" {
+            r.w.drop()
+            if r.w.raw() == "*" { r.w.drop() }
+            let gap: f32 = 0.0
+            if next == "\\\\" && r.w.raw() == "[" { if r.w.optional()? is .Some(size) { gap = length(std.text.join(size, ""))? } }
+            out.gaps.push(gap)
+            out.tags.push(r.t.tag)
+            r.t.tag = 0
+            out.rows.push(std.mem.take(mut row))
+            out.rules.push(r.lines_here(t)?)
+            continue
+        }
+        if next != "\\end" { fail .Formula { why: if next.is_empty() { "\\end{$full}" } else { move next } } }
+        r.w.drop()
+        let ending = std.text.join(r.w.group()?, "")
+        if ending != full { fail .Formula { why: "\\end{$ending}" } }
+        // The last row, unless there is nothing in it.
+        if !(row.len() == 1 && empty_cell && out.rows.len() > 0) { out.gaps.push(0.0); out.tags.push(r.t.tag); out.rows.push(std.mem.take(mut row)); out.rules.push(0) }
+        break
+    }
+    r.t.tag = outer_tag
+    let array = r.add(move out)
+    if open.is_empty() && close.is_empty() { return array }
+    r.add(Node { kind: .Fenced, kids: [array], name: move open, other: move close })
+}
+
+priv fn Reader.lines_here(mut r: Reader, t: Tables) -> u64 fails { Wrong } {
+    let n: u64 = 0
+    while is_one_of(r.peek(t)?, "\\hline \\hdashline") { r.w.drop(); n += 1 }
+    n
+}

@@ -35,6 +35,8 @@ Name: en; MessagesFile: "compiler:Default.isl"
 Source: "..\out\momark.exe"; DestDir: "{app}"; DestName: "MoMark-editor.exe"; Flags: ignoreversion
 ; Of Microsoft, for who makes programs with its C++ tools: a new Windows does not have it.
 Source: "..\out\vcruntime140.dll"; DestDir: "{app}"; Flags: ignoreversion
+; The fonts of formulas.
+Source: "..\out\math\*"; DestDir: "{app}\math"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\MoMark"; Filename: "{app}\MoMark-editor.exe"

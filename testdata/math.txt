@@ -1,0 +1,85 @@
+# Formulas, with their height and depth by KaTeX (tools/math-sizes.mjs writes them).
+x	0.431	0.000
+E=mc^2	0.864	0.000
+x^2+y^2=z^2	0.864	0.194
+a_1^2	0.864	0.247
+x_{i+1}	0.431	0.208
+f'(x)	0.802	0.250
+f''	0.802	0.194
+\frac{a}{b}	1.108	0.686
+\frac{a+1}{b^2}	1.321	0.686
+\tfrac12	0.845	0.345
+\frac{\frac{1}{x}+1}{y}	1.580	0.880
+\cfrac{1}{1+\cfrac{1}{x}}	1.590	2.166
+\binom{n}{k}	1.450	0.950
+\sqrt{2}	0.956	0.084
+\sqrt{x^2+1}	1.062	0.178
+\sqrt[3]{x}	0.849	0.191
+\sqrt{\frac{a}{b}}	1.545	0.895
+\sqrt{\sum_{i=1}^n x_i^2}	1.879	1.278
+\sum_{i=1}^n i	1.651	1.278
+\sum_{n=0}^\infty \frac{x^n}{n!}	1.651	1.267
+\int_0^1 x\,dx	1.564	0.912
+\int_{-\infty}^{\infty} e^{-x^2}\,dx=\sqrt{\pi}	1.414	0.970
+\oint_C F	1.360	0.912
+\iint_D f	1.360	0.912
+\prod_{k=1}^{n}k	1.651	1.302
+\textstyle\sum_{i=1}^n i	0.804	0.300
+\lim_{x\to 0}\frac{\sin x}{x}	1.345	0.717
+\max_{x\in A} f(x)	0.750	0.772
+\left(\frac{a}{b}\right)	1.150	0.686
+\left[\sum_{i} x_i\right]^2	1.954	1.278
+\left\{x\right\}	0.750	0.250
+\left|\frac{\frac{a}{b}}{c}\right|	1.450	0.950
+\left(\begin{matrix}a\\b\\c\\d\\e\end{matrix}\right)	3.250	2.750
+\left\langle\frac{a}{b}\middle|c\right\rangle	1.150	0.686
+\begin{pmatrix}a&b\\c&d\end{pmatrix}	1.450	0.950
+\begin{bmatrix}1&0&0\\0&1&0\\0&0&1\end{bmatrix}	2.050	1.550
+\begin{vmatrix}a&b\\c&d\end{vmatrix}	1.450	0.950
+\begin{cases}x&x>0\\-x&x\le 0\end{cases}	1.750	1.250
+\begin{aligned}a&=b+c\\&=d\end{aligned}	1.600	1.100
+\begin{array}{c|c}a&b\\\hline c&d\end{array}	1.450	0.950
+\begin{smallmatrix}a&b\\c&d\end{smallmatrix}	0.916	0.416
+\hat{x}	0.694	0.000
+\bar{x}+\bar{y}	0.583	0.194
+\tilde{n}	0.668	0.000
+\dot{x}+\ddot{x}	0.668	0.083
+\vec{v}	0.714	0.000
+\overline{AB}	0.883	0.000
+\underline{AB}	0.683	0.200
+\overbrace{a+b+c}^{n}	1.844	0.083
+\underbrace{a+b+c}_{n}	0.694	1.233
+\xrightarrow{f}	1.108	0.011
+\xrightarrow[g]{f}	1.108	0.559
+\stackrel{def}{=}	1.200	0.000
+\overset{!}{=}	1.153	0.000
+\underset{x}{\operatorname{argmax}}	0.431	0.894
+\mathbb{R}\subset\mathbb{C}	0.689	0.039
+\mathcal{L}\mathfrak{g}\mathscr{F}	0.700	0.189
+\mathbf{F}=m\mathbf{a}	0.686	0.000
+\alpha\beta\gamma\Gamma\Delta\Omega	0.694	0.194
+\nabla\cdot\mathbf{E}=\frac{\rho}{\varepsilon_0}	1.108	0.836
+i\hbar\frac{\partial}{\partial t}\Psi=\hat H\Psi	1.371	0.686
+\text{se }x>0	0.644	0.039
+\text{perché}	0.694	0.194
+a\ne b	0.694	0.194
+x\notin A	0.750	0.250
+\operatorname{rank}A	0.694	0.000
+\bigl(\bigl(x\bigr)\Bigr)	1.150	0.650
+\Big|\bigg|\Bigg|	1.750	1.250
+{n\choose k}	1.450	0.950
+x\pmod n	0.750	0.250
+\boxed{x+1}	0.984	0.423
+\phantom{x^2}y	0.864	0.194
+\rule{1em}{2em}	2.000	0.000
+e^{e^{e^x}}	1.132	0.000
+x_{1_{2_3}}	0.431	0.400
+{\large x}+{\small y}	0.583	0.175
+\color{red}{x}+1	0.644	0.083
+a\over b	1.108	0.686
+\begin{pmatrix}1\\2\\3\\4\\5\\6\\7\\8\end{pmatrix}	5.050	4.550
+\sqrt{\begin{matrix}1\\2\\3\\4\end{matrix}}	2.878	2.150
+\left.\frac{df}{dx}\right|_{x=0}	1.450	1.000
+\lfloor x\rfloor+\lceil y\rceil	0.750	0.250
+\Pr[X=1]	0.750	0.250
+\sum_{\substack{i<n\\j<m}}a_{ij}	1.050	2.001

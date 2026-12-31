@@ -236,6 +236,9 @@ pub enum Say {
     PhotoDetail
     PhotoTake
     PhotoKeep
+    Formula
+    FormulaBlock
+    FormulaWrong
     SettingsHeadings
     CaseLevel
     CaseLevelHint
@@ -484,6 +487,9 @@ pub fn say_en(what: Say) -> str {
         .PhotoDetail => "With the new one, what you drew may end up in the wrong place."
         .PhotoTake => "Use the new one"
         .PhotoKeep => "Keep the old one"
+        .Formula => "Formula"
+        .FormulaBlock => "Formula on its own line"
+        .FormulaWrong => "Not clear in this formula: {what}"
         .SettingsHeadings => "Headings"
         .CaseLevel => "Capital letters of"
         .CaseLevelHint => "Each level of headings has its own choice."
@@ -733,6 +739,9 @@ pub fn say_it(what: Say) -> str {
         .PhotoDetail => "Con quella nuova, i disegni potrebbero finire nel posto sbagliato."
         .PhotoTake => "Usa quella nuova"
         .PhotoKeep => "Tieni quella di prima"
+        .Formula => "Formula"
+        .FormulaBlock => "Formula su una riga sua"
+        .FormulaWrong => "Non chiaro in questa formula: {what}"
         .SettingsHeadings => "Titoli"
         .CaseLevel => "Maiuscole di"
         .CaseLevelHint => "Ogni livello di titolo ha la sua scelta."

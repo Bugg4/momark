@@ -43,6 +43,8 @@ pub struct Editor {
     pub look: Look = Look { width: 700.0 }
     /// The page was made for this text.
     pub fresh: bool = false
+    /// The formula whose source is shown.
+    pub open: Option<Span> = .None
     pub source: bool = false
     pub scroll: f32 = 0.0
     /// Where the cursor would like to be, going up and down.
@@ -306,10 +308,23 @@ priv fn Editor.after_history(mut e: Editor) {
     e.read()
 }
 
+/// The formula that the cursor is in, or next to.
+priv fn Editor.formula_around(e: Editor) -> Option<Span> {
+    if e.has_selection() || e.picked.is_some() { return .None }
+    let i = e.block_at(e.head)?
+    let b = e.main().blocks[i]
+    if b.kind == .Code && b.math { return .Some(b.span) }
+    for line in e.main().inlines[i] { for p in line.pieces { if p.kind == .Math && p.span.from <= e.head && p.span.to >= e.head { return .Some(p.span) } } }
+    .None
+}
+
 /// The page as it is now.
 pub fn Editor.refresh(mut e: Editor, mut set: Setter, look: Look, words: Words) needs { Metrics } {
-    if e.fresh && e.look == look { return }
+    let open = if look.plain || e.source { Option<Span>.None } else { e.formula_around() }
+    if e.fresh && e.look == look && e.open == open { return }
     e.look = look
+    e.open = open
+    set.open = if open is .Some(o) { .Some((e.at, o)) } else { .None }
     let old = std.mem.replace(mut e.page, Page {})
     e.page = if e.source { compose_source(mut set, e.text, look, move old) } else { compose(mut set, e.whole, look, words, move old) }
     e.fresh = true

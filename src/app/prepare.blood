@@ -54,9 +54,13 @@ priv fn make_ghosts(e: Editor, mut set: Setter, mut out: Vec<Ghost>) needs { Met
     }
     if b.kind == .Code && b.fenced {
         let x = l.lines[0].x
-        let w = set.fonts.width("```", 12.0, MONO)
-        out.push(Ghost { laid: f.0, x, y: 13.0, w: 300.0, text: "```${e.text[b.info.from..b.info.to]}", face: MONO, size: 12.0 })
-        out.push(Ghost { laid: f.0, x, y: l.h - 5.0, w, text: "```", face: MONO, size: 12.0 })
+        let dollars = b.math && b.info.is_empty()
+        let mark = if dollars { "$$$$" } else { "```" }
+        let w = set.fonts.width(mark, 12.0, MONO)
+        // Below the source of a formula is how it looks.
+        let end = if l.shapes.is_empty() { l.h } else { l.shapes[l.shapes.len() - 1].h }
+        out.push(Ghost { laid: f.0, x, y: 13.0, w: 300.0, text: "$mark${e.text[b.info.from..b.info.to]}", face: MONO, size: 12.0 })
+        out.push(Ghost { laid: f.0, x, y: end - 5.0, w, text: mark.clone(), face: MONO, size: 12.0 })
     }
     let .Some(area) = e.inline_at(l.block, e.head) else { return }
     for pair in e.main().inlines[l.block][area.0].pairs {

@@ -83,6 +83,13 @@ pub fn App.load_own_fonts(app: App) needs { std.sys.Process, ui.WindowHost } {
     set_face(app.handle, MONO, mono[0], 0)
 }
 
+/// Those of formulas are next to the program.
+pub fn App.load_math_fonts(app: App) needs { std.sys.Process, ui.WindowHost } {
+    let program = std.sys.Process.self_path() ?? ""
+    let folder = "${folder_of(program)}/math"
+    for i in 0..momark.math.FACE_FILES.len() { set_face(app.handle, momark.math.FIRST_FACE + i.to_u8(), "$folder/KaTeX_${momark.math.FACE_FILES[i]}.ttf", 0) }
+}
+
 /// The font that the document asks for.
 pub fn App.apply_font(mut app: App) needs { std.sys.Process, ui.WindowHost } {
     let wanted = app.editor().whole.settings.font.clone()

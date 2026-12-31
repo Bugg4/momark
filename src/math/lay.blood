@@ -1,0 +1,859 @@
+/// Where each letter and line of a formula goes, by the rules of TeX (appendix G of the TeXbook) as KaTeX has
+/// them: the names of the measures are its own. All is in ems of the normal size, upwards from the line that
+/// letters stand on.
+namespace momark.math
+
+/// A letter; or a line, if `c` is 0.
+@derive(Copy)
+pub struct Ink { pub x: f32, pub y: f32, pub c: u32 = 0, pub face: u8 = 0, pub size: f32 = 1.0, pub w: f32 = 0.0, pub h: f32 = 0.0, pub color: u32 = 0, pub colored: bool = false }
+
+pub struct Box {
+    pub w: f32 = 0.0
+    pub h: f32 = 0.0
+    pub d: f32 = 0.0
+    pub ink: Vec<Ink> = []
+    /// Of one sign alone.
+    pub italic: f32 = 0.0
+    pub skew: f32 = 0.0
+    pub alone: bool = false
+}
+
+/// A formula ready to be drawn. `tag` is for the end of the line.
+pub struct Formula { pub shape: Box, pub tag: Box, pub has_tag: bool = false }
+
+@derive(Copy)
+priv struct Opt {
+    /// 0 display, 2 text, 4 script, 6 script of script; odd if cramped.
+    style: u8 = 2
+    size: u8 = 6
+    /// 255 for none, 100 for \boldsymbol.
+    font: u8 = 255
+    /// In text.
+    family: u8 = 0
+    bold: bool = false
+    italic: bool = false
+    color: u32 = 0
+    colored: bool = false
+}
+
+// Of the fonts of TeX, for text, scripts, and scripts of scripts.
+priv const X_HEIGHT: [f32; 3] = [0.431, 0.431, 0.431]
+priv const QUAD: [f32; 3] = [1.0, 1.171, 1.472]
+priv const NUM1: [f32; 3] = [0.677, 0.732, 0.925]
+priv const NUM2: [f32; 3] = [0.394, 0.384, 0.387]
+priv const NUM3: [f32; 3] = [0.444, 0.471, 0.504]
+priv const DENOM1: [f32; 3] = [0.686, 0.752, 1.025]
+priv const DENOM2: [f32; 3] = [0.345, 0.344, 0.532]
+priv const SUP1: [f32; 3] = [0.413, 0.503, 0.504]
+priv const SUP2: [f32; 3] = [0.363, 0.431, 0.404]
+priv const SUP3: [f32; 3] = [0.289, 0.286, 0.294]
+priv const SUB1: [f32; 3] = [0.15, 0.143, 0.2]
+priv const SUB2: [f32; 3] = [0.247, 0.286, 0.4]
+priv const SUP_DROP: [f32; 3] = [0.386, 0.353, 0.494]
+priv const SUB_DROP: [f32; 3] = [0.05, 0.071, 0.1]
+priv const DELIM1: [f32; 3] = [2.39, 1.7, 1.98]
+priv const DELIM2: [f32; 3] = [1.01, 1.157, 1.42]
+priv const RULE: [f32; 3] = [0.04, 0.049, 0.049]
+priv const BIG1: [f32; 3] = [0.111, 0.111, 0.111]
+priv const BIG2: [f32; 3] = [0.166, 0.166, 0.166]
+priv const BIG3: [f32; 3] = [0.2, 0.2, 0.2]
+priv const BIG4: [f32; 3] = [0.6, 0.611, 0.611]
+priv const BIG5: [f32; 3] = [0.1, 0.143, 0.143]
+priv const AXIS: f32 = 0.25
+priv const SIZES: [f32; 11] = [0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 1.2, 1.44, 1.728, 2.074, 2.488]
+priv const SCRIPT_SIZES: [u8; 11] = [1, 1, 1, 2, 2, 3, 4, 6, 7, 8, 10]
+priv const SMALLER_SIZES: [u8; 11] = [1, 1, 1, 1, 1, 1, 2, 3, 6, 7, 9]
+/// Heights of the four larger brackets.
+priv const TALL: [f32; 5] = [0.0, 1.2, 1.8, 2.4, 3.0]
+priv const NOTHING: f32 = 0.12
+
+priv fn Opt.now(o: Opt) -> u64 {
+    let size = (o.size - 1).to_u64()
+    (if o.style < 4 { o.size } else if o.style < 6 { SCRIPT_SIZES[size] } else { SMALLER_SIZES[size] }).to_u64()
+}
+/// How large letters are.
+priv fn Opt.k(o: Opt) -> f32 { SIZES[o.now() - 1] }
+/// A measure of the font at this size.
+priv fn Opt.m(o: Opt, sigma: [f32; 3]) -> f32 { let n = o.now(); sigma[if n >= 5 { 0 } else if n >= 3 { 1 } else { 2 }] * o.k() }
+priv fn Opt.display(o: Opt) -> bool { o.style < 2 }
+priv fn Opt.cramped(o: Opt) -> bool { o.style % 2 == 1 }
+priv fn Opt.with(o: Opt, style: u8) -> Opt { Opt { style, ..o } }
+priv fn Opt.cramp(o: Opt) -> Opt { o.with(if o.style % 2 == 0 { o.style + 1 } else { o.style }) }
+priv fn Opt.up(o: Opt) -> Opt { o.with((if o.style < 4 { 4u8 } else { 6u8 }) + o.style % 2) }
+priv fn Opt.down(o: Opt) -> Opt { o.with(if o.style < 4 { 5 } else { 7 }) }
+priv fn Opt.over(o: Opt) -> Opt { o.with(std.num.min(o.style + 2, 6u8 + o.style % 2)) }
+priv fn Opt.under(o: Opt) -> Opt { o.with(std.num.min(o.style - o.style % 2 + 3, 7)) }
+
+priv fn max(a: f32, b: f32) -> f32 { std.num.max(a, b) }
+
+// Putting boxes together.
+
+priv fn Box.add(mut b: Box, other: Box, x: f32, y: f32) {
+    for i in other.ink { b.ink.push(Ink { x: i.x + x, y: i.y + y, ..i }) }
+    b.h = max(b.h, other.h + y)
+    b.d = max(b.d, other.d - y)
+}
+/// One after the other.
+priv fn Box.follow(mut b: Box, other: Box) { let x = b.w; b.add(other, x, 0.0); b.w += other.w }
+priv fn space(w: f32) -> Box { Box { w } }
+/// Without a height of its own yet.
+priv fn open_box() -> Box { Box { h: -1000.0, d: -1000.0 } }
+priv fn line(x: f32, y: f32, w: f32, h: f32, o: Opt) -> Ink { Ink { x, y, w, h, color: o.color, colored: o.colored } }
+/// Above each other, each in the middle, at some heights.
+priv fn stack(parts: [(view Box, f32)]) -> Box {
+    let out = open_box()
+    for p in parts { out.w = max(out.w, p.0.w) }
+    for p in parts { let x = (out.w - p.0.w) / 2.0; out.add(p.0, x, p.1) }
+    out
+}
+
+/// A thing in a row, and what it counts as.
+priv struct Item { shape: Box, class: Class, tight: bool }
+
+pub fn lay_formula(tree: Tree, tables: Tables, display: bool) -> Formula {
+    let o = Opt { style: if display { 0 } else { 2 } }
+    let shape = lay(tree, tables, tree.root, o)
+    shape.h = max(shape.h, 0.0)
+    shape.d = max(shape.d, 0.0)
+    let out = Formula { shape: move shape, tag: Box {}, has_tag: tree.tag > 0 }
+    if tree.tag > 0 { out.tag = lay(tree, tables, tree.tag, Opt {}) }
+    out
+}
+
+priv fn glue(a: Class, b: Class, tight: bool) -> f32 {
+    // In parts of 18 of a quad.
+    let n: f32 = match a {
+        .Ord => match b { .Op | .Inner => 3.0, .Bin => 4.0, .Rel => 5.0, _ => 0.0 }
+        .Op => match b { .Ord | .Op | .Inner => 3.0, .Rel => 5.0, _ => 0.0 }
+        .Bin => match b { .Ord | .Op | .Open | .Inner => 4.0, _ => 0.0 }
+        .Rel => match b { .Ord | .Op | .Open | .Inner => 5.0, _ => 0.0 }
+        .Close => match b { .Op | .Inner => 3.0, .Bin => 4.0, .Rel => 5.0, _ => 0.0 }
+        .Punct => match b { .Rel => 5.0, .Bin | .None => 0.0, _ => 3.0 }
+        .Inner => match b { .Bin => 4.0, .Rel => 5.0, .Close | .None => 0.0, _ => 3.0 }
+        _ => 0.0
+    }
+    if !tight { return n }
+    // In scripts only words and signs such as ∑ have some.
+    if (a == .Ord || a == .Op || a == .Close || a == .Inner) && b == .Op || (a == .Op && b == .Ord) { 3.0 } else { 0.0 }
+}
+
+/// Things in a row, with the space between them.
+priv fn row(tree: Tree, t: Tables, kids: Vec<u64>, o: Opt) -> Box {
+    let items: Vec<Item> = []
+    gather(tree, t, kids, o, mut items)
+    join(move items, o)
+}
+
+priv fn join(move items: Vec<Item>, o: Opt) -> Box {
+    let own = move items
+    // A sign between two things that has nothing at one side is only a sign, as in -1.
+    let before: Option<u64> = .None
+    for i in 0..own.len() {
+        let class = own[i].class
+        if class == .None { continue }
+        let last: Class = if before is .Some(p) { own[p].class } else { .None }
+        if class == .Bin && (last == .None || last == .Bin || last == .Open || last == .Rel || last == .Op || last == .Punct) { own[i].class = .Ord }
+        if last == .Bin && (class == .Rel || class == .Close || class == .Punct) { if before is .Some(p) { own[p].class = .Ord } }
+        before = .Some(i)
+    }
+    if before is .Some(p) { if own[p].class == .Bin { own[p].class = .Ord } }
+    if own.len() == 1 { return own[0].shape.clone() }
+    let out = Box {}
+    let last = Class.None
+    for x in own {
+        if x.class != .None {
+            let n = glue(last, x.class, x.tight)
+            if n > 0.0 && last != .None { out.w += n / 18.0 * o.m(QUAD) }
+            last = x.class
+        }
+        out.follow(x.shape)
+    }
+    out
+}
+
+/// What only changes how things look does not keep them apart from those around.
+priv fn gather(tree: Tree, t: Tables, kids: Vec<u64>, o: Opt, mut out: Vec<Item>) {
+    for k in kids {
+        let n = tree.nodes[k]
+        match n.kind {
+            .Style => gather(tree, t, n.kids, o.with(n.n.to_u8()), mut out)
+            .Size => gather(tree, t, n.kids, Opt { size: n.n.to_u8(), style: o.style - (if o.style > 3 { o.style - 2 - o.style % 2 } else { 0 }), ..o }, mut out)
+            .Color => gather(tree, t, n.kids, Opt { color: n.color, colored: true, ..o }, mut out)
+            .Font if !n.on => gather(tree, t, n.kids, with_font(o, n.name), mut out)
+            .Text => gather(tree, t, n.kids, with_words(o, n.name), mut out)
+            .Choice => gather(tree, t, [n.kids[std.num.min(o.style.to_u64() / 2, 3)]], o, mut out)
+            _ => out.push(Item { shape: lay(tree, t, k, o), class: class_of(tree, k), tight: o.style > 3 })
+        }
+    }
+}
+
+priv fn class_of(tree: Tree, node: u64) -> Class {
+    let n = tree.nodes[node]
+    match n.kind {
+        .Sign => if n.text { .Ord } else { n.sign.class }
+        .SupSub => if n.a == 0 { .Ord } else { class_of(tree, n.a) }
+        .Op => .Op
+        .AsClass | .Bracket => n.sign.class
+        .Fenced => .Inner
+        .Arrow => .Rel
+        .Middle => .Rel
+        .Space => .None
+        .Font => if tree.nodes[n.a].kids.len() == 1 && n.name == "\\boldsymbol" { class_of(tree, tree.nodes[n.a].kids[0]) } else { .Ord }
+        .Phantom => if n.name == "\\hphantom" || n.name == "\\phantom" || n.name == "\\smash" || n.name == "\\vphantom" { .Ord } else { .None }
+        _ => .Ord
+    }
+}
+
+priv fn with_font(o: Opt, name: str) -> Opt {
+    let font: u8 = match name {
+        "\\mathrm" => MAIN, "\\mathit" => MAIN_ITALIC, "\\mathbf" => MAIN_BOLD, "\\mathnormal" => ITALIC, "\\mathsfit" => SANS_ITALIC, "\\mathbb" => AMS, "\\mathcal" => CALLIGRAPHIC
+        "\\mathfrak" => FRAKTUR, "\\mathscr" => SCRIPT, "\\mathsf" => SANS, "\\mathtt" => TYPEWRITER, "\\boldsymbol" => 100, _ => 255
+    }
+    Opt { font, ..o }
+}
+priv fn with_words(o: Opt, name: str) -> Opt {
+    let w = Opt { font: 255, ..o }
+    match name {
+        "\\textrm" | "\\textnormal" => w.family = MAIN, "\\textsf" => w.family = SANS, "\\texttt" => w.family = TYPEWRITER, "\\textbf" => w.bold = true, "\\textmd" => w.bold = false
+        "\\textit" => w.italic = true, "\\emph" => w.italic = !o.italic, "\\textup" => w.italic = false, _ => {}
+    }
+    w
+}
+
+/// One letter of a face.
+priv fn letter(t: Tables, face: u8, c: u32, o: Opt, k: f32) -> Box {
+    let l = t.letter(face, c) ?? Letter { depth: 0.0, height: 0.0, italic: 0.0, skew: 0.0, width: 0.0 }
+    let out = Box { w: (l.width + l.italic) * k, h: l.height * k, d: l.depth * k, italic: l.italic * k, skew: l.skew * k, alone: true }
+    out.ink.push(Ink { x: 0.0, y: 0.0, c, face, size: k, color: o.color, colored: o.colored })
+    out
+}
+
+priv fn sign(t: Tables, n: Node, o: Opt) -> Box {
+    let c = n.sign.c
+    let has = o.font
+    let face: u8 = if n.sign.ams { AMS } else { MAIN }
+    if n.text {
+        let words: u8 = if o.family == SANS { if o.bold { SANS_BOLD } else if o.italic { SANS_ITALIC } else { SANS } } else if o.family == TYPEWRITER { TYPEWRITER } else if o.bold { if o.italic { MAIN_BOLD_ITALIC } else { MAIN_BOLD } } else if o.italic { MAIN_ITALIC } else { MAIN }
+        if t.letter(words, c) is .Some(_) { face = words }
+        let out = letter(t, face, c, o, o.k())
+        out.w -= out.italic
+        out.italic = 0.0
+        return out
+    }
+    let is_letter = n.sign.kind == .Letter
+    if is_letter { face = ITALIC }
+    if has == 100 {
+        let bold: u8 = if is_letter && t.letter(BOLD_ITALIC, c) is .Some(_) { BOLD_ITALIC } else { MAIN_BOLD }
+        if t.letter(bold, c) is .Some(_) { face = bold }
+    } else if has != 255 && (is_letter || n.sign.kind == .Plain) && t.letter(has, c) is .Some(_) { face = has }
+    let out = letter(t, face, c, o, o.k())
+    if has == MAIN_ITALIC { out.w -= out.italic; out.italic = 0.0 }
+    out
+}
+
+/// Whether it is only one letter, in brackets or not.
+priv fn is_letter_alone(tree: Tree, node: u64) -> bool {
+    let n = tree.nodes[node]
+    match n.kind {
+        .Sign => true
+        .Group | .Color => n.kids.len() == 1 && is_letter_alone(tree, n.kids[0])
+        .Font => is_letter_alone(tree, n.a)
+        _ => false
+    }
+}
+
+priv fn lay(tree: Tree, t: Tables, node: u64, o: Opt) -> Box {
+    let n = tree.nodes[node]
+    match n.kind {
+        .None => Box {}
+        .Sign => sign(t, n, o)
+        .Group => row(tree, t, n.kids, o)
+        .Style | .Size | .Color | .Text | .Choice => row(tree, t, [node], o)
+        .Font => if n.on { let inner = with_font(o, n.name); lay(tree, t, n.a, inner) } else { row(tree, t, [node], o) }
+        .Space => space(n.n * o.k())
+        .AsClass => { let b = lay(tree, t, n.a, o); b.alone = false; b }
+        .SupSub => supsub(tree, t, n, o)
+        .Frac => fraction(tree, t, n, o)
+        .Sqrt => root(tree, t, n, o)
+        .Fenced => fenced(tree, t, n, o)
+        .Middle => bracket(t, n.name, 1.0, o)
+        .Bracket => if n.name.is_empty() { Box {} } else { let size = n.n.to_u64(); if never_large(n.name) || stacks(n.name) == 0 { large_bracket(t, n.name, size, o, false) } else { stacked(t, n.name, TALL[size] * SIZES[o.size - 1], o, false) } }
+        .Op => operator(tree, t, n, o).0
+        .Accent => accent(tree, t, n, o)
+        .Line => {
+            let inner = lay(tree, t, n.a, if n.on { o.cramp() } else { o })
+            let thick = o.m(RULE)
+            let out = Box { w: inner.w }
+            out.add(inner, 0.0, 0.0)
+            if n.on { out.ink.push(line(0.0, inner.h + 3.0 * thick, inner.w, thick, o)); out.h = inner.h + 5.0 * thick } else { out.ink.push(line(0.0, 0.0 - inner.d - 4.0 * thick, inner.w, thick, o)); out.d = inner.d + 5.0 * thick }
+            out
+        }
+        .Brace => { let base = lay(tree, t, n.a, o.with(0)); brace(t, base, n.on, o) }
+        .Arrow => long_arrow(tree, t, n, o)
+        .Phantom => {
+            let b = lay(tree, t, n.a, o)
+            if n.name != "\\smash" { b.ink.clear() }
+            if n.name == "\\hphantom" || (n.name == "\\smash" && n.other != "b") { b.h = 0.0 }
+            if n.name == "\\hphantom" || (n.name == "\\smash" && n.other != "t") { b.d = 0.0 }
+            if n.name == "\\vphantom" { b.w = 0.0 }
+            b.alone = false
+            b
+        }
+        .Lap => {
+            let b = lay(tree, t, n.a, o)
+            let back: f32 = if n.name == "\\mathllap" { b.w } else if n.name == "\\mathclap" { b.w / 2.0 } else { 0.0 }
+            let out = Box {}
+            out.add(b, 0.0 - back, 0.0)
+            out
+        }
+        .Raise => {
+            let b = lay(tree, t, n.a, o)
+            let up = if n.on { AXIS * o.k() - (b.h - b.d) / 2.0 } else { n.n * o.k() }
+            let out = open_box()
+            out.w = b.w
+            out.add(b, 0.0, up)
+            out
+        }
+        .Rule => {
+            let up = (std.num.parse_f32(n.name) ?? 0.0) * o.k()
+            let (w, h) = (n.n * o.k(), n.m * o.k())
+            let out = Box { w, h: h + up, d: 0.0 - up }
+            if w > 0.0 && h > 0.0 { out.ink.push(line(0.0, up, w, h, o)) }
+            out
+        }
+        .Framed => {
+            let inner = lay(tree, t, n.a, o)
+            let edge: f32 = if n.also { 0.04 * o.k() } else { 0.0 }
+            let pad = 0.3 * o.k() + edge
+            let out = Box { w: inner.w + 2.0 * pad, h: inner.h + pad, d: inner.d + pad }
+            let tall = out.h + out.d
+            if n.on { out.ink.push(Ink { x: 0.0, y: 0.0 - out.d, w: out.w, h: tall, color: n.color, colored: true }) }
+            if n.also {
+                let ink = if n.on { Opt { color: n.n.to_u32(), colored: true, ..o } } else { o }
+                out.ink.push(line(0.0, 0.0 - out.d, out.w, edge, ink))
+                out.ink.push(line(0.0, out.h - edge, out.w, edge, ink))
+                out.ink.push(line(0.0, 0.0 - out.d, edge, tall, ink))
+                out.ink.push(line(out.w - edge, 0.0 - out.d, edge, tall, ink))
+            }
+            out.add(inner, pad, 0.0)
+            out
+        }
+        .Struck => {
+            let b = lay(tree, t, n.a, o)
+            b.alone = false
+            if n.name == "\\sout" { b.ink.push(line(0.0, 0.215 * o.k(), b.w, 0.08 * o.k(), o)); return b }
+            for which in [("\\cancel", "/"), ("\\bcancel", "\\backslash")] {
+                if n.name != which.0 && n.name != "\\xcancel" { continue }
+                let stroke = bracket(t, which.1, (b.h + b.d) * 1.1, o)
+                let x = (b.w - stroke.w) / 2.0
+                let y = (b.h - b.d) / 2.0 - (stroke.h - stroke.d) / 2.0
+                for i in stroke.ink { b.ink.push(Ink { x: i.x + x, y: i.y + y, ..i }) }
+            }
+            b
+        }
+        .Array => array(tree, t, n, o)
+    }
+}
+
+priv fn supsub(tree: Tree, t: Tables, n: Node, o: Opt) -> Box {
+    let base = tree.nodes[n.a]
+    if n.a > 0 && base.kind == .Op && base.on && (o.display() || base.also || base.name == "\\intop") {
+        let (shape, slant, shift) = operator(tree, t, base, o)
+        return with_limits(tree, t, shape, n, o, slant, shift)
+    }
+    if n.a > 0 && base.kind == .Brace && (if base.on { n.b } else { n.c }) > 0 {
+        // What is written on a brace is above it, not beside.
+        let inner = lay(tree, t, base.a, o.with(0))
+        let whole = brace(t, inner, base.on, o)
+        let small = lay(tree, t, if base.on { n.b } else { n.c }, if base.on { o.up() } else { o.down() })
+        let y = if base.on { whole.h + 0.2 + small.d } else { 0.0 - whole.d - 0.2 - small.h }
+        return stack([(whole, 0.0), (small, y)])
+    }
+    let (body, slant, shift) = if n.a > 0 && base.kind == .Op { operator(tree, t, base, o) } else if n.a > 0 && base.kind == .Accent && !base.on { (lay(tree, t, n.a, o), 0.0f32, 0.0f32) } else { (lay(tree, t, n.a, o), 0.0f32, 0.0f32) }
+    let is_sign = n.a > 0 && is_letter_alone(tree, n.a)
+    // A letter with an accent has its scripts where the letter would.
+    let plain = if n.a > 0 && base.kind == .Accent && !base.on { lay(tree, t, base.a, o.cramp()) } else { Box { h: body.h, d: body.d } }
+    if n.a > 0 && base.kind == .Accent { is_sign = is_letter_alone(tree, base.a) }
+    let up: f32 = 0.0
+    let down: f32 = 0.0
+    let sup = Box {}
+    let sub = Box {}
+    if n.b > 0 {
+        let s = o.up()
+        sup = lay(tree, t, n.b, s)
+        if !is_sign { up = plain.h - s.m(SUP_DROP) }
+    }
+    if n.c > 0 {
+        let s = o.down()
+        sub = lay(tree, t, n.c, s)
+        if !is_sign { down = plain.d + s.m(SUB_DROP) }
+    }
+    let least = if o.style == 0 { o.m(SUP1) } else if o.cramped() { o.m(SUP3) } else { o.m(SUP2) }
+    let x_height = o.m(X_HEIGHT)
+    if n.b > 0 { up = max(max(up, least), sup.d + 0.25 * x_height) }
+    if n.b > 0 && n.c > 0 {
+        down = max(down, o.m(SUB2))
+        let gap = 4.0 * o.m(RULE)
+        if (up - sup.d) - (sub.h - down) < gap {
+            down = gap - (up - sup.d) + sub.h
+            let psi = 0.8 * x_height - (up - sup.d)
+            if psi > 0.0 { up += psi; down -= psi }
+        }
+    } else if n.c > 0 { down = max(max(down, o.m(SUB1)), sub.h - 0.8 * x_height) }
+    let out = Box { w: body.w, h: body.h, d: body.d }
+    out.add(body, 0.0, 0.0)
+    out.h = body.h
+    out.d = body.d
+    // Below, the slant of a letter leaves room.
+    let back: f32 = if body.alone || slant > 0.0 { max(body.italic, slant) } else { 0.0 }
+    let _ = shift
+    if n.b > 0 { out.add(sup, body.w, up) }
+    if n.c > 0 { out.add(sub, body.w - back, 0.0 - down) }
+    out.w = body.w + max(if n.b > 0 { sup.w + 0.05 } else { 0.0 }, if n.c > 0 { sub.w - back + 0.05 } else { 0.0 })
+    out
+}
+
+/// The sign or the words; its slant, and how much lower than its measures say it is.
+priv fn operator(tree: Tree, t: Tables, n: Node, o: Opt) -> (Box, f32, f32) {
+    let b = Box {}
+    let is_sign = false
+    if n.a > 0 {
+        b = lay(tree, t, n.a, if n.name == "\\operatorname" { Opt { family: MAIN, ..o } } else { o })
+        is_sign = b.alone && n.name.is_empty()
+        if n.name == "\\set" { b.alone = false; return (b, 0.0, 0.0) }
+    } else if n.sign.kind == .Op && n.sign.c > 0 {
+        let big = o.display() && n.name != "\\smallint"
+        // Those with a ring are made of the others.
+        let c: u32 = if n.name == "\\oiint" { 0x222c } else if n.name == "\\oiiint" { 0x222d } else { n.sign.c }
+        b = letter(t, if big { SIZE1 + 1 } else { SIZE1 }, c, o, o.k())
+        is_sign = true
+    } else {
+        for i in 1..n.name.len() { b.follow(letter(t, MAIN, n.name.byte(i).to_u32(), o, o.k())) }
+    }
+    if !is_sign { b.alone = false; return (b, 0.0, 0.0) }
+    let shift = (b.h - b.d) / 2.0 - AXIS * o.k()
+    for i in mut b.ink { i.y -= shift }
+    (b.clone(), b.italic, shift)
+}
+
+/// Above and below ∑ and the like.
+priv fn with_limits(tree: Tree, t: Tables, base: Box, n: Node, o: Opt, slant: f32, shift: f32) -> Box {
+    let top = base.h - shift
+    let bottom = base.d + shift
+    let width = base.w
+    let sup = Box {}
+    let sub = Box {}
+    if n.b > 0 { sup = lay(tree, t, n.b, o.up()); width = max(width, sup.w) }
+    if n.c > 0 { sub = lay(tree, t, n.c, o.down()); width = max(width, sub.w) }
+    let out = Box { w: width, h: top, d: bottom }
+    // Its letters are already lower.
+    for i in base.ink { out.ink.push(Ink { x: i.x + (width - base.w) / 2.0, ..i }) }
+    if n.b > 0 {
+        let gap = max(o.m(BIG1), o.m(BIG3) - sup.d)
+        out.add(sup, (width - sup.w) / 2.0 + slant / 2.0, top + gap + sup.d)
+        out.h = top + gap + sup.h + sup.d + o.m(BIG5)
+    }
+    if n.c > 0 {
+        let gap = max(o.m(BIG2), o.m(BIG4) - sub.h)
+        out.add(sub, (width - sub.w) / 2.0 - slant / 2.0, 0.0 - bottom - gap - sub.h)
+        out.d = bottom + gap + sub.h + sub.d + o.m(BIG5)
+    }
+    out
+}
+
+priv fn fraction(tree: Tree, t: Tables, n: Node, outer: Opt) -> Box {
+    let o = if n.m >= 0.0 { outer.with(n.m.to_u8() + outer.style % 2 * 0) } else { outer }
+    let above = lay(tree, t, n.a, o.over())
+    let below = lay(tree, t, n.b, o.under())
+    if n.on { above.h = max(above.h, 0.85 * o.k()); above.d = max(above.d, 0.35 * o.k()) }
+    let thick = if n.n < 0.0 { o.m(RULE) } else { n.n * o.k() }
+    let has_line = thick > 0.0
+    let gap = if has_line { thick } else { o.m(RULE) }
+    let (up, least, down) = if o.display() { (o.m(NUM1), if has_line { 3.0 * gap } else { 7.0 * gap }, o.m(DENOM1)) } else if has_line { (o.m(NUM2), gap, o.m(DENOM2)) } else { (o.m(NUM3), 3.0 * gap, o.m(DENOM2)) }
+    let axis = AXIS * o.k()
+    if has_line {
+        let a = (up - above.d) - (axis + 0.5 * thick)
+        if a < least { up += least - a }
+        let b = (axis - 0.5 * thick) - (below.h - down)
+        if b < least { down += least - b }
+    } else {
+        let a = (up - above.d) - (below.h - down)
+        if a < least { up += 0.5 * (least - a); down += 0.5 * (least - a) }
+    }
+    let body = stack([(above, up), (below, 0.0 - down)])
+    if has_line { body.ink.push(line(0.0, axis - 0.5 * thick, body.w, thick, o)) }
+    let tall = if o.display() { o.m(DELIM1) } else if o.style > 5 { o.with(4).m(DELIM2) } else { o.m(DELIM2) }
+    let out = if n.name.is_empty() { space(NOTHING) } else { bracket(t, n.name, tall, o) }
+    out.follow(body)
+    if !n.on { out.follow(if n.other.is_empty() { space(NOTHING) } else { bracket(t, n.other, tall, o) }) }
+    out
+}
+
+priv fn root(tree: Tree, t: Tables, n: Node, o: Opt) -> Box {
+    let inner = lay(tree, t, n.a, o.cramp())
+    if inner.h == 0.0 { inner.h = o.m(X_HEIGHT) }
+    let theta = o.m(RULE)
+    let phi = if o.display() { o.m(X_HEIGHT) } else { theta }
+    let clear = theta + phi / 4.0
+    let least = inner.h + inner.d + clear + theta
+    let thick = 0.04 * o.k()
+    // √ of the smallest size that is taller; or in pieces.
+    let base = SIZES[o.size - 1]
+    let mark = open_box()
+    let (tall, advance) = (0.0f32, 0.0f32)
+    let small: Option<f32> = .None
+    for k in [0.5f32, 0.7, 1.0] { if small.is_none() && k * base > least && k >= (if o.style > 5 { 0.5 } else if o.style > 3 { 0.7 } else { 1.0 }) { small = .Some(k * base) } }
+    if small is .Some(k) {
+        // As KaTeX has it: by the height, not by the style.
+        let q: f32 = if least / o.k() < 1.0 { 1.0 } else if least / o.k() < 1.4 { 0.7 } else { 1.0 }
+        let _ = k
+        let size = o.k() / q
+        mark = letter(t, MAIN, 0x221a, o, size)
+        tall = size
+        advance = 0.833 * size
+    } else {
+        for i in 1..5u64 { if tall == 0.0 && TALL[i] * base > least {
+            mark = letter(t, SIZE1 + i.to_u8() - 1, 0x221a, o, base)
+            tall = TALL[i] * base
+            advance = base
+        } }
+        if tall == 0.0 {
+            tall = least
+            advance = 1.056 * base
+            mark = Box {}
+            // The foot, then the stroke up to the line.
+            let foot = t.letter(SIZE4, 0x23b7) ?? Letter { depth: 0.885, height: 0.915, italic: 0.0, skew: 0.0, width: 1.056 }
+            mark.ink.push(Ink { x: 0.0, y: foot.depth * base, c: 0x23b7, face: SIZE4, size: base, color: o.color, colored: o.colored })
+            let y = (foot.depth + foot.height) * base
+            while y < tall - 0.6 * base { mark.ink.push(Ink { x: 0.0, y: y - 0.01, c: 0xe000, face: SIZE4, size: base, color: o.color, colored: o.colored }); y += 0.59 * base }
+            mark.ink.push(Ink { x: 0.0, y: tall - 0.605 * base, c: 0xe001, face: SIZE4, size: base, color: o.color, colored: o.colored })
+        }
+    }
+    let depth = tall - thick
+    if depth > inner.h + inner.d + clear { clear = (clear + depth - inner.h - inner.d) / 2.0 }
+    // Its top is that of the line.
+    let top = inner.h + clear + thick
+    let out = Box { w: advance + inner.w, h: top + thick, d: max(inner.d, tall - top) }
+    let lowest = top - tall
+    let sits = if mark.alone { lowest + mark.d } else { lowest }
+    for i in mark.ink { out.ink.push(Ink { y: i.y + sits, ..i }) }
+    out.ink.push(line(advance - 0.01, top - thick, inner.w + 0.01, thick, o))
+    out.add(inner, advance, 0.0)
+    if n.b == 0 { return out }
+    let index = lay(tree, t, n.b, o.with(6))
+    let up = 0.6 * (out.h - out.d)
+    // Before it, and a little over it.
+    let kern: f32 = 5.0 / 18.0 * o.k()
+    let back: f32 = 10.0 / 18.0 * o.k()
+    let all = Box { h: out.h, d: out.d }
+    all.add(index, kern, up)
+    let x = max(0.0, kern + index.w - back)
+    all.add(out, x, 0.0)
+    all.w = x + out.w
+    all
+}
+
+// Brackets.
+
+priv fn never_large(name: str) -> bool { is_one_of(name, "\\langle \\rangle / \\backslash") }
+/// Whether they are made of pieces at once, without the larger letters.
+priv fn stacks(name: str) -> u64 { if is_one_of(name, "( ) [ ] \\{ \\} \\lfloor \\rfloor \\lceil \\rceil") { 0 } else { 1 } }
+priv fn code_of(t: Tables, name: str) -> u32 { if t.sign(name, false) is .Some(s) { s.c } else { momark.char_at(name, 0) } }
+
+priv fn centered(move b: Box, o: Opt) -> Box {
+    let own = move b
+    let up = AXIS * o.k() - (own.h - own.d) / 2.0
+    for i in mut own.ink { i.y += up }
+    let half = (own.h + own.d) / 2.0
+    own.h = half + AXIS * o.k()
+    own.d = half - AXIS * o.k()
+    own.alone = false
+    own
+}
+
+priv fn large_bracket(t: Tables, name: str, size: u64, o: Opt, center: bool) -> Box {
+    let b = letter(t, SIZE1 + size.to_u8() - 1, code_of(t, name), o, SIZES[o.size - 1])
+    b.alone = false
+    if center { centered(move b, o) } else { b }
+}
+
+/// One at least so tall, in the middle of the line. Nothing for a point.
+priv fn bracket(t: Tables, name: str, tall: f32, o: Opt) -> Box {
+    if name.is_empty() { return space(NOTHING) }
+    let c = code_of(t, name)
+    let base = SIZES[o.size - 1]
+    for style in [6u8, 4, 2] {
+        if style > 2 && style > o.style { continue }
+        let k = o.with(style).k()
+        let l = t.letter(MAIN, c) ?? Letter { depth: 0.25, height: 0.75, italic: 0.0, skew: 0.0, width: 0.5 }
+        if (l.height + l.depth) * k > tall || is_one_of(name, "\\ulcorner \\urcorner \\llcorner \\lrcorner") { return centered(letter(t, if t.letter(MAIN, c).is_none() { AMS } else { MAIN }, c, o, k), o) }
+    }
+    if stacks(name) == 0 || never_large(name) {
+        for size in 1..5u64 {
+            let l = t.letter(SIZE1 + size.to_u8() - 1, c) ?? Letter { depth: 0.0, height: 0.0, italic: 0.0, skew: 0.0, width: 0.0 }
+            if (l.height + l.depth) * base > tall || (size == 4 && never_large(name)) { return large_bracket(t, name, size, o, true) }
+        }
+    }
+    stacked(t, name, tall, o, true)
+}
+
+/// Made of pieces, for any height.
+priv fn stacked(t: Tables, name: str, tall: f32, o: Opt, center: bool) -> Box {
+    let k = SIZES[o.size - 1]
+    // Top, middle, bottom, what is repeated; 0 for a line.
+    let (top, middle, bottom, more, face) = match name {
+        "(" => (0x239bu32, 0u32, 0x239du32, 0x239cu32, SIZE4), ")" => (0x239eu32, 0u32, 0x23a0u32, 0x239fu32, SIZE4)
+        "[" => (0x23a1u32, 0u32, 0x23a3u32, 0x23a2u32, SIZE4), "]" => (0x23a4u32, 0u32, 0x23a6u32, 0x23a5u32, SIZE4)
+        "\\lfloor" => (0x23a2u32, 0u32, 0x23a3u32, 0x23a2u32, SIZE4), "\\rfloor" => (0x23a5u32, 0u32, 0x23a6u32, 0x23a5u32, SIZE4)
+        "\\lceil" => (0x23a1u32, 0u32, 0x23a2u32, 0x23a2u32, SIZE4), "\\rceil" => (0x23a4u32, 0u32, 0x23a5u32, 0x23a5u32, SIZE4)
+        "\\{" => (0x23a7u32, 0x23a8u32, 0x23a9u32, 0x23aau32, SIZE4), "\\}" => (0x23abu32, 0x23acu32, 0x23adu32, 0x23aau32, SIZE4)
+        "\\lgroup" => (0x23a7u32, 0u32, 0x23a9u32, 0x23aau32, SIZE4), "\\rgroup" => (0x23abu32, 0u32, 0x23adu32, 0x23aau32, SIZE4)
+        "\\lmoustache" => (0x23a7u32, 0u32, 0x23adu32, 0x23aau32, SIZE4), "\\rmoustache" => (0x23abu32, 0u32, 0x23a9u32, 0x23aau32, SIZE4)
+        "\\uparrow" => (0x2191u32, 0u32, 0x23d0u32, 0x23d0u32, SIZE1), "\\downarrow" => (0x23d0u32, 0u32, 0x2193u32, 0x23d0u32, SIZE1), "\\updownarrow" => (0x2191u32, 0u32, 0x2193u32, 0x23d0u32, SIZE1)
+        "\\Uparrow" => (0x21d1u32, 0u32, 0x2016u32, 0x2016u32, SIZE1), "\\Downarrow" => (0x2016u32, 0u32, 0x21d3u32, 0x2016u32, SIZE1), "\\Updownarrow" => (0x21d1u32, 0u32, 0x21d3u32, 0x2016u32, SIZE1)
+        "\\|" => (0x2225u32, 0u32, 0x2225u32, 0x2225u32, SIZE1), _ => (0x2223u32, 0u32, 0x2223u32, 0x2223u32, SIZE1)
+    }
+    let none = Letter { depth: 0.0, height: 0.0, italic: 0.0, skew: 0.0, width: 0.0 }
+    let a = t.letter(face, top) ?? none
+    let m = if middle > 0 { t.letter(face, middle) ?? none } else { none }
+    let z = t.letter(face, bottom) ?? none
+    let r = t.letter(face, more) ?? none
+    let each = (r.height + r.depth) * k
+    let sides: f32 = if middle > 0 { 2.0 } else { 1.0 }
+    let least = (a.height + a.depth + m.height + m.depth + z.height + z.depth) * k
+    let count = std.f32.ceil(max(0.0, (tall - least) / (sides * each)))
+    let whole = least + count * sides * each
+    let out = Box { w: a.width * k }
+    let bar = more == 0x2223 || more == 0x2225 || more == 0x23d0 || more == 0x2016
+    let bars: Vec<f32> = match more { 0x2223 => [0.145], 0x2225 => [0.145, 0.367], 0x23d0 => [0.312], 0x2016 => [0.257, 0.478], _ => [] }
+    if bar {
+        // The ends of arrows are letters; all the rest is lines.
+        let from: f32 = if bottom == more { 0.0 } else { 0.3 * k }
+        let to = if top == more { whole } else { whole - 0.3 * k }
+        for x in bars { out.ink.push(line(x * k, from, 0.043 * k, to - from, o)) }
+        if top != more { out.ink.push(Ink { x: 0.0, y: whole - a.height * k, c: top, face, size: k, color: o.color, colored: o.colored }) }
+        if bottom != more { out.ink.push(Ink { x: 0.0, y: z.depth * k, c: bottom, face, size: k, color: o.color, colored: o.colored }) }
+    } else {
+        let put: Vec<(u32, f32)> = [(bottom, z.depth * k), (top, whole - a.height * k)]
+        let half = count * each
+        let y = (z.height + z.depth) * k
+        let reaches: Vec<f32> = [y]
+        if middle > 0 { put.push((middle, y + half + m.depth * k)); reaches.push(y + half + (m.height + m.depth) * k) }
+        // They overlap a little, not to leave thin gaps.
+        for start in reaches { for i in 0..(count.to_u64() + (if count > 0.0 { 1 } else { 0 })) { put.push((more, start + r.depth * k - 0.01 + std.num.min(i.to_f32() * each, half - each + 0.02))) } }
+        for p in put { out.ink.push(Ink { x: 0.0, y: p.1, c: p.0, face, size: k, color: o.color, colored: o.colored }) }
+    }
+    let depth = whole / 2.0 - AXIS * (if center { o.k() } else { k })
+    for i in mut out.ink { i.y -= depth }
+    out.h = whole - depth
+    out.d = depth
+    out
+}
+
+/// Tall enough for what is between them.
+priv fn beside(t: Tables, name: str, h: f32, d: f32, o: Opt) -> Box {
+    let axis = AXIS * o.k()
+    let far = max(h - axis, d + axis)
+    bracket(t, name, max(far / 500.0 * 901.0, 2.0 * far - 0.5), o)
+}
+
+priv fn fenced(tree: Tree, t: Tables, n: Node, o: Opt) -> Box {
+    let items: Vec<Item> = []
+    gather(tree, t, n.kids, o, mut items)
+    let (h, d) = (0.0f32, 0.0f32)
+    let top: Vec<u64> = []
+    for i in 0..n.kids.len() { if tree.nodes[n.kids[i]].kind == .Middle { top.push(i) } }
+    let direct = items.len() == n.kids.len()
+    for i in 0..items.len() { if !(direct && top.contains(i)) { h = max(h, items[i].shape.h); d = max(d, items[i].shape.d) } }
+    if direct { for i in top { items[i].shape = beside(t, tree.nodes[n.kids[i]].name, h, d, o) } }
+    let open = beside(t, n.name, h, d, o)
+    let close = beside(t, n.other, h, d, o)
+    let out = Box { w: open.w, h: open.h, d: open.d }
+    out.add(open, 0.0, 0.0)
+    // As a row that starts and ends with them.
+    let all: Vec<Item> = [Item { shape: Box {}, class: .Open, tight: o.style > 3 }]
+    for x in move items { all.push(move x) }
+    all.push(Item { shape: Box {}, class: .Close, tight: o.style > 3 })
+    out.follow(join(move all, o))
+    out.follow(close)
+    out
+}
+
+// Above and below.
+
+priv fn accent(tree: Tree, t: Tables, n: Node, o: Opt) -> Box {
+    let body = lay(tree, t, n.a, o.cramp())
+    let k = o.k()
+    let out = Box { w: body.w }
+    out.add(body, 0.0, 0.0)
+    if n.on && n.name.contains("arrow") || n.name.contains("harpoon") {
+        let right = !n.name.contains("left") || n.name.contains("leftright")
+        let left = n.name.contains("left")
+        let shape = arrow(t, max(body.w, k), left, right, if n.name.contains("Over") { 2 } else { 1 }, if n.name.contains("harpoon") { 1 } else { 0 }, o)
+        let x = (max(body.w, shape.w) - shape.w) / 2.0
+        let y = if n.also { 0.0 - body.d - 0.5 * k } else { body.h - 0.05 * k }
+        let h = out.h
+        out = Box { w: max(body.w, shape.w) }
+        out.add(body, (out.w - body.w) / 2.0, 0.0)
+        for i in shape.ink { out.ink.push(Ink { x: i.x + x, y: i.y + y, ..i }) }
+        if n.also { out.d = body.d + 0.522 * k } else { out.h = h + 0.522 * k }
+        return out
+    }
+    if n.name.contains("group") || n.name.contains("linesegment") {
+        let y = if n.also { 0.0 - body.d - 0.2 * k } else { body.h + 0.16 * k }
+        out.ink.push(line(0.0, y, body.w, 0.04 * k, o))
+        for x in [0.0f32, body.w - 0.04 * k] { out.ink.push(line(x, if n.name.contains("linesegment") { y - 0.08 * k } else if n.also { y } else { y - 0.12 * k }, 0.04 * k, 0.16 * k, o)) }
+        if n.also { out.d += 0.34 * k } else { out.h += 0.34 * k }
+        return out
+    }
+    let c: u32 = 0
+    let wide = n.on || n.name == "\\utilde"
+    let face: u8 = MAIN
+    if wide {
+        // The largest that is not wider.
+        c = if n.name.contains("tilde") { 0x2dc } else { 0x2c6 }
+        for i in 0..4u8 { if t.letter(SIZE1 + i, c) is .Some(l) { if l.width * k <= body.w + 0.1 * k || i == 0 { face = SIZE1 + i } } }
+        if body.w < 0.5 * k { face = MAIN }
+        if n.name == "\\widecheck" { face = MAIN; c = 0x2c7 }
+    } else if n.name == "\\vec" { c = 0x2192 } else if t.sign(n.name, n.text) is .Some(s) { c = s.c }
+    if c == 0 { return body }
+    // The arrow of \\vec is outside the room of its own letter.
+    let mark = letter(t, face, c, o, if n.name == "\\vec" { k * 0.5 } else { k })
+    if n.name == "\\vec" { mark.h = 0.714 * k; mark.d = 0.0; for i in mut mark.ink { i.y += 0.46 * k } } else { mark.w -= mark.italic }
+    let single = is_letter_alone(tree, n.a)
+    let skew: f32 = if single { body.skew } else { 0.0 }
+    let clear = std.num.min(body.h, o.m(X_HEIGHT))
+    // The slant at the end of a letter is not part of its middle.
+    let middle = (body.w - (if single { body.italic } else { 0.0 })) / 2.0 + skew
+    if n.also {
+        for i in mark.ink { out.ink.push(Ink { x: i.x + body.w / 2.0 - mark.w / 2.0, y: 0.0 - body.d - mark.h - 0.05 * k, ..i }) }
+        out.d = body.d + 0.3 * k
+        return out
+    }
+    for i in mark.ink { out.ink.push(Ink { x: i.x + middle - mark.w / 2.0, y: i.y + body.h - clear + mark.d, ..i }) }
+    out.h = max(body.h, body.h - clear + mark.d + mark.h)
+    out.italic = 0.0
+    out
+}
+
+/// A horizontal arrow of any length, around the middle of the line. `lines` is 1 or 2; `half` 1 for ⇀.
+priv fn arrow(t: Tables, w: f32, left: bool, right: bool, lines: u64, half: u64, o: Opt) -> Box {
+    let k = o.k()
+    let out = Box { w, h: 0.511 * k, d: 0.011 * k }
+    let (from, to) = (if left { 0.3 * k } else { 0.0 }, if right { w - 0.3 * k } else { w })
+    if lines == 1 { out.ink.push(line(from, 0.23 * k, to - from, 0.04 * k, o)) } else { for y in [0.133f32, 0.327] { out.ink.push(line(from, y * k, to - from, 0.04 * k, o)) } }
+    let _ = t
+    let (l, r): (u32, u32) = if lines == 2 { (0x21d0, 0x21d2) } else if half == 1 { (0x21bc, 0x21c0) } else if half == 2 { (0x21bd, 0x21c1) } else { (0x2190, 0x2192) }
+    // The whole letter, whose line is over the other.
+    if left { out.ink.push(Ink { x: 0.0, y: 0.0, c: l, face: MAIN, size: k, color: o.color, colored: o.colored }) }
+    if right { out.ink.push(Ink { x: w - k, y: 0.0, c: r, face: MAIN, size: k, color: o.color, colored: o.colored }) }
+    out
+}
+
+priv fn long_arrow(tree: Tree, t: Tables, n: Node, o: Opt) -> Box {
+    let k = o.k()
+    let above = lay(tree, t, n.a, o.up())
+    let below = if n.b > 0 { lay(tree, t, n.b, o.down()) } else { Box {} }
+    let pad = o.up().k()
+    let w = max(max(above.w, below.w) + pad, 1.469 * k)
+    let name = n.name
+    let two = name.contains("Right") || name.contains("Left")
+    let body = if name == "\\xlongequal" { let b = Box { w, h: 0.367 * k, d: -0.133 * k }; for y in [0.133f32, 0.327] { b.ink.push(line(0.0, y * k, w, 0.04 * k, o)) }; b } else {
+        arrow(t, w, name.contains("left") || name.contains("Left"), name.contains("right") || name.contains("Right") || name == "\\xmapsto", if two { 2 } else { 1 }, if name.contains("harpoonup") { 1 } else if name.contains("harpoondown") { 2 } else { 0 }, o)
+    }
+    if name == "\\xmapsto" { body.ink.push(line(0.0, 0.05 * k, 0.04 * k, 0.4 * k, o)) }
+    let tall: f32 = 0.522 * k
+    let axis = AXIS * k
+    let out = Box { w, h: axis + tall / 2.0, d: tall / 2.0 - axis }
+    out.add(body, 0.0, 0.0)
+    out.h = axis + tall / 2.0
+    out.d = tall / 2.0 - axis
+    let up = axis + 0.5 * tall + 0.111 * k
+    if above.d > 0.25 * k { up += above.d }
+    if n.a > 0 { out.add(above, (w - above.w) / 2.0, up) }
+    if n.b > 0 { out.add(below, (w - below.w) / 2.0, axis - below.h - 0.5 * tall - 0.111 * k) }
+    out
+}
+
+/// The brace above or below what is in it.
+priv fn brace(t: Tables, inner: Box, over: bool, o: Opt) -> Box {
+    let k = o.k()
+    let w = max(inner.w, 1.8 * k)
+    let out = Box { w, h: inner.h, d: inner.d }
+    out.add(inner, (w - inner.w) / 2.0, 0.0)
+    // Four curves, 0.45 wide, and lines between them.
+    let y = if over { inner.h + 0.1 * k + 0.33 * k } else { 0.0 - inner.d - 0.1 * k - 0.45 * k }
+    let (a, b, c, d): (u32, u32, u32, u32) = if over { (0xe150, 0xe153, 0xe152, 0xe151) } else { (0xe152, 0xe151, 0xe150, 0xe153) }
+    let _ = t
+    for p in [(a, 0.0f32), (b, w / 2.0 - 0.45 * k), (c, w / 2.0), (d, w - 0.45 * k)] { out.ink.push(Ink { x: p.1, y, c: p.0, face: SIZE4, size: k, color: o.color, colored: o.colored }) }
+    let length = w / 2.0 - 0.9 * k
+    if length > 0.0 { for x in [0.44f32 * k, w / 2.0 + 0.44 * k] { out.ink.push(line(x, y, length + 0.02 * k, 0.12 * k, o)) } }
+    if over { out.h = inner.h + 0.1 * k + 0.548 * k } else { out.d = inner.d + 0.1 * k + 0.548 * k }
+    out
+}
+
+priv fn array(tree: Tree, t: Tables, n: Node, o: Opt) -> Box {
+    let k = o.k()
+    let inner = o.with(n.m.to_u8())
+    let skip = n.n * 1.2 * k
+    let (strut_h, strut_d) = (0.7 * skip, 0.3 * skip)
+    let rule: f32 = 0.04 * k
+    let cells: Vec<Vec<Box>> = []
+    let widths: Vec<f32> = []
+    let heights: Vec<(f32, f32)> = []
+    let places: Vec<f32> = []
+    let lines: Vec<f32> = []
+    let total: f32 = 0.0
+    for i in 0..(if n.rules.is_empty() { 0 } else { n.rules[0] }) { if i > 0 { total += 0.25 * k }; lines.push(total) }
+    for r in 0..n.rows.len() {
+        let (h, d) = (strut_h, strut_d)
+        let made: Vec<Box> = []
+        for c in 0..n.rows[r].len() {
+            let b = lay(tree, t, n.rows[r][c], inner)
+            h = max(h, b.h)
+            d = max(d, b.d)
+            if c >= widths.len() { widths.push(0.0) }
+            widths[c] = max(widths[c], b.w)
+            made.push(move b)
+        }
+        let gap = n.gaps[r] * k
+        if gap > 0.0 { d = max(d, gap + strut_d); gap = 0.0 }
+        if n.on && r + 1 < n.rows.len() { d += 0.3 * k }
+        total += h
+        places.push(total)
+        total += d + gap
+        heights.push((h, d))
+        cells.push(move made)
+        if r + 1 < n.rules.len() { for i in 0..n.rules[r + 1] { if i > 0 { total += 0.25 * k }; lines.push(total) } }
+    }
+    let offset = total / 2.0 + AXIS * k
+    let out = Box { h: offset, d: total - offset }
+    let bars: Vec<f32> = []
+    let x: f32 = 0.0
+    for c in 0..widths.len() {
+        let col = if c < n.columns.len() && n.columns[c].align != 0 { n.columns[c] } else { Column {} }
+        let had = if c < n.columns.len() { n.columns[c].lines } else { 0 }
+        for i in 0..had { if i > 0 { x += 0.2 * k }; bars.push(x) }
+        if c > 0 || n.also { x += (if col.before >= 0.0 { col.before } else { 0.5 }) * k }
+        for r in 0..cells.len() {
+            if c >= cells[r].len() { continue }
+            let room = widths[c] - cells[r][c].w
+            let left: f32 = if col.align == 'l' { 0.0 } else if col.align == 'r' { room } else { room / 2.0 }
+            for i in cells[r][c].ink { out.ink.push(Ink { x: i.x + x + left, y: i.y + offset - places[r], ..i }) }
+        }
+        x += widths[c]
+        if c + 1 < widths.len() || n.also { x += (if col.after >= 0.0 { col.after } else { 0.5 }) * k }
+    }
+    let end = widths.len()
+    while end < n.columns.len() && n.columns[end].align != 0 { end += 1 }
+    if end < n.columns.len() { for i in 0..n.columns[end].lines { if i > 0 { x += 0.2 * k }; bars.push(x) } }
+    out.w = x
+    for b in bars { out.ink.push(line(b - rule / 2.0, 0.0 - out.d, rule, total, o)) }
+    for y in lines { out.ink.push(line(0.0, offset - y - rule / 2.0, x, rule, o)) }
+    for r in 0..n.tags.len() { if n.tags[r] > 0 {
+        let tag = lay(tree, t, n.tags[r], Opt { style: 2, ..o })
+        for i in tag.ink { out.ink.push(Ink { x: i.x + x + 2.0 * k, y: i.y + offset - places[r], ..i }) }
+        out.w = max(out.w, x + 2.0 * k + tag.w)
+    } }
+    out
+}

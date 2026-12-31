@@ -1,0 +1,81 @@
+/// The fonts of formulas, and what is known about their letters and signs: see tools/math.mjs.
+namespace momark.math
+
+/// The faces of the window from here on are those of formulas, in the order of tools/math.mjs.
+pub const FIRST_FACE: u8 = 24
+pub const FACE_FILES: [str; 18] = [
+    "Main-Regular", "Main-Italic", "Main-Bold", "Main-BoldItalic", "Math-Italic", "Math-BoldItalic", "AMS-Regular"
+    "Size1-Regular", "Size2-Regular", "Size3-Regular", "Size4-Regular", "Caligraphic-Regular", "Fraktur-Regular"
+    "SansSerif-Regular", "SansSerif-Bold", "SansSerif-Italic", "Script-Regular", "Typewriter-Regular"
+]
+pub const MAIN: u8 = 0
+pub const MAIN_ITALIC: u8 = 1
+pub const MAIN_BOLD: u8 = 2
+pub const MAIN_BOLD_ITALIC: u8 = 3
+pub const ITALIC: u8 = 4
+pub const BOLD_ITALIC: u8 = 5
+pub const AMS: u8 = 6
+/// Then the other three.
+pub const SIZE1: u8 = 7
+pub const SIZE4: u8 = 10
+pub const CALLIGRAPHIC: u8 = 11
+pub const FRAKTUR: u8 = 12
+pub const SANS: u8 = 13
+pub const SANS_BOLD: u8 = 14
+pub const SANS_ITALIC: u8 = 15
+pub const SCRIPT: u8 = 16
+pub const TYPEWRITER: u8 = 17
+
+/// In ems.
+@derive(Copy)
+pub struct Letter { pub depth: f32, pub height: f32, pub italic: f32, pub skew: f32, pub width: f32 }
+
+/// What kind of sign something is decides the space around it.
+@derive(Copy, Eq, Show)
+pub enum Class { None, Ord, Op, Bin, Rel, Open, Close, Punct, Inner }
+
+@derive(Copy, Eq)
+pub enum SignKind { Letter, Plain, Classed, Op, Accent, Space }
+
+@derive(Copy)
+pub struct Sign { pub kind: SignKind, pub class: Class, pub ams: bool, pub c: u32 }
+
+/// Read the first time that there is a formula.
+pub struct Tables {
+    pub ready: bool = false
+    letters: Map<u64, Letter> = Map.new()
+    /// The key starts with m or t: in formulas, or in text inside them.
+    signs: Map<str, Sign> = Map.new()
+    macros: Map<str, str> = Map.new()
+}
+
+priv fn thousandths(n: i64) -> f32 { n.to_f32() / 1000.0 }
+priv fn letter_key(face: u8, c: u32) -> u64 { face.to_u64() * 4294967296 + c.to_u64() }
+
+pub fn Tables.load(mut t: Tables) {
+    if t.ready { return }
+    t.ready = true
+    for line in momark.MATH_LETTERS.split("\n") {
+        let n: Vec<i64> = []
+        for word in line.split(" ") { n.push(std.num.parse_i64(word) ?? 0) }
+        t.letters.insert(letter_key(n[0].to_u8(), n[1].to_u32()), Letter { depth: thousandths(n[2]), height: thousandths(n[3]), italic: thousandths(n[4]), skew: thousandths(n[5]), width: thousandths(n[6]) })
+    }
+    for line in momark.MATH_SIGNS.split("\n") {
+        let words = line.split(" ")
+        let (kind, class) = match words[2] {
+            "i" => (SignKind.Letter, Class.Ord), "o" => (SignKind.Plain, Class.Ord), "b" => (SignKind.Classed, Class.Bin), "r" => (SignKind.Classed, Class.Rel)
+            "(" => (SignKind.Classed, Class.Open), ")" => (SignKind.Classed, Class.Close), "p" => (SignKind.Classed, Class.Punct), "n" => (SignKind.Classed, Class.Inner)
+            "O" => (SignKind.Op, Class.Op), "a" => (SignKind.Accent, Class.Ord), _ => (SignKind.Space, Class.None)
+        }
+        t.signs.insert("${words[0]}${words[1]}", Sign { kind, class, ams: words[3] == "a", c: (std.num.parse_u32(words[4]) ?? 0) })
+    }
+    for line in momark.MATH_MACROS.split("\n") {
+        let to = line.find(" ") ?? line.len()
+        t.macros.insert(line[0..to].clone(), line[std.num.min(to + 1, line.len())..line.len()].clone())
+    }
+}
+
+pub fn Tables.letter(t: Tables, face: u8, c: u32) -> Option<Letter> { t.letters.lookup(letter_key(face, c)) }
+pub fn Tables.sign(t: Tables, name: str, text: bool) -> Option<Sign> { t.signs.lookup(if text { "t$name" } else { "m$name" }) }
+pub fn Tables.has_macro(t: Tables, name: str) -> bool { t.macros.contains(name) }
+pub fn Tables.macro_of(t: Tables, name: str) -> str { t.macros.lookup(name) ?? "" }

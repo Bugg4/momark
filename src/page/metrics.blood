@@ -6,6 +6,8 @@ pub service Metrics {
     fn width(text: str, size: f32, face: u8) -> f32
     /// Above and below the line that letters stand on.
     fn heights(size: f32, face: u8) -> (f32, f32)
+    /// Of a capital letter; 0 if the font does not say it.
+    fn capital(size: f32, face: u8) -> f32
 }
 
 pub layer Metrics.Live(move window: u64): Metrics needs { ui.WindowHost } {
@@ -17,11 +19,17 @@ pub layer Metrics.Live(move window: u64): Metrics needs { ui.WindowHost } {
         let _ = ui.WindowHost.font_metrics(window, size, face.to_u64(), mut slots)
         if slots[0] > 0.0 { (slots[0], slots[1]) } else { (size * 0.9, size * 0.25) }
     }
+    fn capital(size: f32, face: u8) -> f32 {
+        let slots: [f32; 4] = [0.0; 4]
+        let _ = ui.WindowHost.font_metrics(window, size, face.to_u64(), mut slots)
+        slots[3]
+    }
 }
 
 pub layer Metrics.Fixed: Metrics {
     fn width(text: str, size: f32, face: u8) -> f32 { let _ = face; text.char_count().to_f32() * size * 0.5 }
     fn heights(size: f32, face: u8) -> (f32, f32) { let _ = face; (size * 0.8, size * 0.2) }
+    fn capital(size: f32, face: u8) -> f32 { let _ = face; size * 0.7 }
 }
 
 // The first four are of the interface; those of the document change with it.

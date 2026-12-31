@@ -20,7 +20,7 @@ const ITEM_INDENT: f32 = 28.0
 const QUOTE_INDENT: f32 = 21.0
 const NOTE_INDENT: f32 = 30.0
 
-pub struct Words { pub contents: str, pub empty: str, pub missing: str, pub loops: str, pub edit: str, pub blank: str, pub callouts: Vec<str> = [] }
+pub struct Words { pub contents: str, pub empty: str, pub missing: str, pub loops: str, pub edit: str, pub blank: str, pub unknown: str = "", pub callouts: Vec<str> = [] }
 
 /// `old` is the page before the last change: blocks that are the same are only moved.
 pub fn compose(mut set: Setter, w: Whole, look: Look, words: Words, move old: Page) -> Page needs { Metrics } {
@@ -82,7 +82,8 @@ pub fn compose(mut set: Setter, w: Whole, look: Look, words: Words, move old: Pa
         if is_first_note { gap = em * 3.4 }
         y += gap
 
-        let key = laid_key(w, step, b, p, look, before, gap)
+        let open = set.open is .Some(o) && o.0 == step.part && o.1.from >= b.span.from && o.1.to <= b.span.to
+        let key = laid_key(w, step, b, p, look, before, gap, if open { if set.open is .Some(o) { o.1.from + 1 - b.span.from } else { 0 } } else { 0 })
         let laid = Laid {}
         let reused = false
         if known.lookup(key) is .Some(i) && old.laids[i].key == key {
@@ -129,9 +130,9 @@ pub fn shares_list(a: Block, b: Block) -> bool {
     false
 }
 
-priv fn laid_key(w: Whole, step: Step, b: Block, p: Part, look: Look, before: Option<u64>, gap: f32) -> u64 {
+priv fn laid_key(w: Whole, step: Step, b: Block, p: Part, look: Look, before: Option<u64>, gap: f32, open: u64) -> u64 {
     let h = hash_text(p.text[b.span.from..b.span.to])
-    let extra = "${step.number} ${look.width.to_u64()} ${(look.size * 8.0).to_u64()} ${look.version} ${gap.to_u64()} ${w.settings.justify} ${b.omitted} ${b.fit} ${step.part} ${b.kind == .Heading} ${look.plain}"
+    let extra = "${step.number} ${look.width.to_u64()} ${(look.size * 8.0).to_u64()} ${look.version} ${gap.to_u64()} ${w.settings.justify} ${b.omitted} ${b.fit} ${step.part} ${b.kind == .Heading} ${look.plain} $open"
     for level in b.path {
         let first = !(before is .Some(o) && has_level(p.blocks[o], level.id))
         extra.push(" ${level.callout.name()} ${level.number} $first ${level.marker.len()}")
@@ -143,6 +144,57 @@ priv fn laid_key(w: Whole, step: Step, b: Block, p: Part, look: Look, before: Op
     if b.kind == .Heading { extra.push(" ${w.settings.casing[b.depth - 1].name()}") }
     if b.kind == .Toc { for e in w.entries { extra.push("${e.text} ${e.number} ${e.depth} ${e.omitted}") }; extra.push("${w.settings.toc.depth} ${w.settings.toc.own} ${w.settings.toc.pictures}") }
     hash_text(extra, h)
+}
+
+priv fn s_open(set: Setter, step: Step, b: Block) -> bool { set.open is .Some(o) && o.0 == step.part && o.1.from >= b.span.from && o.1.to <= b.span.to }
+
+pub fn source_of(s: str, b: Block) -> str {
+    let out = ""
+    for l in b.lines { if !out.is_empty() { out.push("\n") }; out.push(s[l.from..l.to]) }
+    out
+}
+
+/// A formula on lines of its own, in the middle. False if its source is to be shown.
+priv fn lay_math(mut set: Setter, mut out: Laid, p: Part, b: Block, x: f32, width: f32, em: f32, open: bool) -> bool needs { Metrics } {
+    let s = source_of(p.text, b)
+    if open || is_blank(s) { return false }
+    let (f, wrong) = set.formula(s, true)
+    if !wrong.is_empty() { return false }
+    place_formula(mut out, move f, x, 0.0, width, em, Span { from: b.lines[0].from, to: b.lines[b.lines.len() - 1].to })
+    true
+}
+
+/// Made smaller if it is wider than the page.
+priv fn place_formula(mut out: Laid, move f: momark.math.Formula, x: f32, top: f32, width: f32, em: f32, span: Span) {
+    let own = move f
+    let k = em * MATH_SIZE
+    let side = if own.has_tag { own.tag.w + 2.0 } else { 0.0 }
+    let whole = (own.shape.w + side * 2.0) * k
+    if whole > width { k *= width / whole }
+    let (up, down) = (std.num.max(own.shape.h, own.tag.h) * k, std.num.max(own.shape.d, own.tag.d) * k)
+    let base = top + 6.0 + up
+    let left = x + (width - own.shape.w * k) / 2.0
+    let first = out.frags.len()
+    let kind: FragKind = if span.to > span.from { .Math } else { .Label }
+    if own.has_tag {
+        out.formulas.push(momark.math.Formula { shape: own.tag.clone(), tag: momark.math.Box {} })
+        out.frags.push(Frag { kind: .Label, x: x + width - own.tag.w * k, y: base, w: own.tag.w * k, face: DOC, size: k, formula: out.formulas.len().to_u32() })
+    }
+    let w = own.shape.w * k
+    out.formulas.push(move own)
+    out.frags.push(Frag { kind, x: left, y: base, w, from: span.from, to: span.to, face: DOC, size: k, height: up, formula: out.formulas.len().to_u32() })
+    if kind == .Math { out.lines.push(Line { x: left, y: top, w, h: up + down + 12.0, base, from: span.from, to: span.to, first, last: out.frags.len() }) }
+    out.h = base + down + 6.0
+}
+
+/// Below the source of a formula, how it looks; or what is wrong.
+priv fn lay_preview(mut set: Setter, mut out: Laid, s: str, x: f32, width: f32, em: f32, words: Words) needs { Metrics } {
+    if is_blank(s) { return }
+    let (f, wrong) = set.formula(s, true)
+    if wrong.is_empty() { let top = out.h + 4.0; place_formula(mut out, move f, x, top, width, em, Span {}); return }
+    let text = words.unknown.clone().replace("{what}", wrong).clone()
+    out.frags.push(label(mut set, text, x + 2.0, out.h + base_in(13.0, UI_REGULAR, 26.0), 13.0, UI_REGULAR, .Error))
+    out.h += 26.0
 }
 
 pub fn has_level(b: Block, id: u64) -> bool {
@@ -231,6 +283,7 @@ priv fn lay_block(mut set: Setter, w: Whole, step: Step, look: Look, words: Word
     }
     let width = std.num.max(look.width - x, 60.0)
     let flow = Flow { x, width, size: em, ink, style, justify: w.settings.justify }
+    let is_drawn = b.kind == .Code && b.math && lay_math(mut set, mut out, p, b, x, width, em, s_open(set, step, b))
     match b.kind {
         .Para => out.h = lay_text(mut set, mut out, p.text, p.inlines[step.block][0], b.lines[0].from, 0.0, flow, w.notes, step.part, p.path)
         .Heading => {
@@ -252,10 +305,11 @@ priv fn lay_block(mut set: Setter, w: Whole, step: Step, look: Look, words: Word
                 out.frags.push(label(mut set, "⊘", last.x + last.w + flow.size * 0.35, last.base - flow.size * 0.06, flow.size * 0.9, UI_REGULAR, .Muted))
             }
         }
+        .Code if is_drawn => {}
         .Code | .Html => {
             let is_code = b.kind == .Code
             let y: f32 = if is_code { 18.0 } else { 0.0 }
-            let code = Flow { x: if is_code { x + 16.0 } else { x }, width: if is_code { width - 32.0 } else { width }, size: em, height: 1.32, ink: if is_code { .Text } else { .Muted } }
+            let code = Flow { style: CODE, x: if is_code { x + 16.0 } else { x }, width: if is_code { width - 32.0 } else { width }, size: em, height: 1.32, ink: if is_code { .Text } else { .Muted } }
             for line in b.lines {
                 let inline = Inline {}
                 if !line.is_empty() { inline.pieces.push(Piece { kind: .Text, span: line, style: CODE }) }
@@ -268,6 +322,7 @@ priv fn lay_block(mut set: Setter, w: Whole, step: Step, look: Look, words: Word
             }
             out.h = y + (if is_code { 18.0 } else { 0.0 })
             if is_code { out.shapes.push(Shape { x, y: 0.0, w: width, h: out.h, fill: .Desk, radius: 7.0 }) }
+            if b.math { lay_preview(mut set, mut out, source_of(p.text, b), x, width, em, words) }
         }
         .Rule => {
             out.shapes.push(Shape { x, y: 0.0, w: width, h: 2.0, fill: .Line })

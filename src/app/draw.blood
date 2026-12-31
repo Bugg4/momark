@@ -156,7 +156,7 @@ priv fn App.format(app: App) -> Format {
     out.link = e.link_at(e.head) is .Some(_)
     if e.block_at(e.head) is .Some(i) {
         let b = e.main().blocks[i]
-        out.code = b.kind == .Code
+        out.code = b.kind == .Code && !b.math
         out.table = b.kind == .Table
         for level in b.path { if level.kind == .Quote { out.quote = true } }
         if item_of(b) is .Some(level) { out.list = if level.task != .None { 3 } else if level.kind == .Ordered { 2 } else { 1 } }
@@ -395,15 +395,15 @@ priv fn shortcuts(app: App, mut v: ui.View<Msg>) {
         v.key(.F { n: 3 }, ui.Mods {}, .Do(.FindNext))
         v.key(.F { n: 3 }, ui.Mods { shift: true }, .Do(.FindPrevious))
     }
-    let plain: [(u32, Command); 26] = [
+    let plain: [(u32, Command); 27] = [
         ('n', .NewWindow), ('o', .Open), ('s', .Save), ('z', .Undo), ('y', .Redo), ('x', .Cut), ('c', .Copy), ('v', .Paste), ('a', .SelectAll)
-        ('f', .Find), ('k', .Link), ('b', .Format(BOLD)), ('i', .Format(ITALIC)), ('u', .Format(UNDER)), (',', .Settings), ('/', .ToggleSource), ('e', .ToggleSource)
+        ('f', .Find), ('k', .Link), ('m', .Formula(false)), ('b', .Format(BOLD)), ('i', .Format(ITALIC)), ('u', .Format(UNDER)), (',', .Settings), ('/', .ToggleSource), ('e', .ToggleSource)
         ('+', .ZoomIn), ('=', .ZoomIn), ('-', .ZoomOut), ('0', .ZoomReset), ('9', .LastTab), ('t', .NewTab), ('w', .CloseActive), ('\u{f2}', .Terminal), ('`', .Terminal)
     ]
     for k in plain { v.key(.Char { ch: k.0 }, ctrl, .Do(k.1.clone())) }
     for n in 1..9u64 { v.key(.Char { ch: 48 + n.to_u32() }, ctrl, .Do(.TabNumber(n))) }
-    let shifted: [(u32, Command); 12] = [
-        ('s', .SaveAs), ('e', .Export), ('t', .Reopen), ('w', .CloseWindow), ('l', .ToggleContents), ('d', .ToggleImports), ('z', .Redo), ('v', .PastePlain)
+    let shifted: [(u32, Command); 13] = [
+        ('s', .SaveAs), ('m', .Formula(true)), ('e', .Export), ('t', .Reopen), ('w', .CloseWindow), ('l', .ToggleContents), ('d', .ToggleImports), ('z', .Redo), ('v', .PastePlain)
         ('+', .ZoomIn), ('=', .ZoomIn), ('7', .ToggleSource), ('/', .ToggleSource)
     ]
     for k in shifted {

@@ -473,6 +473,12 @@ pub fn Editor.enter(mut e: Editor, line_only: bool) {
     let empty = b.lines.len() == 1 && b.lines[0].is_empty()
     if empty && b.path.len() > 0 { e.leave_level(block); return }
     if empty && b.hole { return }
+    if b.lines.len() == 1 && e.text[b.lines[0].from..b.lines[0].to] == "$$$$" && at == b.lines[0].to {
+        // "$$" and Enter.
+        let text = "\n$lead\n$lead$$$$"
+        e.replace(at, at, text, at + 1 + lead.len())
+        return
+    }
     if b.lines.len() == 1 && starts_code(e.text[b.lines[0].from..b.lines[0].to]) {
         // "```" and Enter.
         let text = "\n$lead\n$lead```"
@@ -731,6 +737,15 @@ fn Editor.requote(mut e: Editor, from: u64, to: u64, quoted: bool) {
         at = end + 1
     }
     e.change(move edits)
+}
+
+/// What is selected becomes a formula, or there is an empty one to write in.
+pub fn Editor.insert_formula(mut e: Editor) {
+    let s = e.selection()
+    let inner = e.text[s.from..s.to].trim().clone()
+    if inner.contains("\n") || inner.contains("$$") { return }
+    let at = s.from + 1 + inner.len()
+    e.replace(s.from, s.to, "$$$inner$$", at)
 }
 
 pub fn Editor.toggle_code_block(mut e: Editor) {

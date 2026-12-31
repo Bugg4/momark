@@ -16,7 +16,7 @@ priv fn sketch_inline(s: str) -> str {
         if p.style & UNDER != 0 { letters.push("u") }
         if p.style & CODE != 0 { letters.push("c") }
         if p.style & LINK != 0 { letters.push("l") }
-        let kind = match p.kind { .Text => "", .Soft => "~", .Break => "!", .Image => "@", .Note => "^", .Html => "<", .Mark => "" }
+        let kind = match p.kind { .Text => "", .Soft => "~", .Break => "!", .Image => "@", .Note => "^", .Html => "<", .Math => "$$", .Mark => "" }
         if !p.shown.is_empty() { text = p.shown.clone() }
         out.push("[$kind$letters:$text]")
     }
@@ -56,4 +56,18 @@ test "resized pictures" {
 test "words without formatting" {
     assert plain_text("**A** [b](c) `d` ![e](f)") == "A b d e"
     assert fold("Perché È") == "perche e"
+}
+
+/// The formulas of a line; those written large with an exclamation mark.
+priv fn formulas_of(s: str) -> str {
+    let out = ""
+    for p in read_inline(s, [Span { from: 0, to: s.len() }], Definitions {}).pieces { if p.kind == .Math { out.push("${if p.index == 1 { "!" } else { "" }}${p.shown};") } }
+    out
+}
+
+test "formulas between dollars, but not prices" {
+    assert formulas_of("a $$x^2$$ b, $$y$$. **$$a*b*c$$**") == "x^2;y;a*b*c;"
+    assert formulas_of("costa 5$$ e 10$$, $$5 e $$10, $$20,000 and USD$$30") == ""
+    assert formulas_of("\\$$x$$ $$ a $$ $$x$$2 `$$x$$`") == ""
+    assert formulas_of("$$$$x$$$$ e $$`a_b`$$ $$a\\$$b$$") == "!x;a_b;a\\$$b;"
 }

@@ -68,6 +68,8 @@ pub struct Block {
     /// The language of code.
     pub info: Span = Span {}
     pub fenced: bool = false
+    /// It is a formula: between lines with $$, or code whose language is math.
+    pub math: bool = false
     /// Of a definition or an import.
     pub label: Span = Span {}
     pub url: Span = Span {}
@@ -91,6 +93,8 @@ priv enum Leaf {
     None
     Para
     Fence { sign: u8, count: u64, indent: u64, depth: u64 }
+    /// Up to a line that ends with $$.
+    Dollars { depth: u64 }
     /// Up to a blank line, or to a line with the given end.
     Html { end: u8 }
     Indented
@@ -193,6 +197,20 @@ priv fn read_line(mut p: Parser, s: str, start: u64, end: u64, hole: Option<u64>
         p.leaf = .None
     }
 
+    if p.leaf is .Dollars { depth } {
+        if matched >= depth {
+            let last = p.blocks.len() - 1
+            p.blocks[last].span.to = end
+            let to = trim_blanks_end(s, at, end)
+            let closes = to >= at + 2 && s[to - 2..to] == "$$$$"
+            if !closes || skip_blanks(s, at, to) < to - 2 { p.blocks[last].lines.push(Span { from: at, to: if closes { to - 2 } else { end } }) }
+            if closes { p.leaf = .None }
+            p.blank_before = false
+            return
+        }
+        p.leaf = .None
+    }
+
     let (space, text) = indent_at(s, at, end, start)
     if text >= end {
         read_blank(mut p, s, start, at, end, matched, hole)
@@ -280,12 +298,27 @@ priv fn read_line(mut p: Parser, s: str, start: u64, end: u64, hole: Option<u64>
         p.leaf = .None
         return
     }
+    if b == '$' && byte_at(s, text + 1) == '$' {
+        let from = text + 2
+        let same = s[from..content].contains("$$$$")
+        if content >= from + 2 && s[content - 2..content] == "$$$$" && !s[from..content - 2].contains("$$$$") {
+            p.blocks.push(Block { kind: .Code, span: whole, lines: [Span { from, to: content - 2 }], path: p.stack.clone(), info: Span { from, to: from }, fenced: true, math: true })
+            p.leaf = .None
+            return
+        }
+        if !same && closes_later(s, end) {
+            let first: Vec<Span> = if from < content { [Span { from, to: end }] } else { [] }
+            p.blocks.push(Block { kind: .Code, span: whole, lines: move first, path: p.stack.clone(), info: Span { from, to: from }, fenced: true, math: true })
+            p.leaf = .Dollars { depth: p.stack.len() }
+            return
+        }
+    }
     if b == '`' || b == '~' {
         let run = text
         while run < end && s.byte(run) == b { run += 1 }
         let info = Span { from: skip_blanks(s, run, end), to: content }
         if run - text >= 3 && !(b == '`' && s[run..end].contains("`")) {
-            p.blocks.push(Block { kind: .Code, span: whole, path: p.stack.clone(), info: if info.from > info.to { Span { from: end, to: end } } else { info }, fenced: true })
+            p.blocks.push(Block { kind: .Code, span: whole, path: p.stack.clone(), info: if info.from > info.to { Span { from: end, to: end } } else { info }, fenced: true, math: info.from < info.to && s[info.from..info.to] == "math" })
             p.leaf = .Fence { sign: b, count: run - text, indent: space, depth: p.stack.len() }
             return
         }
@@ -391,6 +424,19 @@ priv fn read_blank(mut p: Parser, s: str, start: u64, at: u64, end: u64, matched
 }
 
 /// Whether the next line is empty too, apart from the marks of quotes.
+/// Whether a line after this one ends a formula. Without one, $$ is only text: what is below must not become part
+/// of it while it is typed.
+priv fn closes_later(s: str, end: u64) -> bool {
+    let at = end + 1
+    while at < s.len() {
+        let to = line_end(s, at)
+        let last = trim_blanks_end(s, at, to)
+        if last >= at + 2 && s[last - 2..last] == "$$$$" { return true }
+        at = to + 1
+    }
+    false
+}
+
 priv fn is_blank_rest(s: str, from: u64, stack: Vec<Level>) -> bool {
     let end = line_end(s, from)
     let i = from

@@ -61,6 +61,8 @@ headings (`upper`, `lower`, `sentence`, `title`, for each level) are only shown,
 - A double click on a picture opens it, for arrows, circles, highlights, words and to crop it. The picture is never
   changed: what is drawn is in an SVG next to it, with all of the picture inside, and can be changed later.
 - A picture is resized from its corner, which writes `<img … width="300">`: Markdown has no sizes.
+- Formulas of TeX, as on GitHub: `$x^2$` in the text (Ctrl+M), and between lines with `$$`, or in a block of code
+  whose language is `math`, on their own (Ctrl+Shift+M). The source shows while the cursor is in one.
 - Notes, underline (`<ins>`), callouts as on GitHub (`> [!NOTE]`), and tables that scroll sideways or wrap
   (`<!-- momark: fit table -->`).
 - A Word document (`.docx`) that is opened becomes a Markdown copy, with its pictures in `images/`.
@@ -80,6 +82,12 @@ It needs Blood 0.0.28, a later version may not build this without changes, and N
   `setup.sh` downloads the renderer into `.tools`.
 - **Windows**: LLVM, and the C++ tools of Visual Studio with the Windows SDK; the commands run in Git Bash. The
   installer is made with Inno Setup: `iscc /DVersion=0.3.0 installer\momark.iss`.
+
+### Newer libraries
+
+`tools/update.sh latest` takes again what comes from other projects: the icons of Lucide, hyphenation, and of KaTeX
+the signs, macros, measures and fonts, with the sizes that it gives to the formulas in `testdata/math.txt`. The tests
+then compare them with ours: the layout in `src/math` is written by hand, and a difference says what changed there.
 
 ### Release a version
 
@@ -104,6 +112,7 @@ document also saves the chapters that were changed.
 | `src/core` | Reading Markdown, chapters, contents, numbers, settings, export, justified lines |
 | `src/page` | Where everything goes, the cursor, and what each edit does |
 | `src/app` | Window, tabs, menus, dialogs, files, terminal; `script.blood` plays the tests |
+| `src/math` | Formulas: reading TeX, and where each letter goes, by the rules of [KaTeX](https://katex.org) |
 | `src/docx` | Word documents, read from their XML |
 | `src/generated` | Icons, words of the interface, hyphenation and old symbol fonts, by `tools/generate.mjs`; `tools/update.sh` takes newer ones |
 | `tests/app.mjs` | Keys and clicks on the running program |

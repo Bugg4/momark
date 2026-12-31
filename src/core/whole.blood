@@ -166,6 +166,7 @@ pub fn heading_text(p: Part, block: u64, casing: Casing = .None) -> str {
         match piece.kind {
             .Text => if piece.shown.is_empty() { out.push(s[piece.span.from..piece.span.to]) } else { out.push(piece.shown) }
             .Soft | .Break => out.push(" ")
+            .Math => out.push(piece.shown)
             _ => {}
         }
     }

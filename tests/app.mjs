@@ -124,6 +124,13 @@ const cases = {
     start: { 'a.md': `---\nmomark:\n  justify: true\n---\n\n${'Precipitevolissimevolmente della grammatica internazionale con le straordinarie conversazioni. '.repeat(9)}\n` },
     steps: 'wait 60\nkey Ctrl+End\ntype Fine', files: { 'a.md': (found) => found.includes('justify') },
   },
+  'a formula of its own, with two dollars and Enter': { steps: 'type $$\nkey Enter\ntype a^2\nkey Enter\ntype +b\nkey Enter Enter Enter\ntype dopo', text: '$$\na^2\n+b\n$$\n\ndopo', loose: true },
+  'a formula in the line, from its key, and around what is selected': {
+    steps: 'type sia \ndo formula\ntype x^2\nkey Right\ntype  e y\nkey Shift+Left\ndo formula\nkey End\ntype .', text: 'sia $x^2$ e $y$.',
+  },
+  'the cursor goes into a formula and out of it': {
+    start: { 'a.md': 'a $x+y$ b\n' }, steps: 'key Home Right Right Right Right\ntype 2\nkey End\ntype !\nkey Home Right Right Right Right Right Right Right Right Right\ntype ,', text: 'a $x2+y$ ,b!\n', loose: true,
+  },
   'capital letters are only shown, and written by the export': {
     start: { 'a.md': '# uno due\n\n!include [C](c.md)\n', 'c.md': '# tre\n' },
     steps: 'do capitals\ntype mille \nkey Ctrl+s\ndo export\nchosen {}/tutto.md\nwait 30',

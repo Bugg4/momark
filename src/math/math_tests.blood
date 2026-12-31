@@ -1,0 +1,37 @@
+namespace momark.math
+
+priv fn shape(tables: Tables, s: str) -> Box fails { Wrong } {
+    let tree = read_formula(s, tables)?
+    lay_formula(tree, tables, true).shape
+}
+
+test "formulas are as tall as those of KaTeX" {
+    provide { std.os.Libc, std.sys.Host } {
+        let tables = Tables {}
+        tables.load()
+        let bad = ""
+        for line in std.sys.Fs.read_text("testdata/math.txt")?.split("\n") {
+            if line.is_empty() || line.starts_with("#") { continue }
+            let parts = line.split("\t")
+            let h = std.num.parse_f32(parts[1]) ?? 0.0
+            let d = std.num.parse_f32(parts[2]) ?? 0.0
+            let made = try shape(tables, parts[0])
+            match made {
+                .Ok(b) => if std.f32.abs(b.h - h) > 0.02 || std.f32.abs(b.d - d) > 0.02 { bad.push("\n${parts[0]}: ${b.h} ${b.d}, KaTeX $h $d") }
+                .Err(.Formula { why }) => bad.push("\n${parts[0]}: ? $why")
+            }
+        }
+        std.sys.Fs.write_atomic("out/math-differences.txt", std.bytes.of_str(bad))?
+        assert bad == ""
+    }
+}
+
+test "what is not known is said" {
+    let tables = Tables {}
+    tables.load()
+    for pair in [("\\foo", "\\foo"), ("\\frac{a}", "{…}"), ("{a", "}"), ("a^b^c", "^ ^"), ("\\begin{pmatrix}a", "\\end{pmatrix}"), ("\\left(a", "\\right"), ("a}", "}")] {
+        let made = try read_formula(pair.0, tables)
+        let why = match made { .Ok(_) => "", .Err(.Formula { why }) => why.clone() }
+        assert why == pair.1
+    }
+}

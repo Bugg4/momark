@@ -245,6 +245,7 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
         .Import => app.when_saved(.Chapters)
         .Picture => app.when_saved(.Picture)
         .Toc => app.tabs[i].editor.insert_block("[toc]", 5, true)
+        .Formula(alone) => if alone { app.tabs[i].editor.insert_block("$$$$\n\n$$$$", 3) } else { app.tabs[i].editor.insert_formula() }
         _ => if !app.editor().source { app.edit(command) }
     }
     if app.tabs.is_empty() || app.ended { return }

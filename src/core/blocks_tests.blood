@@ -14,7 +14,7 @@ priv fn sketch(s: str, hole: Option<u64> = .None) -> str {
             }
         }
         out.push(match b.kind {
-            .Para => "p", .Heading => "h${b.depth}", .Code => "code", .Rule => "hr", .Table => "table", .Html => "html"
+            .Para => "p", .Heading => "h${b.depth}", .Code => if b.math { "math" } else { "code" }, .Rule => "hr", .Table => "table", .Html => "html"
             .Comment => "comment", .Toc => "toc", .Include => "include", .LinkDef => "def", .Callout => "callout"
         })
         if b.kind == .Table {
@@ -70,4 +70,16 @@ test "an empty line under the cursor" {
     assert sketch("a\n\nb", .Some(2)) == "p:a / p:b"
     assert sketch("", .Some(0)) == "p:"
     assert sketch("a\n\n", .Some(3)) == "p:a / p:"
+}
+
+test "formulas on their own lines" {
+    assert sketch("$$$$\na\n+b\n$$$$\n\nc") == "math:a:+b / p:c"
+    assert sketch("$$$$a$$$$") == "math:a"
+    assert sketch("$$$$a\nb$$$$\nc") == "math:a:b / p:c"
+    assert sketch("a\n$$$$\nb\n$$$$") == "p:a / math:b"
+    assert sketch("> $$$$\n> a\n> $$$$\n\n- $$$$b$$$$") == ">math:a / -math:b"
+    // Not closed, it is only text: what is below stays.
+    assert sketch("$$$$\na\n\nb") == "p:$$$$:a / p:b"
+    assert sketch("$$$$a$$$$ e") == "p:$$$$a$$$$ e"
+    assert sketch("```math\na\n```\n```js\na\n```") == "math:a / code:a"
 }

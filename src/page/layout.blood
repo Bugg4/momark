@@ -11,6 +11,7 @@ pub enum FragKind {
     /// The number of a note in the text.
     Note
     Html
+    Math
     /// Not in the source: bullets, numbers, titles of boxes.
     Label
 }
@@ -51,6 +52,8 @@ pub struct Frag {
     pub picture: u32 = 0
     pub height: f32 = 0.0
     pub action: Action = .None
+    /// Of a formula of the block, plus one.
+    pub formula: u32 = 0
 }
 
 /// A line of text. Its places in the source go from `from` to `to`.
@@ -75,6 +78,7 @@ pub struct Laid {
     pub frags: Vec<Frag> = []
     pub lines: Vec<Line> = []
     pub shapes: Vec<Shape> = []
+    pub formulas: Vec<momark.math.Formula> = []
     /// Of a table that is wider than the page.
     pub wide: f32 = 0.0
     pub key: u64 = 0
@@ -104,6 +108,8 @@ priv struct Unit {
     ends: bool = false
     /// Room at the two sides, already in `w`: code in a line has a box around it.
     before: f32 = 0.0, behind: f32 = 0.0
+    /// Of a formula, and how far it goes below the line.
+    formula: u32 = 0, depth: f32 = 0.0
 }
 
 /// Sizes of the pictures, in points, known when they have been read.
@@ -119,6 +125,22 @@ pub struct Setter {
     pub fonts: Fonts = Fonts {}
     pub hyphens: Hyphenator = Hyphenator {}
     pub sizes: Sizes = Sizes {}
+    pub math: momark.math.Tables = momark.math.Tables {}
+    /// The formula that the cursor is in, and its file: its source is shown.
+    pub open: Option<(u64, Span)> = .None
+}
+
+/// How large the letters of formulas are, to look like those around: their fonts are small.
+pub const MATH_SIZE: f32 = 1.18
+
+/// A formula ready to be drawn, or what is wrong in it.
+pub fn Setter.formula(mut set: Setter, s: str, display: bool) -> (momark.math.Formula, str) {
+    set.math.load()
+    let read = try momark.math.read_formula(s, set.math)
+    match read {
+        .Ok(tree) => (momark.math.lay_formula(tree, set.math, display), "")
+        .Err(.Formula { why }) => (momark.math.Formula { shape: momark.math.Box {}, tag: momark.math.Box {} }, if why.is_empty() { "?" } else { why.clone() })
+    }
 }
 
 /// Write text into a block from a height on. Returns the height below it.
@@ -154,6 +176,26 @@ pub fn lay_text(mut set: Setter, mut out: Laid, s: str, line: Inline, at: u64, y
                 let w = set.fonts.width(text, small, DOC)
                 units.push(Unit { kind: .Note, text: move text, from: piece.span.from, to: piece.span.to, w, style, face: DOC, size: small, exact: false })
             }
+            .Math => {
+                let is_open = set.open is .Some(o) && o.0 == part && o.1 == piece.span
+                let made = if is_open { Option<(momark.math.Formula, str)>.None } else { Option<(momark.math.Formula, str)>.Some(set.formula(piece.shown, piece.index == 1)) }
+                if made is .Some(f) && f.1.is_empty() {
+                    let k = flow.size * MATH_SIZE
+                    let (w, up, down) = (f.0.shape.w * k, f.0.shape.h * k, f.0.shape.d * k)
+                    out.formulas.push(f.0.clone())
+                    units.push(Unit { kind: .Math, text: piece.shown.clone(), from: piece.span.from, to: piece.span.to, w: w + k * 0.08, height: up, depth: down, style, face: DOC, size: k, exact: false, formula: out.formulas.len().to_u32() })
+                } else {
+                    // As it is written.
+                    let small = flow.size * 0.88
+                    let first = units.len()
+                    split_words(mut set, mut units, s, piece.span, style | CODE, 0, MONO, small, false)
+                    let room = small * CODE_ROOM
+                    let last = units.len() - 1
+                    units[first].before = room; units[first].w += room
+                    units[last].behind = room; units[last].w += room
+                    if !is_open { for n in first..units.len() { units[n].formula = 4000000000 } }
+                }
+            }
             .Html => {
                 let w = set.fonts.width(s[piece.span.from..piece.span.to], flow.size * 0.85, MONO)
                 units.push(Unit { kind: .Html, text: s[piece.span.from..piece.span.to].clone().replace("\n", " ").clone(), from: piece.span.from, to: piece.span.to, w, style, face: MONO, size: flow.size * 0.85, exact: false, after: .Cut })
@@ -187,13 +229,13 @@ priv fn space_unit(mut set: Setter, span: Span, style: u16, link: u32, face: u8,
 priv fn split_words(mut set: Setter, mut units: Vec<Unit>, s: str, span: Span, style: u16, link: u32, face: u8, size: f32, justify: bool) needs { Metrics } {
     let i = span.from
     while i < span.to {
-        if s.byte(i) == ' ' || s.byte(i) == '\t' {
+        if s.byte(i) == ' ' || s.byte(i) == '\t' || s.byte(i) == '\n' {
             units.push(space_unit(mut set, Span { from: i, to: i + 1 }, style, link, face, size, justify))
             i += 1
             continue
         }
         let end = i
-        while end < span.to && s.byte(end) != ' ' && s.byte(end) != '\t' { end += 1 }
+        while end < span.to && s.byte(end) != ' ' && s.byte(end) != '\t' && s.byte(end) != '\n' { end += 1 }
         // Places to hyphenate, in words made only of letters.
         let from = i
         if justify && style & CODE == 0 {
@@ -300,10 +342,12 @@ priv fn lay_lines(mut set: Setter, mut out: Laid, units: Vec<Unit>, start: u64, 
         let natural: f32 = 0.0
         let spaces: u64 = 0
         let tall: f32 = 0.0
+        let math_up: f32 = 0.0
+        let math_down: f32 = 0.0
         for k in first..solid {
             natural += pieces[k].w
             if pieces[k].kind == .Space { spaces += 1 }
-            tall = std.num.max(tall, pieces[k].height)
+            if pieces[k].kind == .Math { math_up = std.num.max(math_up, pieces[k].height); math_down = std.num.max(math_down, pieces[k].depth) } else { tall = std.num.max(tall, pieces[k].height) }
         }
         let hyphen = !is_last && chunks[end_chunk].after == .Hyphen && solid > first
         if hyphen { natural += pieces[solid - 1].extra }
@@ -313,6 +357,11 @@ priv fn lay_lines(mut set: Setter, mut out: Laid, units: Vec<Unit>, start: u64, 
         let (up, down) = Metrics.heights(flow.size, DOC)
         let height = std.num.max(flow.size * flow.height, if tall > 0.0 { tall + down + 6.0 } else { 0.0 })
         let base = if tall > 0.0 { y + height - down - 3.0 } else { y + (height - up - down) / 2.0 + up }
+        // A formula may need more room, above and below.
+        let above = std.num.max(0.0, math_up + 3.0 - (base - y))
+        base += above
+        height += above
+        height += std.num.max(0.0, math_down + 3.0 - (y + height - base))
         let line_x = x
         let first_frag = out.frags.len()
         for k in first..last {
@@ -321,11 +370,11 @@ priv fn lay_lines(mut set: Setter, mut out: Laid, units: Vec<Unit>, start: u64, 
             let w = u.w
             if u.kind == .Space && k < solid { w += grow }
             if hyphen && k + 1 == solid { text.push("-"); w += u.extra }
-            let ink: Ink = if u.kind == .Note || u.style & LINK != 0 { .Accent } else if u.kind == .Html { .Muted } else { flow.ink }
+            let ink: Ink = if u.kind == .Note || u.style & LINK != 0 { .Accent } else if u.kind == .Html { .Muted } else if u.formula == 4000000000 { .Error } else { flow.ink }
             let own_base = if u.kind == .Note { base - flow.size * 0.36 } else { base }
             out.frags.push(Frag {
                 kind: u.kind, x: x + u.before, y: own_base, w: w - u.before - u.behind, from: u.from, to: u.to, text: move text, style: u.style, face: u.face, size: u.size, ink
-                exact: u.exact && u.kind == .Text, link: u.link, picture: u.picture, height: u.height
+                exact: u.exact && u.kind == .Text, link: u.link, picture: u.picture, height: u.height, formula: if u.kind == .Math { u.formula } else { 0 }
             })
             if k < solid { x += w }
         }
