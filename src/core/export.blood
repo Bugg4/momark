@@ -164,6 +164,10 @@ priv fn part_edits(whole: Whole, index: u64, target: str, moved_links: Map<str, 
             }
         }
         let b = p.blocks[i]
+        if b.kind == .Heading && whole.settings.casing[b.depth - 1] != .None {
+            let shown = shown_text(p, i, whole.settings.casing[b.depth - 1])
+            for at in letter_places(p.inlines[i][0]) { if shown[at.from..at.to] != p.text[at.from..at.to] { edits.push(Edit { from: at.from, to: at.to, text: shown[at.from..at.to].clone() }) } }
+        }
         if in_note(b) && !(i > 0 && same_note(p.blocks[i - 1], b)) { remove_note(p, i, mut edits) }
         if b.kind == .Toc && index > 0 { remove_block(p, i, mut edits) }
     }

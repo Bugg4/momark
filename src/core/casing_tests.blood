@@ -1,0 +1,37 @@
+namespace momark
+
+priv fn all(s: str, casing: Casing) -> str { cased(s, [Span { from: 0, to: s.len() }], casing) }
+
+test "capital letters of headings" {
+    assert all("la città è più bella", .Upper) == "LA CITTÀ È PIÙ BELLA"
+    assert all("LA CITTÀ", .Lower) == "la città"
+    assert all("la Storia della città", .First) == "La storia della città"
+    assert all("la NATO oggi", .First) == "La NATO oggi"
+    assert all("LA STORIA DI ROMA", .First) == "La storia di roma"
+    assert all("il gatto e la volpe", .Title) == "Il Gatto e la Volpe"
+    assert all("il Gatto E La volpe", .Title) == "Il Gatto e la Volpe"
+    assert all("l'amico dell'uomo", .Title) == "L'Amico dell'Uomo"
+    assert all("what I don't know about the sea", .Title) == "What I Don't Know About the Sea"
+    assert all("IL GATTO", .Title) == "Il Gatto"
+    // As long as before, always.
+    assert all("straße ŉ", .Upper) == "STRAßE ŉ"
+    assert all("1. uno", .Title) == "1. Uno"
+    assert all("x", .None) == "x"
+}
+
+test "casing of headings goes to all chapters, by the outermost document" {
+    let chapters: Map<str, str> = Map.new()
+    chapters.insert("/c.md", "---\nmomark:\n  heading-case-1: lower\n  heading-case-2: lower\n---\n\n# uno `Codice` **due** [tre](Quattro.md)\n\n## Come È\n")
+    let main = "---\nmomark:\n  heading-case-1: upper\n---\n\n# Il mio libro\n\n[toc]\n\n!include [C](c.md)\n"
+    let w = read_whole(main, "/m.md", .None, chapters)
+    assert w.entries[0].text == "IL MIO LIBRO"
+    assert w.entries[2].text == "UNO Codice DUE TRE"
+    assert w.entries[3].text == "Come È"
+    // The text itself is as it was.
+    assert w.parts[0].text == main
+    let x = export_file(w, "/o.md", "Contents")
+    assert x.text == "# IL MIO LIBRO\n\n- [IL MIO LIBRO](#il-mio-libro)\n- [UNO Codice DUE TRE](#uno-codice-due-tre)\n  - [Come È](#come-è)\n\n# UNO `Codice` **DUE** [TRE](Quattro.md)\n\n## Come È\n"
+    let s = read_settings("---\nmomark:\n  heading-case-2: title\n---\n")
+    assert s.casing[1] == .Title && s.casing[0] == .None
+    assert write_settings("", s) == "---\nmomark:\n  heading-case-2: title\n---\n\n"
+}

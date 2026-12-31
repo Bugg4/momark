@@ -122,6 +122,16 @@ const OWN_WORDS = {
   photoDetail: ['With the new one, what you drew may end up in the wrong place.', 'Con quella nuova, i disegni potrebbero finire nel posto sbagliato.'],
   photoTake: ['Use the new one', 'Usa quella nuova'],
   photoKeep: ['Keep the old one', 'Tieni quella di prima'],
+  settingsHeadings: ['Headings', 'Titoli'],
+  caseLevel: ['Capital letters of', 'Maiuscole di'],
+  caseLevelHint: ['Each level of headings has its own choice.', 'Ogni livello di titolo ha la sua scelta.'],
+  casing: ['Written in', 'Scritto in'],
+  casingHint: ['Chapters included. The text stays as it was typed.', 'Capitoli compresi. Il testo resta come è stato scritto.'],
+  casingNone: ['As typed', 'Come è scritto'],
+  casingUpper: ['ALL CAPITALS', 'TUTTO MAIUSCOLO'],
+  casingLower: ['all lowercase', 'tutto minuscolo'],
+  casingFirst: ['Only the first letter', 'Solo la prima lettera'],
+  casingTitle: ['Each Word of a Title', 'Ogni Parola del Titolo'],
   calloutChange: ['Click to change the kind of callout', 'Clicca per cambiare il tipo di riquadro'],
 }
 keys.push(...Object.keys(OWN_WORDS))

@@ -42,7 +42,11 @@ momark:
   toc-images: true
   heading-numbering: 1.2.3
   heading-numbering-from: 2
+  heading-case-1: upper
 ```
+
+Those of the document that is opened are for its chapters too, whatever they say. Numbers and capital letters of the
+headings (`upper`, `lower`, `sentence`, `title`, for each level) are only shown, and written by the export.
 
 `examples/prova.md` shows most features, and [`demo`](demo) makes a film of them.
 

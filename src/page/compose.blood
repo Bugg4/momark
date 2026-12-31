@@ -140,6 +140,7 @@ priv fn laid_key(w: Whole, step: Step, b: Block, p: Part, look: Look, before: Op
         for piece in line.pieces { if piece.kind == .Note { extra.push(" ${w.notes.lookup(note_key(step.part, piece.shown)) ?? 0}") } }
         for link in line.links { extra.push(link.url) }
     }
+    if b.kind == .Heading { extra.push(" ${w.settings.casing[b.depth - 1].name()}") }
     if b.kind == .Toc { for e in w.entries { extra.push("${e.text} ${e.number} ${e.depth} ${e.omitted}") }; extra.push("${w.settings.toc.depth} ${w.settings.toc.own} ${w.settings.toc.pictures}") }
     hash_text(extra, h)
 }
@@ -245,7 +246,7 @@ priv fn lay_block(mut set: Setter, w: Whole, step: Step, look: Look, words: Word
                 flow.x += taken
                 flow.width = std.num.max(60.0, flow.width - taken)
             }
-            out.h = lay_text(mut set, mut out, p.text, p.inlines[step.block][0], b.lines[0].from, 0.0, flow, w.notes, step.part, p.path)
+            out.h = lay_text(mut set, mut out, shown_text(p, step.block, w.settings.casing[b.depth - 1]), p.inlines[step.block][0], b.lines[0].from, 0.0, flow, w.notes, step.part, p.path)
             if b.omitted && !look.plain {
                 let last = out.lines[out.lines.len() - 1]
                 out.frags.push(label(mut set, "⊘", last.x + last.w + flow.size * 0.35, last.base - flow.size * 0.06, flow.size * 0.9, UI_REGULAR, .Muted))

@@ -1,0 +1,103 @@
+/// Capital letters of the headings, for each level. Like the numbers they are only shown, and written by the
+/// export: the text of the files stays as it was typed.
+///
+/// A letter only takes the place of one that is as long in the file, so that each stays where it was, for the
+/// cursor and for everything else. The few others, such as ß, are left alone.
+namespace momark
+
+@derive(Copy, Eq)
+pub enum Casing { None, Upper, Lower, First, Title }
+
+pub const CASINGS: [Casing; 5] = [.None, .Upper, .Lower, .First, .Title]
+
+pub fn Casing.name(c: Casing) -> str { match c { .None => "", .Upper => "upper", .Lower => "lower", .First => "sentence", .Title => "title" } }
+pub fn Casing.from_name(name: str) -> Casing {
+    for c in CASINGS { if c.name() == name { return c } }
+    .None
+}
+
+/// Words that stay small in a title, unless they are the first: of Italian, then of English.
+priv const SMALL: str = " a ad al allo alla ai agli alle col con da dal dallo dalla dai dagli dalle dall de dei del dello della degli delle dell di e ed fra gli i il in la le lo l nei nel nello nella negli nelle nell o od per su sul sullo sulla sui sugli sulle sull tra un una uno an and as at but by for from nor of on or the to with "
+
+/// A letter of the text, and where it is.
+priv struct Letter { at: u64, c: u32 }
+
+priv fn raised(c: u32) -> u32 { one(std.text.upper(std.text.from_scalar(c)), c) }
+priv fn lowered(c: u32) -> u32 { one(std.text.lower(std.text.from_scalar(c)), c) }
+priv fn one(s: str, old: u32) -> u32 { if s.len() == std.text.from_scalar(old).len() && next_char(s, 0) == s.len() { char_at(s, 0) } else { old } }
+
+/// `s` with the letters of some places changed. What is between the places divides words, unless they touch.
+pub fn cased(s: str, places: Vec<Span>, casing: Casing) -> str {
+    if casing == .None { return s.clone() }
+    let all: Vec<Letter> = []
+    let last: u64 = 0
+    for p in places {
+        if all.len() > 0 && blank_between(s, last, p.from) { all.push(Letter { at: last, c: 32 }) }
+        let i = p.from
+        while i < p.to { all.push(Letter { at: i, c: char_at(s, i) }); i = next_char(s, i) }
+        last = p.to
+    }
+    let changed = change(all, casing)
+    let out = ""
+    let from: u64 = 0
+    for k in 0..all.len() {
+        if changed[k] == all[k].c { continue }
+        out.push(s[from..all[k].at])
+        let new = std.text.from_scalar(changed[k])
+        out.push(new)
+        from = all[k].at + new.len()
+    }
+    out.push(s[from..s.len()])
+    out
+}
+
+priv fn blank_between(s: str, from: u64, to: u64) -> bool {
+    for i in from..to { let b = s.byte(i); if b == ' ' || b == '\n' || b == '\t' || b == '`' { return true } }
+    false
+}
+
+priv fn change(all: Vec<Letter>, casing: Casing) -> Vec<u32> {
+    let out: Vec<u32> = [x.c for x in all]
+    if casing == .Upper || casing == .Lower {
+        for k in 0..out.len() { out[k] = if casing == .Upper { raised(out[k]) } else { lowered(out[k]) } }
+        return out
+    }
+    // A heading that was typed all in capitals says nothing about names.
+    let shouted = true
+    for x in all { if raised(x.c) != x.c { shouted = false } }
+    let is_first = true
+    let i: u64 = 0
+    while i < all.len() {
+        if !is_word_char(all[i].c) { i += 1; continue }
+        let end = i
+        while end < all.len() && is_word_char(all[end].c) { end += 1 }
+        // Such as NATO, which stays.
+        let letters: u64 = 0
+        let capitals: u64 = 0
+        let word = ""
+        for k in i..end {
+            word.push(std.text.from_scalar(lowered(all[k].c)))
+            if lowered(all[k].c) != all[k].c { capitals += 1 }
+            if raised(lowered(all[k].c)) != lowered(all[k].c) { letters += 1 }
+        }
+        let own = !shouted && capitals > 1 && capitals == letters
+        // After an apostrophe: l'Amico, but don't.
+        let ends_word = i > 0 && is_apostrophe(all[i - 1].c) && i > 1 && is_word_char(all[i - 2].c) && end - i < 3
+        let is_small = ends_word || SMALL.contains(" $word ")
+        if !own {
+            for k in i..end { if casing == .First || shouted { out[k] = lowered(out[k]) } }
+            if is_first || (casing == .Title && !is_small) { out[i] = raised(out[i]) } else if casing == .Title && is_small && !(word == "i" && end - i == 1) { out[i] = lowered(out[i]) }
+        }
+        if letters > 0 { is_first = false }
+        i = end
+    }
+    out
+}
+priv fn is_apostrophe(c: u32) -> bool { c == 0x27 || c == 0x2019 }
+
+/// The places of a heading with letters to change: not code, nor addresses.
+pub fn letter_places(line: Inline) -> Vec<Span> {
+    let out: Vec<Span> = []
+    for p in line.pieces { if p.kind == .Text && p.shown.is_empty() && p.style & CODE == 0 { out.push(p.span) } }
+    out
+}

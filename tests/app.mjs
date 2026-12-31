@@ -124,6 +124,11 @@ const cases = {
     start: { 'a.md': `---\nmomark:\n  justify: true\n---\n\n${'Precipitevolissimevolmente della grammatica internazionale con le straordinarie conversazioni. '.repeat(9)}\n` },
     steps: 'wait 60\nkey Ctrl+End\ntype Fine', files: { 'a.md': (found) => found.includes('justify') },
   },
+  'capital letters are only shown, and written by the export': {
+    start: { 'a.md': '# uno due\n\n!include [C](c.md)\n', 'c.md': '# tre\n' },
+    steps: 'do capitals\ntype mille \nkey Ctrl+s\ndo export\nchosen {}/tutto.md\nwait 30',
+    files: { 'a.md': '---\nmomark:\n  heading-case-1: upper\n---\n\n# mille uno due\n\n!include [C](c.md)\n', 'c.md': '# tre\n', 'tutto.md': '# MILLE UNO DUE\n\n# TRE\n' },
+  },
   'settings go in the front matter': { start: { 'a.md': '# T\n' }, steps: 'do justify\ndo georgia', text: '---\nmomark:\n  font: Liberation Serif\n  justify: true\n---\n\n# T\n' },
   'a table and its cells': {
     steps: 'do table\ntype a\nkey Tab\ntype b\nkey Tab\ntype c\nkey Tab\ntype d',

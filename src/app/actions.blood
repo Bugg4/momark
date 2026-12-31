@@ -188,6 +188,7 @@ pub fn App.run(mut app: App, command: Command) needs { std.sys.Fs, std.sys.Env, 
         }
         .Settings => { app.dialog = .Settings; app.search = ""; if app.fonts.is_empty() { app.fonts = system_fonts() }; app.focus = .Some(ui.key(ROOT).child("dialog").child("box").child("side").child("search")) }
         .Category(n) => { app.category = n; app.search = "" }
+        .CaseLevel(n) => app.case_level = n
         .CloseDialog => {
             if app.dialog is .Message { buttons, .. } { let last = buttons.len() - 1; app.answer(last) }
             app.dialog = .None

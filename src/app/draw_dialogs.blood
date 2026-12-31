@@ -10,7 +10,7 @@ priv const SECTION_H: f32 = 70.0
 /// A setting, and what changes it.
 priv struct Setting { category: u64, label: Say, hint: Say, menu: Option<Menu> = .None, value: str = "", on: bool = false, toggle: Command = .None, off: bool = false }
 
-priv const CATEGORIES: [(Say, Icon); 4] = [(.SettingsAppearance, .Type), (.Toc, .TableOfContents), (.SettingsNumbering, .ListOrdered), (.SettingsGeneral, .AppWindow)]
+priv const CATEGORIES: [(Say, Icon); 4] = [(.SettingsAppearance, .Type), (.Toc, .TableOfContents), (.SettingsHeadings, .ListOrdered), (.SettingsGeneral, .AppWindow)]
 
 priv fn App.settings_shown(app: App) -> Vec<Setting> {
     let s = app.editor().whole.settings
@@ -24,6 +24,8 @@ priv fn App.settings_shown(app: App) -> Vec<Setting> {
         Setting { category: 1, label: .TocFigures, hint: .TocFiguresHint, on: s.toc.pictures, toggle: .Set(DocSettings { toc: TocOptions { pictures: !s.toc.pictures, ..s.toc }, ..s.clone() }) }
         Setting { category: 2, label: .Numbering, hint: .NumberingHint, menu: .Some(.Numbering), value: match s.numbering { .Some(n) => pattern_sample(n.pattern), .None => app.t(.NumberingOff) } }
         Setting { category: 2, label: .NumberingFrom, hint: .NumberingFromHint, menu: .Some(.NumberFrom), value: move from, off: s.numbering.is_none() }
+        Setting { category: 2, label: .CaseLevel, hint: .CaseLevelHint, menu: .Some(.CaseLevel), value: app.with(.Heading, "level", "${app.case_level}") }
+        Setting { category: 2, label: .Casing, hint: .CasingHint, menu: .Some(.Casing), value: app.t(casing_name(s.casing[app.case_level - 1])) }
         Setting { category: 3, label: .Autosave, hint: .AutosaveHint, menu: .Some(.Autosave), value: app.minutes(app.session.autosave) }
         Setting { category: 3, label: .Language, hint: .LanguageHint, menu: .Some(.Language), value: if app.locale == .It { "Italiano" } else { "English" } }
         Setting { category: 3, label: .TocPanelShow, hint: .TocPanelHint, on: app.session.contents_open, toggle: .ToggleContents }

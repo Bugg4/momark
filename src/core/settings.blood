@@ -9,6 +9,7 @@
 ///     toc-images: true
 ///     heading-numbering: 1.2.3
 ///     heading-numbering-from: 2
+///     heading-case-1: upper
 namespace momark
 
 @derive(Copy, Eq)
@@ -23,9 +24,14 @@ pub struct DocSettings {
     pub justify: bool = false
     pub toc: TocOptions = TocOptions {}
     pub numbering: Option<Numbering> = .None
+    /// Of each level.
+    pub casing: [Casing; 6] = [.None, .None, .None, .None, .None, .None]
 }
 
-const KEYS: [str; 7] = ["font", "justify", "toc-depth", "toc-self", "toc-images", "heading-numbering", "heading-numbering-from"]
+const KEYS: [str; 13] = [
+    "font", "justify", "toc-depth", "toc-self", "toc-images", "heading-numbering", "heading-numbering-from"
+    "heading-case-1", "heading-case-2", "heading-case-3", "heading-case-4", "heading-case-5", "heading-case-6"
+]
 
 /// Where the text starts, after the front matter if there is one.
 pub fn body_start(s: str) -> u64 {
@@ -102,7 +108,7 @@ pub fn read_settings(front: str) -> DocSettings {
             "toc-images" => out.toc.pictures = value == "true"
             "heading-numbering" => if Pattern.from_name(value) is .Some(pattern) { out.numbering = .Some(Numbering { pattern }) }
             "heading-numbering-from" => if is_level { from = level }
-            _ => {}
+            _ => for n in 0..6u64 { if name == "heading-case-${n + 1}" { out.casing[n] = Casing.from_name(value) } }
         }
     }
     if out.numbering is .Some(n) { out.numbering = .Some(Numbering { pattern: n.pattern, from }) }
@@ -124,6 +130,7 @@ pub fn write_settings(front: str, settings: DocSettings) -> str {
         own.push("${indent}heading-numbering: ${n.pattern.name()}")
         own.push("${indent}heading-numbering-from: ${n.from}")
     }
+    for n in 0..6u64 { if settings.casing[n] != .None { own.push("${indent}heading-case-${n + 1}: ${settings.casing[n].name()}") } }
     // Comments, and settings of a later version of the program.
     for line in split.own {
         let known = false

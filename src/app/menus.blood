@@ -87,6 +87,11 @@ pub fn App.menu_items(app: App, menu: Menu) -> Vec<MenuItem> {
             items.push(choice(app.t(.NumberingOff), s.numbering.is_none(), .Set(DocSettings { numbering: .None, ..s.clone() })))
             for p in PATTERNS { items.push(choice(pattern_sample(p), s.numbering is .Some(n) && n.pattern == p, .Set(DocSettings { numbering: .Some(Numbering { pattern: p, from: app.number_from() }), ..s.clone() }))) }
         }
+        .CaseLevel => for n in 1..7u64 {
+            let name = app.with(.Heading, "level", "$n")
+            items.push(choice(if s.casing[n - 1] == .None { name } else { "$name  –  ${app.t(casing_name(s.casing[n - 1]))}" }, app.case_level == n, .CaseLevel(n)))
+        }
+        .Casing => for c in CASINGS { items.push(choice(app.t(casing_name(c)), s.casing[app.case_level - 1] == c, .Set(with_casing(s, app.case_level, c)))) }
         .Autosave => for n in [0u64, 1, 2, 5, 10, 15] { items.push(choice(app.minutes(n), app.session.autosave == n, .Autosave(n))) }
         .Language => { items.push(choice("Italiano", app.locale == .It, .Language(.It))); items.push(choice("English", app.locale == .En, .Language(.En))) }
         .Context => {}
@@ -95,6 +100,13 @@ pub fn App.menu_items(app: App, menu: Menu) -> Vec<MenuItem> {
 }
 
 pub fn callout_name(c: Callout) -> Say { match c { .Tip => .CalloutTip, .Important => .CalloutImportant, .Warning => .CalloutWarning, .Caution => .CalloutCaution, .None => .Quote, .Note => .CalloutNote } }
+
+pub fn casing_name(c: Casing) -> Say { match c { .None => .CasingNone, .Upper => .CasingUpper, .Lower => .CasingLower, .First => .CasingFirst, .Title => .CasingTitle } }
+pub fn with_casing(s: DocSettings, level: u64, casing: Casing) -> DocSettings {
+    let all = s.casing
+    all[level - 1] = casing
+    DocSettings { casing: all, ..s.clone() }
+}
 
 pub fn pattern_sample(p: Pattern) -> str {
     let c = Counter.new(.Some(Numbering { pattern: p }))

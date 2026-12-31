@@ -236,6 +236,16 @@ pub enum Say {
     PhotoDetail
     PhotoTake
     PhotoKeep
+    SettingsHeadings
+    CaseLevel
+    CaseLevelHint
+    Casing
+    CasingHint
+    CasingNone
+    CasingUpper
+    CasingLower
+    CasingFirst
+    CasingTitle
     CalloutChange
 }
 
@@ -474,6 +484,16 @@ pub fn say_en(what: Say) -> str {
         .PhotoDetail => "With the new one, what you drew may end up in the wrong place."
         .PhotoTake => "Use the new one"
         .PhotoKeep => "Keep the old one"
+        .SettingsHeadings => "Headings"
+        .CaseLevel => "Capital letters of"
+        .CaseLevelHint => "Each level of headings has its own choice."
+        .Casing => "Written in"
+        .CasingHint => "Chapters included. The text stays as it was typed."
+        .CasingNone => "As typed"
+        .CasingUpper => "ALL CAPITALS"
+        .CasingLower => "all lowercase"
+        .CasingFirst => "Only the first letter"
+        .CasingTitle => "Each Word of a Title"
         .CalloutChange => "Click to change the kind of callout"
     }
 }
@@ -713,6 +733,16 @@ pub fn say_it(what: Say) -> str {
         .PhotoDetail => "Con quella nuova, i disegni potrebbero finire nel posto sbagliato."
         .PhotoTake => "Usa quella nuova"
         .PhotoKeep => "Tieni quella di prima"
+        .SettingsHeadings => "Titoli"
+        .CaseLevel => "Maiuscole di"
+        .CaseLevelHint => "Ogni livello di titolo ha la sua scelta."
+        .Casing => "Scritto in"
+        .CasingHint => "Capitoli compresi. Il testo resta come è stato scritto."
+        .CasingNone => "Come è scritto"
+        .CasingUpper => "TUTTO MAIUSCOLO"
+        .CasingLower => "tutto minuscolo"
+        .CasingFirst => "Solo la prima lettera"
+        .CasingTitle => "Ogni Parola del Titolo"
         .CalloutChange => "Clicca per cambiare il tipo di riquadro"
     }
 }

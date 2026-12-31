@@ -99,7 +99,7 @@ priv fn follow(mut w: Whole, part: u64, mut chain: Vec<str>, chapters: Map<str, 
         let number = ""
         if kind == .Heading {
             let b = w.parts[part].blocks[i]
-            let text = heading_text(w.parts[part], i)
+            let text = heading_text(w.parts[part], i, w.settings.casing[b.depth - 1])
             let depth = b.depth
             let omitted = b.omitted
             if !b.unnumbered { number = counter.next(depth) }
@@ -155,12 +155,16 @@ pub fn chapter_files(text: str, path: str) -> Vec<str> {
     out
 }
 
-pub fn heading_text(p: Part, block: u64) -> str {
+/// The text of a file, with the letters of a heading as they are shown.
+pub fn shown_text(p: Part, block: u64, casing: Casing) -> str { cased(p.text, letter_places(p.inlines[block][0]), casing) }
+
+pub fn heading_text(p: Part, block: u64, casing: Casing = .None) -> str {
     let out = ""
     let line = p.inlines[block][0]
+    let s = shown_text(p, block, casing)
     for piece in line.pieces {
         match piece.kind {
-            .Text => if piece.shown.is_empty() { out.push(p.text[piece.span.from..piece.span.to]) } else { out.push(piece.shown) }
+            .Text => if piece.shown.is_empty() { out.push(s[piece.span.from..piece.span.to]) } else { out.push(piece.shown) }
             .Soft | .Break => out.push(" ")
             _ => {}
         }

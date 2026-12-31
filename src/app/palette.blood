@@ -125,6 +125,11 @@ priv fn App.all_actions(app: App, fonts: bool) -> Vec<Doable> {
     app.add(mut out, .ViewDocument, item(app.t(.FontMenu), "", .Palette(.Fonts)))
     for x in app.menu_items(.Numbering) { app.add(mut out, .ViewDocument, x, app.t(.Numbering)) }
     for n in 1..7u64 { app.add(mut out, .ViewDocument, choice(app.with(.Heading, "level", "$n"), app.number_from() == n, if s.numbering is .Some(own) { .Set(DocSettings { numbering: .Some(Numbering { from: n, ..own }), ..set.clone() }) } else { .None }), app.t(.NumberingFrom)) }
+    // Of the level of the title that the cursor is in.
+    if title is .Some(b) {
+        let level = e.main().blocks[b].depth
+        for c in CASINGS { app.add(mut out, .ViewDocument, choice(app.t(casing_name(c)), s.casing[level - 1] == c, .Set(with_casing(set, level, c))), app.with(.Heading, "level", "$level")) }
+    }
     for x in app.menu_items(.TocDepth) { app.add(mut out, .ViewDocument, x, app.t(.TocDepth)) }
     app.add(mut out, .ViewDocument, choice(app.t(.TocSelf), s.toc.own, .Set(DocSettings { toc: TocOptions { own: !s.toc.own, ..s.toc }, ..set.clone() })))
     app.add(mut out, .ViewDocument, choice(app.t(.TocFigures), s.toc.pictures, .Set(DocSettings { toc: TocOptions { pictures: !s.toc.pictures, ..s.toc }, ..set.clone() })))
