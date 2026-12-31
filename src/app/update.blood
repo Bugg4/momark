@@ -151,6 +151,7 @@ pub fn App.look_for_updates(mut app: App) needs { std.sys.Fs, std.sys.Process } 
     let last = load_update(app.folders.state)
     app.updates.known = Update { stage: "looking", time: app.updates.wall, ..last }
     app.updates.waiting = true
+    app.updates.read_at = app.now + 400000000
     app.updates.offered = false
     keep_update(app.folders.state, app.updates.known)
     let own = std.sys.Process.self_path() ?? ""
@@ -170,7 +171,9 @@ pub fn App.watch_updates(mut app: App) -> bool needs { std.sys.Fs, std.sys.Proce
         let known = load_update(app.folders.state)
         let good = is_newer(known.version, VERSION) && (known.now() == .Ready || (known.now() == .Found && !std.os.windows()))
         if good && now - known.later > EVERY { app.updates.known = move known; app.updates.offered = true; return true }
-        if now - known.time > EVERY || known.time > now + EVERY { app.look_for_updates() }
+        // Without a connection, again in an hour.
+        let pause = if known.now() == .Failed { 3600 } else { EVERY }
+        if now - known.time > pause || known.time > now + EVERY { app.look_for_updates() }
         return false
     }
     let known = load_update(app.folders.state)
