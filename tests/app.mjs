@@ -120,6 +120,10 @@ const cases = {
     files: { 'docx/b.md': 'uno\n\n!include [Cap](../c.md)\n\nfine\n', 'c.md': '## CapX\n\ntesto\n', 'a.md': BOOK['a.md'] },
   },
   'find goes through the matches': { start: { 'a.md': 'uno due uno\n' }, steps: 'key Ctrl+f\nwait 30\ntype uno\nkey Enter\nkey Escape\nwait 30\ntype X', text: 'uno due X\n' },
+  'long words of justified text are broken': {
+    start: { 'a.md': `---\nmomark:\n  justify: true\n---\n\n${'Precipitevolissimevolmente della grammatica internazionale con le straordinarie conversazioni. '.repeat(9)}\n` },
+    steps: 'wait 60\nkey Ctrl+End\ntype Fine', files: { 'a.md': (found) => found.includes('justify') },
+  },
   'settings go in the front matter': { start: { 'a.md': '# T\n' }, steps: 'do justify\ndo georgia', text: '---\nmomark:\n  font: Liberation Serif\n  justify: true\n---\n\n# T\n' },
   'a table and its cells': {
     steps: 'do table\ntype a\nkey Tab\ntype b\nkey Tab\ntype c\nkey Tab\ntype d',

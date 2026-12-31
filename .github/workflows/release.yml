@@ -99,8 +99,6 @@ jobs:
       matrix:
         part: [update, 1/4, 2/4, 3/4, 4/4]
     steps:
-      # The tests compare whole files.
-      - run: git config --global core.autocrlf false
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
