@@ -1,153 +1,61 @@
 # MoMark
 
-A simple WYSIWYG Markdown editor (GFM + CommonMark) for Windows and Linux, with documents made of chapters
-and a table of contents that updates itself. Italian by default, or English (Visualizza → Lingua / Language).
+**A simple editor for long documents, that are plain Markdown files underneath.**
 
-It is written in [Blood](https://blood-lang.org). Up to version 0.2 it was made with Electron: that one is in
-[`legacy/`](legacy), and is not developed any more.
+You write on the page as it will look: no symbols to learn, no preview beside it. What you save is a standard
+Markdown file, that any other program can read. MoMark was made for somebody's mum, who writes long documents with many
+chapters and should not have to know what Markdown is.
 
-## Chapters and contents
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshot-dark.png">
+  <img alt="MoMark with a document open: its contents on the left, the page with a formula and a diagram in the middle, the imported chapters on the right" src="docs/screenshot.png">
+</picture>
 
-Two additions to standard Markdown, each on its own line:
+**[Download for Windows](https://github.com/Bugg4/momark/releases/latest/download/momark.exe)** ·
+**[Download for Linux](https://github.com/Bugg4/momark/releases/latest/download/momark-linux-x86_64.tar.gz)** ·
+[All versions](https://github.com/Bugg4/momark/releases)
 
-```markdown
-[toc]
+## What makes it different
 
-!include [Chapter 1](chapters/one.md)
-```
+- **Documents made of chapters.** A document can import others, each in a file of its own, and shows them in their
+  place, as one text. Click in a chapter and write: the change goes to its file. Any heading can be moved to a new file,
+  with all that is under it, and everything can be exported as a single one.
+- **Contents and numbers that look after themselves.** The table of contents, the numbers of the headings (1, 1.1,
+  1.2…) and those of the appendices (A, A.1…) go through all the chapters, and are always up to date.
+- **Drawing on pictures, without touching them.** Arrows, circles, highlights, words and cropping. The original stays as
+  it was, and what was drawn can be changed later.
+- **Word documents become Markdown.** Open a `.docx` and go on writing: headings, lists, tables, notes, pictures and
+  equations come with it.
+- **Your file stays yours.** Only what you edit changes; the rest is left exactly as it was written.
+  The settings of a document are a few readable lines at its top.
+- **A small native program.** No browser inside, no account, and nothing leaves your computer.
 
-The page shows the chapters in place, where they can also be written in; the file keeps only the reference.
-Chapters can include other files. **File → Export as single file** writes one standard Markdown file with
-everything filled in. The menu of a title, on the page or in the contents, does the opposite: it moves the title
-with all that is under it to a new file, imported in its place.
+## And what you would expect
 
-The panel beside the document lists the same headings as `[toc]` (Ctrl+Shift+L). A second one, on the right
-(Ctrl+Shift+D), has the tree of the imported documents. From the menu of a heading it can be left out of the
-contents, or without a number, or be where the appendices start: from there the numbers are A, A.1, A.2, B… This
-writes a comment above it; other tools understand the first too:
+- Formulas, in the TeX of GitHub, and all the diagrams of [Mermaid](https://mermaid.js.org)
+- Tables, tasks, footnotes, callouts, code: GitHub Flavored Markdown and CommonMark
+- Spell checking in Italian and English, which knows the language of each paragraph
+- Tabs, search, automatic saving, and drafts that are still there the next day
+- A command bar (**Ctrl+Space**) that finds every command by a few letters
+- The Markdown source one key away (**Ctrl+E**), a view only to read (**Alt+Z**), and a terminal
+- Light and dark, in Italian or English
 
-```markdown
-<!-- omit from toc -->
-<!-- momark: no number -->
-## Private notes
+## Install it
 
-<!-- momark: appendix -->
-## Tables of the measures
-```
+It needs a 64-bit PC with a processor that has AVX2, as nearly all those since 2015.
 
-The settings of the document (Ctrl+,) are in its front matter, only if they differ from the defaults:
+- **Windows 10 or 11:** open the downloaded file. It is not signed, so Windows warns about an unknown publisher: choose
+  **More info**, then **Run anyway**. It never asks for an administrator.
+- **Linux:** unpack it anywhere and run `momark/momark`. The file dialogs need `zenity`.
 
-```yaml
-momark:
-  font: Georgia
-  justify: true
-  toc-depth: 3
-  toc-self: true
-  toc-images: true
-  heading-numbering: 1.2.3
-  heading-numbering-from: 2
-  heading-case-1: upper
-  spellcheck-ignore: [Bevilacqua]
-```
+MoMark starts in Italian. For English: **Visualizza → English**.
 
-Those of the document that is opened are for its chapters too, whatever they say. Numbers and capital letters of the
-headings (`upper`, `lower`, `sentence`, `title`, for each level) are only shown, and written by the export.
+To see what it can do, open [`examples/lighthouse.md`](examples/lighthouse.md), the document of the picture above.
 
-`examples/prova.md` shows most features, and [`demo`](demo) makes a film of them.
+## More
 
-## Everyday use
-
-- Ctrl+Space opens the command bar: all commands, found by some letters of their name, in Italian or English.
-- Ctrl+P goes to a document, a chapter or a title in the same way.
-- Alt+Z is zen: only the document, to read. Ctrl+E shows the Markdown source.
-- Documents with a file save themselves a minute after a change, unless another program wrote in it. Text without
-  a file is kept, and comes back at the next start with the open tabs.
-- Spelling, in Italian and in English (American and British): wrong words have a red line under them, and the menu of
-  the right button has suggestions. The language is that of each paragraph; two or more words together of the other
-  one are left alone. A word can be ignored in the document, which writes it in the front matter, or go in the
-  dictionary of the person, `dictionary.txt`, for all documents. Visualizza → Ortografia turns it off.
-- MoMark's own files are where each system wants them, and never in the home folder itself:
-
-  | | Settings (`settings.json`) | Dictionary (`dictionary.txt`) | Open tabs, drafts (`session.json`) |
-  | --- | --- | --- | --- |
-  | Linux | `~/.config/momark` | `~/.local/share/momark` | `~/.local/state/momark` |
-  | Windows | `%APPDATA%\MoMark` | `%APPDATA%\MoMark` | `%LOCALAPPDATA%\MoMark` |
-
-  **Open the settings folder**, in the command bar (Ctrl+Space), shows the first. On Linux the `XDG_…_HOME` variables come first. Those of the versions before are moved there the first time.
-- A double click on a picture opens it, for arrows, circles, highlights, words and to crop it. The picture is never
-  changed: what is drawn is in an SVG next to it, with all of the picture inside, and can be changed later.
-- A picture is resized from its corner, which writes `<img … width="300">`: Markdown has no sizes.
-- Formulas of TeX, as on GitHub: `$x^2$` in the text (Ctrl+M), and between lines with `$$`, or in a block of code
-  whose language is `math`, on their own (Ctrl+Shift+M). The source shows while the cursor is in one.
-- Diagrams: a block of code whose language is `mermaid`. All those of [Mermaid](https://mermaid.js.org), which is in the
-  program; some to start from are in the command bar (Ctrl+Space). `examples/novita.md` has many.
-- A click on a formula or a diagram opens its source above it, and it changes while one writes. Ctrl+A takes all the
-  source (twice, all the document); Esc or a click outside close it. **Show**, in the menu of the right button, opens a
-  formula, a diagram or a picture on a sheet over the page, to be moved with the mouse and seen larger (the wheel;
-  Ctrl+0 for all of it). A double click on a picture opens one to draw on it.
-- Notes, underline (`<ins>`), callouts as on GitHub (`> [!NOTE]`), and tables that scroll sideways or wrap
-  (`<!-- momark: fit table -->`).
-- A Word document (`.docx`) that is opened becomes a Markdown copy, with its pictures in `images/`.
-- Ctrl+ò (Ctrl+` on other keyboards) opens a terminal in the folder of the document.
-
-## Development
-
-```sh
-./build.sh          # the program: out/momark
-./build.sh dev      # the same, faster to build and slower to run
-./build.sh check    # all tests; none opens a window
-```
-
-It needs Blood 0.0.28, a later version may not build this without changes, and Node 26 for the tests.
-
-- **Linux** x86_64: `clang` 19 or later, `curl`, `unzip`, and `zenity` for the file dialogs. The first time,
-  `setup.sh` downloads the renderer into `.tools`.
-- **Windows**: LLVM, and the C++ tools of Visual Studio with the Windows SDK; the commands run in Git Bash. The
-  installer is made with Inno Setup: `iscc /DVersion=0.3.0 installer\momark.iss`.
-
-### Newer libraries
-
-`tools/update.sh latest` takes again what comes from other projects: the icons of Lucide, hyphenation, and of KaTeX
-the signs, macros, measures and fonts, with the sizes that it gives to the formulas in `testdata/math.txt`. The tests
-then compare them with ours: the layout in `src/math` is written by hand, and a difference says what changed there.
-Mermaid is taken whole, and so are the dictionaries: English from [SCOWL](http://wordlist.aspell.net), Italian from
-LibreOffice, which is under the GPL 3 and so stays a file next to the program, with its licence. QuickJS is a release of its own: `quickjs-amalgam.zip`, unpacked in `vendor/mermaid`.
-
-### Release a version
-
-Write it in `package.blood`, commit, and push a tag with the same number: `git tag v0.3.0 && git push origin main v0.3.0`.
-GitHub then runs the tests on Linux and Windows, makes the installer, tries it over the version before, and
-publishes it (`.github/workflows/release.yml`). Actions → Release → Run workflow does all but the last.
-
-The installer is not signed: Windows says "Unknown publisher", then More info → Run anyway.
-
-### How it works
-
-The text of the file *is* the document. After every change it is read again into blocks and pieces that
-know their place in it (`core/`), and laid out (`page/`); the cursor, the undo history and both views work
-on that one text. So what is not edited is never rewritten: `__bold__` and `Title\n===` stay as they are.
-
-The editor always works on the text of one file, `Editor.text`: that of the document, or of the chapter the
-cursor is in (`Editor.go_in`). `App.spread` takes each change to the other tabs with the same file. Saving a
-document also saves the chapters that were changed.
-
-| Folder | |
-| --- | --- |
-| `src/core` | Reading Markdown, chapters, contents, numbers, settings, export, justified lines |
-| `src/page` | Where everything goes, the cursor, and what each edit does |
-| `src/app` | Window, tabs, menus, dialogs, files, terminal; `script.blood` plays the tests |
-| `src/math` | Formulas: reading TeX, and where each letter goes, by the rules of [KaTeX](https://katex.org) |
-| `src/spell` | The spell checker, for dictionaries of [Hunspell](https://hunspell.github.io) (`assets/dictionaries`) |
-| `src/docx` | Word documents, read from their XML |
-| `src/generated` | Icons, words of the interface, hyphenation and old symbol fonts, by `tools/generate.mjs`; `tools/update.sh` takes newer ones |
-| `tests/app.mjs` | Keys and clicks on the running program |
-| `testdata/docx` | Word files with what the Electron version makes of them (`tools/docx-samples.mjs`) |
-| `src/diagram` | Diagrams: the SVG that Mermaid makes, drawn by the window |
-| `vendor/mermaid` | Mermaid itself, in [QuickJS](https://github.com/quickjs-ng/quickjs): no files, no network, little time |
-| `vendor/desktop` | Blood's own package for dialogs and copied files, repaired for Windows |
-| `installer` | The one for Windows, and how it is tried |
-| `demo` | The film that shows the editor, and what makes it |
-| `legacy` | The version before, with Electron |
+- [Using MoMark](docs/guide.md): chapters, settings and shortcuts, in detail
+- [Development](docs/development.md): how to build it, and how it works
 
 ## What is missing
 
