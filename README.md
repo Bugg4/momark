@@ -67,6 +67,9 @@ and keeps up.
   **More info**, then **Run anyway**. It never asks for an administrator.
 - **Linux:** from 2024 on, such as Ubuntu 24.04 or Debian 13. Unpack `momark-linux-….tar.gz` anywhere and run `momark/momark`. The file dialogs need `zenity`.
 
+Once a day MoMark looks on GitHub for a new version, and sends nothing about the documents. On Windows it updates itself when
+you say so; on Linux it tells you. It can be turned off in the settings, and **Aiuto → Cerca aggiornamenti** looks at once.
+
 MoMark starts in Italian. For English: **Visualizza → English**.
 
 To see what it can do, open [`examples/lighthouse.md`](examples/lighthouse.md), the document of the picture above.

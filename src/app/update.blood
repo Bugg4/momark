@@ -113,14 +113,15 @@ priv fn find_update(state: str, folder: str, later: i64) -> Update needs { std.s
     if !fetch("$from/latest/download/momark-update.txt", note, 65536, 60, other.is_some()) { return failed }
     let text = std.sys.Fs.read_text(note) catch { _ => return failed }
     let .Some(release) = read_release(text, UPDATE_KEY) else { return failed }
-    if !is_newer(release.version, VERSION) { return Update { stage: "newest", version: VERSION } }
+    // The installer has done its work.
+    if !is_newer(release.version, VERSION) { drop_installers(folder); return Update { stage: "newest", version: VERSION } }
     let found = Update { stage: "found", version: release.version.clone(), hash: release.hash.clone() }
     if !std.os.windows() { return found }
     let file = "$folder/${release.file}"
     if !is_whole(file, release.hash) {
         keep_update(state, Update { time: seconds(), later, ..found.clone() })
         // Those of the versions between.
-        for x in std.sys.Fs.list(folder) ?? [] { if x.name.ends_with(".exe") || x.name.ends_with(".part") { let _ = try std.sys.Fs.remove("$folder/${x.name}") } }
+        drop_installers(folder)
         let part = "$file.part"
         if !fetch("$from/download/v${release.version}/${release.file}", part, release.size, 3600, other.is_some()) { return failed }
         if !is_whole(part, release.hash) { let _ = try std.sys.Fs.remove(part); return failed }
@@ -128,6 +129,10 @@ priv fn find_update(state: str, folder: str, later: i64) -> Update needs { std.s
         if !(done is .Ok(_)) { return failed }
     }
     Update { stage: "ready", file: move file, ..found }
+}
+
+priv fn drop_installers(folder: str) needs { std.sys.Fs } {
+    for x in std.sys.Fs.list(folder) ?? [] { if x.name.ends_with(".exe") || x.name.ends_with(".part") { let _ = try std.sys.Fs.remove("$folder/${x.name}") } }
 }
 
 /// With curl, which Windows has too: it knows the certificates and the settings of the system.
