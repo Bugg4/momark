@@ -34,6 +34,8 @@ test "paragraphs and headings" {
 test "lists" {
     assert sketch("- a\n- b\n  - c\n\n1. d\n2. e") == "-p:a / -p:b / --p:c / 1.p:d / 2.p:e"
     assert sketch("1. a\n1. b\n1. c") == "1.p:a / 2.p:b / 3.p:c"
+    assert sketch("1. a\n2. b\n\nc\n\n1. d") == "1.p:a / 2.p:b / p:c / 1.p:d"
+    assert sketch("- a\n  1. x\n\n  y\n\n  1. z\n- b") == "-p:a / -1.p:x / -p:y / -1.p:z / -p:b"
     assert sketch("* [x] a\n* [ ] b") == "xp:a / op:b"
     assert sketch("- a\nlazy\n\n  more") == "-p:a:lazy / -p:more"
     assert sketch("-\n- b") == "-p: / -p:b"

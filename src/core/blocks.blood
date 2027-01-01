@@ -277,6 +277,8 @@ priv fn read_line(mut p: Parser, s: str, start: u64, end: u64, hole: Option<u64>
         return
     }
     if matched < p.stack.len() { open(mut p, matched) }
+    // What is written here ends the lists that were closed here: the next one starts from its own number.
+    if p.closed.len() > p.stack.len() { p.closed.truncate(p.stack.len()) }
     let content = trim_blanks_end(s, text, end)
     p.blank_before = false
 
@@ -738,6 +740,13 @@ priv fn finish(move blocks: Vec<Block>, s: str) -> Vec<Block> {
                 if b.kind == .Table && kind == 3 { b.fit = true }
                 b.comments = Span { from: out[i].span.from, to: b.span.from }
             }
+        } else {
+            // What it was written from: see sources.blood. It goes where its passage goes.
+            let i = out.len()
+            while i > 0 && out[i - 1].kind == .Comment && !b.hole && is_shown(b) && out[i - 1].span.to + 1 == (if i < out.len() { out[i].span.from } else { b.span.from }) {
+                i -= 1
+                if comment_kind(s[out[i].lines[0].from..out[i].lines[0].to]) == 5 { b.comments = Span { from: out[i].span.from, to: b.span.from } }
+            }
         }
         out.push(move b)
     }
@@ -763,7 +772,8 @@ priv fn is_own_comment(b: Block, s: str) -> bool {
     b.lines.len() == 1 && comment_kind(s[b.lines[0].from..b.lines[0].to]) != 0
 }
 
-/// 1 to leave a heading out of the contents, 2 for no number, 3 for a table that wraps, 4 where the appendices start.
+/// 1 to leave a heading out of the contents, 2 for no number, 3 for a table that wraps, 4 where the appendices start,
+/// 5 for what the next block was written from.
 pub fn comment_kind(line: str) -> u8 {
     let text = lower(line.trim())
     if !text.starts_with("<!--") || !text.ends_with("-->") || text.len() < 7 { return 0 }
@@ -773,7 +783,7 @@ pub fn comment_kind(line: str) -> u8 {
         "momark: no number" | "momark:no number" => 2
         "momark: fit table" | "momark:fit table" => 3
         "momark: appendix" | "momark:appendix" => 4
-        _ => 0
+        _ => if inside.starts_with(SOURCE_WORD) { 5 } else { 0 }
     }
 }
 
