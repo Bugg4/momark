@@ -1,0 +1,380 @@
+/// Passages that know what they were written from (see core/sources.blood): their files are looked at from time to
+/// time, and those that say something else now get a mark beside them. Nothing changes in the text unless asked.
+namespace momark
+
+@derive(Copy, Eq, Show)
+pub enum Standing { Waiting, Fresh, Changed, Lost, Missing, Unreadable }
+
+pub struct Verdict {
+    pub standing: Standing = .Waiting
+    /// The lines now, from 0.
+    pub from: u64 = 0, pub to: u64 = 0
+    /// What they said, if it is known, and what they say.
+    pub was: Option<str> = .None
+    pub now: str = ""
+}
+
+/// A passage and its source.
+pub struct Tie {
+    pub part: u64, pub comment: Span, pub first: u64, pub last: u64
+    pub own: Source, pub path: str = ""
+    /// Its text is the source itself.
+    pub code: bool = false
+    pub verdict: Verdict = Verdict {}
+}
+pub fn Tie.off(t: Tie) -> bool { t.verdict.standing != .Fresh && t.verdict.standing != .Waiting }
+
+pub struct SourceFile { stamp: Option<std.sys.Stat> = .None, standing: Standing = .Missing, pub lines: Vec<str> = [] }
+
+/// The lines that are being chosen.
+pub struct Picking {
+    pub path: str = "", pub lines: Vec<str> = []
+    pub top: u64 = 0
+    pub from: Option<u64> = .None, pub to: u64 = 0
+    /// Only the first was clicked.
+    pub half: bool = false
+    /// They become code in the document.
+    pub insert: bool = false
+}
+
+pub struct Sources {
+    pub ties: Vec<Tie> = []
+    files: Map<str, SourceFile> = Map.new()
+    verdicts: Map<str, Verdict> = Map.new()
+    pub picking: Picking = Picking {}
+    /// After one the next is shown.
+    pub going: bool = false
+}
+
+@derive(Copy, Eq)
+pub enum SourceDeed { Update, Fine, Unlink, Open, Write, Choose, File }
+
+pub const PICK_ROWS: u64 = 14
+priv const LARGEST: u64 = 4000000
+
+priv fn read_source_file(path: str) -> SourceFile needs { std.sys.Fs } {
+    let seen = try std.sys.Fs.stat(path)
+    let .Ok(now) = seen else { return SourceFile {} }
+    let out = SourceFile { stamp: .Some(now), standing: .Unreadable }
+    if now.kind != .File || now.len > LARGEST { return out }
+    let read = try load_file(path)
+    let .Ok(loaded) = read else { return out }
+    if loaded.text.contains("\0") { return out }
+    out.lines = lines_of(loaded.text)
+    out.standing = .Fresh
+    out
+}
+
+/// What is there now against what was there. `code` is the text of the passage, when it is the source itself.
+pub fn judge(own: Source, code: Option<str>, file: [str]) -> Verdict {
+    let was: Option<str> = if own.seen.is_some() { own.seen.clone() } else if own.sum.is_empty() { code.clone() } else { .None }
+    let (from, to) = (0u64, file.len())
+    let same = false
+    if own.first > 0 {
+        from = std.num.min(own.first - 1, file.len())
+        to = std.num.min(own.last, file.len())
+        let old = lines_of(was ?? "")
+        if old.len() > 0 {
+            let .Some(place) = find_lines(file, old, from) else { return Verdict { standing: .Lost, was: move was } }
+            from = place.from
+            to = place.to
+            same = place.same
+        } else if was.is_some() { same = lines_of(std.text.join(file[from..to].to_vec(), "\n")).is_empty() }
+    } else if was is .Some(text) { same = lines_of(text) == file.to_vec() }
+    let now = std.text.join(file[from..to].to_vec(), "\n")
+    if !own.sum.is_empty() && was.is_none() { same = sum_of(now) == own.sum }
+    Verdict { standing: if same { .Fresh } else { .Changed }, from, to, was: move was, now: move now }
+}
+
+/// The link of some lines, with what they say.
+priv fn link_to(url: str, file: [str], from: u64, to: u64, whole: bool, code: Option<str>) -> Source {
+    let text = std.text.join(file[from..to].to_vec(), "\n")
+    let out = Source { url: url.clone(), first: if whole { 0 } else { from + 1 }, last: if whole { 0 } else { to } }
+    // Code says it itself.
+    if code is .Some(own) && lines_of(own) == lines_of(text) { return out }
+    if text.len() > SEEN_MOST { out.sum = sum_of(text) } else { out.seen = .Some(text) }
+    out
+}
+
+priv fn code_of(p: Part, block: u64) -> str {
+    std.text.join([p.text[l.from..l.to].clone() for l in p.blocks[block].lines], "\n")
+}
+
+/// Find the links in the text again. This opens no file: one that was never seen has to wait.
+pub fn App.tie(mut app: App) {
+    let out: Vec<Tie> = []
+    for n in 0..app.editor().whole.parts.len() {
+        let p = app.editor().whole.parts[n]
+        if p.problem != .None { continue }
+        for i in 0..p.blocks.len() {
+            let b = p.blocks[i]
+            if b.kind != .Comment { continue }
+            let .Some(own) = read_source(p.text[b.lines[0].from..b.lines[0].to]) else { continue }
+            let .Some(about) = linked_blocks(p.blocks, i) else { continue }
+            let code = about.0 == about.1 && p.blocks[about.0].kind == .Code
+            let t = Tie { part: n, comment: b.span, first: about.0, last: about.1, own: own.clone(), code }
+            // The same rules as for pictures and chapters: nothing on other computers.
+            if resolve_from(if p.path.is_empty() { .None } else { .Some(p.path.clone()) }, own.url) is .Some(path) { t.path = path.clone() } else { t.verdict.standing = .Missing }
+            out.push(move t)
+        }
+    }
+    if app.sources.verdicts.len() > 2000 { app.sources.verdicts.clear() }
+    for t in mut out {
+        if t.path.is_empty() { continue }
+        let code: Option<str> = if t.code { .Some(code_of(app.editor().whole.parts[t.part], t.first)) } else { .None }
+        let key = "${t.path}\n${write_source(t.own)}\n${code ?? ""}"
+        if app.sources.verdicts.get_view(key) is .Some(v) { t.verdict = v.to_owned(); continue }
+        let made = Verdict {}
+        if app.sources.files.get_view(t.path) is .Some(f) { made = if f.standing == .Fresh { judge(t.own, code, f.lines) } else { Verdict { standing: f.standing } } } else { continue }
+        app.sources.verdicts.insert(move key, made.clone())
+        t.verdict = move made
+    }
+    app.sources.ties = move out
+}
+
+/// Look at the files: at all of them, or only at those that were never seen. True if something is not as it was.
+pub fn App.look_at_sources(mut app: App, all: bool) -> bool needs { std.sys.Fs } {
+    let changed = false
+    let done: Set<str> = Set.new()
+    for t in app.sources.ties {
+        if t.path.is_empty() || !done.insert(t.path.clone()) { continue }
+        if app.sources.files.get_view(t.path) is .Some(f) {
+            if !all { continue }
+            let now = (try std.sys.Fs.stat(t.path)).ok()
+            if now is .Some(a) && f.stamp is .Some(b) { if same_file(a, b) { continue } } else if now.is_none() && f.stamp.is_none() { continue }
+        }
+        app.sources.files.insert(t.path.clone(), read_source_file(t.path))
+        changed = true
+    }
+    if changed { app.sources.verdicts.clear(); app.tie() }
+    changed
+}
+
+/// How many say something that may not be true any more.
+pub fn App.sources_off(app: App) -> u64 { app.sources.ties.count({ t => t.off() }) }
+
+pub fn App.tie_of(app: App, part: u64, at: u64) -> Option<Tie> {
+    for t in app.sources.ties { if t.part == part && t.comment.from == at { return .Some(t.clone()) } }
+    .None
+}
+/// The link of a block that is written in.
+pub fn App.tie_about(app: App, block: u64) -> Option<Tie> {
+    for t in app.sources.ties { if t.part == app.editor().at && block >= t.first && block <= t.last { return .Some(t.clone()) } }
+    .None
+}
+
+/// Where the mark of a link is: from the top of the page, and how tall.
+pub fn App.tie_room(app: App, t: Tie) -> Option<(f32, f32)> {
+    let top: f32 = -1.0
+    let end: f32 = 0.0
+    for l in app.editor().page.laids {
+        if l.part != t.part || l.block < t.first || l.block > t.last || l.kind == .Open || l.kind == .Close { continue }
+        if top < 0.0 { top = l.y }
+        end = std.num.max(end, l.y + l.h)
+    }
+    if top < 0.0 { .None } else { .Some((top, end - top)) }
+}
+pub const TIE_LEFT: f32 = 24.0
+
+pub fn App.tie_under(app: App, x: f32, y: f32) -> Option<Tie> {
+    if app.editor().source || app.zen || app.sources.ties.is_empty() { return .None }
+    let (left, _) = app.column()
+    if x < left - TIE_LEFT - 12.0 || x > left - TIE_LEFT + 12.0 { return .None }
+    let py = y + app.editor().scroll - PAGE_TOP
+    for t in app.sources.ties { if app.tie_room(t) is .Some(r) && py >= r.0 && py <= r.0 + std.num.max(r.1, 20.0) { return .Some(t.clone()) } }
+    .None
+}
+
+/// "prezzi.txt, righe 3–5".
+pub fn App.place_name(app: App, t: Tie) -> str {
+    let name = if t.path.is_empty() { t.own.url.clone() } else { base_name(t.path) }
+    let (from, to) = if t.verdict.to > t.verdict.from { (t.verdict.from + 1, t.verdict.to) } else { (t.own.first, t.own.last) }
+    if t.own.first == 0 { return app.with(.SourceWhole, "name", name) }
+    app.with(if to > from { .SourceLines } else { .SourceLine }, "name", name).replace("{from}", "$from").replace("{to}", "$to").clone()
+}
+pub fn standing_says(s: Standing) -> Say {
+    match s { .Changed => .SourceChanged, .Lost => .SourceLost, .Missing => .SourceMissing, .Unreadable => .SourceUnreadable, _ => .SourceFresh }
+}
+
+/// What the passage would say with what changed.
+pub fn App.tie_edits(app: App, t: Tie) -> Vec<Edit> {
+    if t.code || t.verdict.standing != .Changed || t.verdict.was.is_none() { return [] }
+    let p = app.editor().whole.parts[t.part]
+    let from = p.blocks[t.first].span.from
+    let text = p.text[from..p.blocks[t.last].span.to].clone()
+    [Edit { from: e.from + from, to: e.to + from, text: e.text.clone() } for e in swaps_in(text, swaps_between(t.verdict.was ?? "", t.verdict.now))]
+}
+
+pub fn App.review(mut app: App, t: Tie) {
+    if app.tie_room(t) is .Some(r) { app.scroll_to(r.0) }
+    app.dialog = .Source { part: t.part, at: t.comment.from }
+    app.focus = .Some(ui.key(ROOT).child("dialog").child("box"))
+}
+priv fn App.review_next(mut app: App) -> bool {
+    for t in app.sources.ties { if t.off() { app.review(t); return true } }
+    false
+}
+
+/// From the menu: what is there to review, or that there is nothing.
+pub fn App.check_sources(mut app: App) needs { std.sys.Fs } {
+    app.tie()
+    let _ = app.look_at_sources(true)
+    app.sources.going = true
+    if app.review_next() { return }
+    app.sources.going = false
+    app.say(if app.sources.ties.is_empty() { app.t(.SourceNone) } else { app.with(.SourceAllFresh, "count", "${app.sources.ties.len()}") })
+}
+
+/// What can be linked where the cursor is: the blocks, and whether they are a piece of a list on their own.
+priv fn Editor.linkable(e: Editor) -> Option<(u64, u64)> {
+    if e.source { return .None }
+    let b = e.picked ?? e.block_at(e.head)?
+    let blocks = e.main().blocks
+    let own = blocks[b]
+    if own.hole || in_note(own) || (own.kind != .Para && own.kind != .Code && own.kind != .Table && own.kind != .Callout) { return .None }
+    if own.path.is_empty() { return .Some((b, b)) }
+    // Code under an item can have its own; text goes with all the list.
+    if (own.kind == .Code || own.kind == .Table) && own.path[own.path.len() - 1].marker.from < line_start(e.text, own.span.from) { return .Some((b, b)) }
+    let (first, last) = (b, b)
+    while first > 0 && together_in(blocks[first - 1], own) { first -= 1 }
+    while last + 1 < blocks.len() && together_in(blocks[last + 1], own) { last += 1 }
+    .Some((first, last))
+}
+priv fn together_in(a: Block, b: Block) -> bool { a.path.len() > 0 && (a.path[0].id == b.path[0].id || (b.path[0].list > 0 && a.path[0].list == b.path[0].list)) }
+pub fn Editor.can_link(e: Editor) -> bool { e.linkable().is_some() }
+
+/// Ask for the file, next to the one that is written in.
+pub fn App.ask_source(mut app: App, insert: bool) needs { Chooser } {
+    app.ask_file(if insert { .SourceCode } else { .SourceLink }, "${folder_of(app.editor().own_path())}/", .Any, .PickSource { insert })
+}
+
+/// Show the lines of a file, to choose some.
+pub fn App.open_lines(mut app: App, path: str, insert: bool) needs { std.sys.Fs } {
+    let file = read_source_file(path)
+    if file.standing != .Fresh || file.lines.is_empty() { app.tell(app.t(if file.standing == .Missing { .SourceMissing } else { .SourceUnreadable }), base_name(path)); return }
+    let p = Picking { path: path.clone(), lines: file.lines.clone(), insert }
+    // If its text is there already, those are the lines.
+    if !insert && app.editor().linkable() is .Some(about) {
+        let blocks = app.editor().main().blocks
+        let old: Option<str> = if app.tie_about(about.0) is .Some(t) { t.verdict.was.clone() } else if blocks[about.0].kind == .Code { .Some(code_of(app.editor().main(), about.0)) } else { .None }
+        if old is .Some(text) && find_lines(p.lines, lines_of(text), 0) is .Some(place) { p.from = .Some(place.from); p.to = place.to - 1; p.top = place.from.saturating_sub(3) }
+    }
+    app.sources.files.insert(path.clone(), move file)
+    app.sources.verdicts.clear()
+    app.sources.picking = move p
+    app.sources.picking.scroll(0)
+    app.field_a = ""
+    app.dialog = .Lines
+    app.focus = .Some(ui.key(ROOT).child("dialog").child("box").child("a"))
+}
+
+pub fn Picking.scroll(mut p: Picking, by: i64) { p.top = std.num.clamp(p.top.to_i64() + by, 0, p.lines.len().saturating_sub(PICK_ROWS).to_i64()).to_u64() }
+/// The first click is the first line, the second is the last.
+pub fn Picking.click(mut p: Picking, n: u64) {
+    if p.half && p.from is .Some(f) { p.from = .Some(std.num.min(f, n)); p.to = std.num.max(f, n); p.half = false; return }
+    p.from = .Some(n)
+    p.to = n
+    p.half = true
+}
+pub fn Picking.look_for(mut p: Picking, text: str) {
+    let wanted = fold(text.trim())
+    if wanted.is_empty() { return }
+    for i in 0..p.lines.len() { if fold(p.lines[i]).contains(wanted) { p.top = i; p.scroll(-2); return } }
+}
+
+/// The lines were chosen: they become code in the document, or what the passage at the cursor is linked to.
+pub fn App.take_lines(mut app: App) {
+    let i = app.active
+    let p = app.sources.picking.clone()
+    let url = encode_url(relative_from(app.editor().own_path(), p.path))
+    let (from, to) = if p.from is .Some(f) { (f, p.to + 1) } else { (0u64, p.lines.len()) }
+    if p.insert {
+        let text = std.text.join(p.lines[from..to].to_vec(), "\n")
+        let own = link_to(url, p.lines, from, to, p.from.is_none(), .Some(text.clone()))
+        let made = "${write_source(own)}\n${fenced(language_for(p.path), text)}"
+        app.tabs[i].editor.insert_block(made, made.len() - 4)
+        return
+    }
+    let .Some(about) = app.editor().linkable() else { return }
+    let e = app.editor()
+    let b = e.main().blocks[about.0]
+    let code: Option<str> = if b.kind == .Code { .Some(code_of(e.main(), about.0)) } else { .None }
+    let line = write_source(link_to(url, p.lines, from, to, p.from.is_none(), code))
+    if app.tie_about(about.0) is .Some(t) {
+        let old = e.main().blocks
+        for k in old { if k.kind == .Comment && k.span == t.comment { let at = k.lines[0]; app.tabs[i].editor.swap(at.from, at.to, line); return } }
+        return
+    }
+    let at = if b.comments.is_empty() { line_start(e.text, b.span.from) } else { line_start(e.text, b.comments.from) }
+    let lead = if about.0 == about.1 { continuation(b.path) } else { "" }
+    app.tabs[i].editor.swap(at, at, "$lead$line\n")
+}
+
+/// What a button of the window about a link does.
+pub fn App.source_do(mut app: App, deed: SourceDeed) needs { std.sys.Fs, std.sys.Env, Chooser, Metrics, ui.WindowHost } {
+    let i = app.active
+    let .Source { part, at } = app.dialog else { return }
+    let .Some(t) = app.tie_of(part, at) else { app.dialog = .None; app.focus = .Some(page_id()); return }
+    app.dialog = .None
+    app.focus = .Some(page_id())
+    let edits = app.tie_edits(t)
+    // The places in the text stay the same, whatever part is written in.
+    app.tabs[i].editor.go_in(part)
+    let p = app.editor().main()
+    let line = Span {}
+    for b in p.blocks { if b.kind == .Comment && b.span == t.comment { line = b.lines[0] } }
+    let .Some(about) = app.passage_after(t.comment) else { return }
+    let b = app.editor().main().blocks[about.0].clone()
+    let v = t.verdict
+    match deed {
+        .Update | .Fine => {
+            let file: Vec<str> = if app.sources.files.get_view(t.path) is .Some(f) { f.lines.clone() } else { return }
+            let all = t.own.first == 0
+            if v.standing != .Changed { return }
+            if deed == .Fine { edits.clear() }
+            let code: Option<str> = if t.code { .Some(if deed == .Update { v.now.clone() } else { code_of(app.editor().main(), about.0) }) } else { .None }
+            edits.push(Edit { from: line.from, to: line.to, text: write_source(link_to(t.own.url, file, v.from, v.to, all, code)) })
+            if t.code && deed == .Update { edits.push(app.editor().new_code(b, v.now)) }
+            app.tabs[i].editor.change(move edits)
+        }
+        .Unlink => app.tabs[i].editor.swap(t.comment.from, std.num.min(t.comment.to + 1, app.editor().text.len()), "")
+        .Open => {
+            if !is_markdown(t.path) { Chooser.show_file(t.path); return }
+            app.open_path(t.path, true)
+            // To its lines.
+            let k = app.active
+            let place: u64 = 0
+            for _ in 0..v.from { place = std.num.min(line_end(app.editor().text, place) + 1, app.editor().text.len()) }
+            if place >= body_start(app.editor().text) { app.tabs[k].editor.go(place, false); app.tabs[k].editor.read(); app.show_cursor() }
+            return
+        }
+        .Write | .Choose | .File => {
+            let end = if b.lines.len() > 0 { b.lines[b.lines.len() - 1].to } else { b.span.to }
+            app.tabs[i].editor.go(end, false)
+            app.show_cursor()
+            if deed == .Choose { app.open_lines(t.path, false) }
+            if deed == .File { app.ask_source(false) }
+            return
+        }
+    }
+    app.refresh()
+    app.tie()
+    if app.sources.going { let _ = app.review_next() }
+}
+
+priv fn App.passage_after(app: App, comment: Span) -> Option<(u64, u64)> {
+    let blocks = app.editor().main().blocks
+    for k in 0..blocks.len() { if blocks[k].kind == .Comment && blocks[k].span == comment { return linked_blocks(blocks, k) } }
+    .None
+}
+
+/// The text of a block of code, changed; its fences too, if they would end it too early.
+priv fn Editor.new_code(e: Editor, b: Block, text: str) -> Edit {
+    let lead = continuation(b.path)
+    let count: u64 = 0
+    let first = line_start(e.text, b.span.from)
+    let open = e.text[std.num.min(first + lead.len(), b.span.to)..line_end(e.text, first)].clone()
+    while byte_at(open, count) == '`' || byte_at(open, count) == '~' { count += 1 }
+    let made = fenced(open[count..open.len()].trim().clone(), text, std.num.max(count, 3)).replace("\n", "\n$lead").clone()
+    Edit { from: std.num.min(first + lead.len(), b.span.to), to: b.span.to, text: move made }
+}

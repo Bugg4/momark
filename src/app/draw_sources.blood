@@ -1,0 +1,164 @@
+/// What is seen of the links to sources: a line beside each passage, how many are to review, and two windows.
+namespace momark
+
+priv const REVIEW_W: f32 = 640.0
+priv const ROW: f32 = 21.0
+
+/// The lines, and then the signs on them: what is painted has to come before what is made of other elements.
+pub fn draw_ties(app: App, mut v: ui.View<Msg>, left: f32, up: f32, h: f32, signs: bool) {
+    for n in 0..app.sources.ties.len() {
+        let t = app.sources.ties[n]
+        let .Some(r) = app.tie_room(t) else { continue }
+        let (y, tall) = (up + r.0, r.1)
+        if y > h || y + tall < 0.0 { continue }
+        let at = y + std.num.max(0.0, std.num.min(tall / 2.0 - 11.0, 40.0))
+        if signs {
+            if t.off() { placed(mut v, n + 7000000000, left - TIE_LEFT - 8.5, at + 2.0, 17.0, 17.0) { mut v => show_icon(app, mut v, .TriangleAlert, .Warning, 17.0) } }
+            continue
+        }
+        // Beside one line only the sign fits.
+        if t.off() && tall < 44.0 { continue }
+        let _ = v.paint_rect(ui.PaintRect { at: rect(left - TIE_LEFT - 1.5, y, 3.0, tall), fill: app.ink(if t.off() { .Warning } else { .Line }), radius: 1.5 })
+        // The sign is in the middle of the line, which it hides.
+        if t.off() { let _ = v.paint_rect(ui.PaintRect { at: rect(left - TIE_LEFT - 12.0, at - 1.0, 24.0, 24.0), fill: app.ink(.Paper), radius: 12.0 }) }
+    }
+}
+
+/// How many are left, in the corner.
+pub fn draw_left(app: App, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let wide: f32 = 158.0
+    // Over the tools of a table, in a narrow window.
+    let y = if app.editor().table_block().is_some() && w < 440.0 + wide * 2.0 + 60.0 { h - 112.0 } else { h - 58.0 }
+    placed(mut v, 4, w - wide - 24.0, y, wide, 36.0) { mut v =>
+        let style = ui.Style { hover_bg: .Some(app.ink(.Hover)), ..floating(app) }
+        v.row("left", ui.Box { w: .Fixed { pt: wide }, h: .Fixed { pt: 36.0 }, align: .Center, justify: .Center, gap: 8.0, style: v.style(style) }) { mut v =>
+            v.on_click(.Do(.CheckSources))
+            show_icon(app, mut v, .TriangleAlert, .Warning, 17.0)
+            write_text(app, mut v, "text", app.with(.SourceLeft, "count", "${app.sources_off()}"), 14.0, UI_REGULAR, .Text)
+        }
+    }
+}
+
+/// The button that Enter presses.
+pub fn App.main_deed(app: App, t: Tie) -> SourceDeed {
+    match t.verdict.standing {
+        .Changed => if t.code || !app.tie_edits(t).is_empty() { .Update } else { .Write }
+        .Lost => .Choose, .Missing | .Unreadable => .File, _ => .Open
+    }
+}
+priv fn deed_says(d: SourceDeed) -> Say {
+    match d { .Update => .SourceUpdate, .Fine => .SourceFine, .Unlink => .SourceUnlink, .Open => .SourceOpen, .Write => .SourceWrite, .Choose => .SourceChoose, .File => .SourceFile }
+}
+
+priv fn window_style(app: App) -> ui.Style {
+    ui.Style { bg: .Some(app.ink(.Paper)), radius: 10.0, border_w: 1.0, border: .Some(app.ink(.Line)), shadow_blur: 40.0, shadow_dy: 12.0, shadow_alpha: 0.25, clip_children: true }
+}
+
+/// Lines that are the same are only there around the others.
+priv fn shown_lines(was: Option<str>, now: str) -> Vec<(Side, str)> {
+    let .Some(old) = was else { return [(Side.Same, l.clone()) for l in lines_of(now)] }
+    let all = compare(lines_of(old), lines_of(now))
+    let out: Vec<(Side, str)> = []
+    let skipped = false
+    for i in 0..all.len() {
+        let near = false
+        for k in i.saturating_sub(2)..std.num.min(i + 3, all.len()) { if all[k].0 != .Same { near = true } }
+        if near { out.push(all[i].clone()); skipped = false } else if !skipped { out.push((.Same, "⋯")); skipped = true }
+    }
+    if out.len() == 1 && skipped { return all }
+    out
+}
+
+pub fn draw_review(app: App, mut v: ui.View<Msg>) {
+    let .Source { part, at } = app.dialog else { return }
+    let .Some(t) = app.tie_of(part, at) else { return }
+    let w = std.num.min(REVIEW_W, app.width - 24.0)
+    cover(app, mut v, "dialog", (app.width - w) / 2.0, std.num.max(12.0, app.height * 0.16), true, .CloseDialog) { mut v =>
+        v.col("box", ui.Box { w: .Fixed { pt: w }, h: .Hug, gap: 10.0, pad: ui.Insets.all(20.0), style: v.style(window_style(app)) }) { mut v =>
+            v.on_click(.Do(.None))
+            v.row("head", ui.Box { align: .Center, gap: 9.0 }) { mut v =>
+                if t.off() { show_icon(app, mut v, .TriangleAlert, .Warning, 19.0) }
+                write_text(app, mut v, "title", app.t(standing_says(t.verdict.standing)), 17.0, UI_SEMIBOLD, .Text, .Fill)
+            }
+            v.row("where", ui.Box { w: .Hug, h: .Hug }) { mut v =>
+                if t.verdict.standing != .Missing { v.on_click(.Do(.SourceDo(.Open))) }
+                write_text(app, mut v, "text", app.place_name(t), 14.0, UI_REGULAR, if t.verdict.standing == .Missing { .Muted } else { .Accent })
+            }
+            let p = app.editor().whole.parts[part]
+            if !t.code {
+                write_text(app, mut v, "here", app.t(.SourceHere), 12.5, UI_SEMIBOLD, .Muted)
+                let text = ""
+                for k in t.first..t.last + 1 { if !text.is_empty() { text.push("\n") }; if p.blocks[k].kind != .Table { text.push(plain_text(joined(p.text, p.blocks[k], " "))) } else { for r in p.blocks[k].rows { text.push("${p.text[r.span.from..r.span.to]}\n") } } }
+                write_text(app, mut v, "passage", if text.char_count() > 420 { "${text[0..std.text.floor_char_boundary(text, 420)]}…" } else { text }, 14.0, UI_REGULAR, .Text, .Fill)
+            }
+            if t.verdict.standing == .Changed || t.verdict.standing == .Fresh || t.verdict.was.is_some() {
+                write_text(app, mut v, "there", app.t(.SourceThere), 12.5, UI_SEMIBOLD, .Muted)
+                let gone = t.verdict.standing == .Lost
+                let rows = if gone { [(Side.Gone, l.clone()) for l in lines_of(t.verdict.was ?? "")] } else { shown_lines(t.verdict.was, t.verdict.now) }
+                rows.truncate(400)
+                let tall = ROW * std.num.clamp(rows.len(), 1, 11).to_f32() + 12.0
+                v.scroll("lines", ui.Box { h: .Fixed { pt: tall }, pad: ui.Insets.xy(0.0, 6.0), style: v.style(ui.Style { bg: .Some(app.ink(.Desk)), radius: 6.0, clip_children: true }) }) { mut v =>
+                    for n in 0..rows.len() {
+                        let (side, text) = rows[n]
+                        let ink: Ink = match side { .Gone => .Caution, .New => .Tip, .Same => .Muted }
+                        v.row_ix(n, ui.Box { h: .Fixed { pt: ROW }, align: .Center, gap: 8.0, pad: ui.Insets.xy(10.0, 0.0), style: v.style(ui.Style { bg: if side == .Same { .None } else { .Some(ui.Color.with_alpha(app.ink(ink), 0.1)) }, clip_children: true }) }) { mut v =>
+                            write_text(app, mut v, "sign", match side { .Gone => "−", .New => "+", .Same => " " }, 13.0, MONO, ink, .Fixed { pt: 10.0 })
+                            write_text(app, mut v, "text", if text.len() > 400 { text[0..std.text.floor_char_boundary(text, 400)].clone() } else { text.clone() }, 13.0, MONO, if side == .Same { .Muted } else { .Text })
+                        }
+                    }
+                }
+            }
+            let edits = app.tie_edits(t)
+            if edits.len() > 0 {
+                let says = app.t(.SourceSwap)
+                for n in 0..edits.len() { says.push("${if n > 0 { "," } else { "" }}  ${p.text[edits[n].from..edits[n].to]} → ${edits[n].text}") }
+                write_text(app, mut v, "swap", says, 14.0, UI_SEMIBOLD, .Accent, .Fill)
+            } else if t.verdict.standing == .Changed && !t.code { write_text(app, mut v, "swap", app.t(.SourceSwapNone), 14.0, UI_REGULAR, .Muted, .Fill) }
+            v.row("buttons", ui.Box { gap: 8.0, pad: ui.Insets { left: 0.0, top: 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                button(app, mut v, "unlink", app.t(.SourceUnlink), .SourceDo(.Unlink), false)
+                v.space()
+                if t.verdict.standing == .Changed { button(app, mut v, "fine", app.t(.SourceFine), .SourceDo(.Fine), false) } else if t.verdict.standing == .Fresh { button(app, mut v, "choose", app.t(.SourceChoose), .SourceDo(.Choose), false) }
+                if t.verdict.standing == .Changed && !t.code && edits.len() > 0 { button(app, mut v, "write", app.t(.SourceWrite), .SourceDo(.Write), false) }
+                let main = app.main_deed(t)
+                button(app, mut v, "main", app.t(deed_says(main)), .SourceDo(main), true)
+            }
+        }
+    }
+}
+
+/// The lines of a file, to choose where a passage comes from.
+pub fn draw_lines(app: App, mut v: ui.View<Msg>) {
+    let p = app.sources.picking
+    let w = std.num.min(REVIEW_W + 60.0, app.width - 24.0)
+    cover(app, mut v, "dialog", (app.width - w) / 2.0, std.num.max(12.0, app.height * 0.1), true, .CloseDialog) { mut v =>
+        v.key(.PageDown, ui.Mods {}, .Do(.PickScroll(12)))
+        v.key(.PageUp, ui.Mods {}, .Do(.PickScroll(-12)))
+        v.col("box", ui.Box { w: .Fixed { pt: w }, h: .Hug, gap: 10.0, pad: ui.Insets.all(20.0), style: v.style(window_style(app)) }) { mut v =>
+            v.on_click(.Do(.None))
+            write_text(app, mut v, "title", app.t(if p.insert { .SourcePickCode } else { .SourcePick }), 17.0, UI_SEMIBOLD, .Text, .Fill)
+            write_text(app, mut v, "hint", "${base_name(p.path)}  ·  ${app.t(.SourcePickHint)}", 14.0, UI_REGULAR, .Muted, .Fill)
+            entry_box(app, mut v, "a", app.t(.SourceFind), app.field_a, .LinkText, .Fill)
+            v.col("list", ui.Box { h: .Fixed { pt: PICK_ROWS.to_f32() * ROW + 12.0 }, pad: ui.Insets.xy(0.0, 6.0), style: v.style(ui.Style { bg: .Some(app.ink(.Desk)), radius: 6.0, clip_children: true }) }) { mut v =>
+                for n in p.top..std.num.min(p.lines.len(), p.top + PICK_ROWS) {
+                    let on = p.from is .Some(f) && n >= f && n <= p.to
+                    let back: ui.Color = app.ink(if on { .AccentSoft } else { .Hover })
+                    v.row_ix(n, ui.Box { h: .Fixed { pt: ROW }, align: .Center, gap: 12.0, pad: ui.Insets.xy(10.0, 0.0), style: v.style(ui.Style { bg: if on { .Some(back) } else { .None }, hover_bg: .Some(back), clip_children: true }) }) { mut v =>
+                        v.on_click(.Do(.PickLine(n)))
+                        v.row("n", ui.Box { w: .Fixed { pt: 40.0 }, justify: .End }) { mut v => write_text(app, mut v, "text", "${n + 1}", 12.0, MONO, if on { .Accent } else { .Muted }) }
+                        let text = p.lines[n]
+                        write_text(app, mut v, "text", if text.len() > 300 { text[0..std.text.floor_char_boundary(text, 300)].clone() } else { text.clone() }, 13.0, MONO, .Text)
+                    }
+                }
+                v.on_input_masked(ui.InputMask.of(.Wheel)) { move event =>
+                    match event.kind { .Wheel { dy, .. } => .Send(.Do(.PickScroll(if dy > 0.0 { 3 } else { -3 }))), _ => .Pass }
+                }
+            }
+            v.row("buttons", ui.Box { gap: 8.0, align: .Center }) { mut v =>
+                let chosen = if p.from is .Some(f) { app.with(if p.to > f { .SourcePicked } else { .SourcePickedOne }, "from", "${f + 1}").replace("{to}", "${p.to + 1}").clone() } else { app.t(.SourceAll) }
+                write_text(app, mut v, "chosen", chosen, 14.0, UI_SEMIBOLD, .Accent, .Fill)
+                button(app, mut v, "cancel", app.t(.Cancel), .CloseDialog, false)
+                button(app, mut v, "ok", app.t(if p.insert { .SourceInsert } else { .SourceTake }), .Submit, true)
+            }
+        }
+    }
+}

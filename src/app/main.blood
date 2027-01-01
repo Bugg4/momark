@@ -332,7 +332,7 @@ fn on(mut app: App, msg: Msg) needs { std.sys.Fs, std.sys.Env, std.sys.Process, 
         }
         .Typed { field, text } => match field {
             .Find => { app.query = text.clone(); app.mark = 0; app.look_for(); app.show_mark() }
-            .LinkText | .Answer => { app.field_a = text.clone(); app.wrong = false }
+            .LinkText | .Answer => { app.field_a = text.clone(); app.wrong = false; if app.dialog == .Lines { app.sources.picking.look_for(text) } }
             .LinkAddress => { app.field_b = text.clone(); app.wrong = false }
             .Search => app.search = text.clone()
             .Drawn => app.type_words(text)
@@ -377,6 +377,8 @@ fn housekeeping(mut app: App, mut sh: ui.Window, mut shells: Shells) -> bool nee
         app.check_files()
         if app.editor().version != version || app.editor().whole.parts.len() != chapters || !app.editor().fresh { changed = true }
     }
+    // And those that something was written from: new ones at once.
+    if app.look_at_sources(app.checked == app.now) { changed = true }
     if app.only && app.now > app.looked + 200000000 {
         app.looked = app.now
         for f in handed_over(app.folders.state) { app.run(.OpenFile(f.clone())); changed = true }

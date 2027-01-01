@@ -121,6 +121,7 @@ pub fn draw_page(app: App, mut v: ui.View<Msg>) {
         let e = app.editor()
         let (left, width) = app.column()
         let up = PAGE_TOP - e.scroll
+        if !e.source && !app.zen { draw_ties(app, mut v, left, up, h, false) }
         for frame in e.page.frames {
             let s = frame.shape
             if up + s.y > h || up + s.y + s.h < 0.0 { continue }
@@ -151,6 +152,8 @@ pub fn draw_page(app: App, mut v: ui.View<Msg>) {
             for f in l.frags { if f.diagram > 0 && f.diagram.to_u64() <= l.diagrams.len() { draw_diagram(app, mut v, i + 5000000000, l.diagrams[f.diagram.to_u64() - 1], left + f.x, up + l.y + f.y - f.height, f.size) } }
         }
         if !app.zen && e.table_block() is .Some(block) { draw_table_tools(app, mut v, block, w, h) }
+        if !e.source && !app.zen { draw_ties(app, mut v, left, up, h, true) }
+        if !e.source && !app.zen && app.sources_off() > 0 { draw_left(app, mut v, w, h) }
         if app.drop_line is .Some(at) { placed(mut v, 2, at.x, at.y, at.w, at.h) { mut v => v.rect("line", ui.Box { w: .Fixed { pt: at.w }, h: .Fixed { pt: at.h }, style: v.style(ui.Style { bg: .Some(app.ink(.Accent)), radius: 1.5 }) }) } }
         if app.carried is .Some(c) { draw_carried(app, mut v, c) }
         if app.finding { draw_find(app, mut v, w) }
@@ -346,7 +349,7 @@ priv fn draw_recent(app: App, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn floating(app: App) -> ui.Style {
+pub fn floating(app: App) -> ui.Style {
     ui.Style { bg: .Some(app.ink(.Desk)), border_w: 1.0, border: .Some(app.ink(.Line)), radius: 9.0, shadow_blur: 18.0, shadow_dy: 4.0, shadow_alpha: 0.18 }
 }
 

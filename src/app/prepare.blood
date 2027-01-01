@@ -3,6 +3,7 @@ namespace momark
 
 pub fn App.prepare(mut app: App) needs { Metrics } {
     app.refresh()
+    app.tie()
     let i = app.active
     let caret: Option<Mark> = .None
     let chosen: Vec<Mark> = []

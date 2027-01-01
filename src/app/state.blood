@@ -41,6 +41,8 @@ pub enum Command {
     SettingsFolder
     Spelling, SpellingLanguage(str), Correct { from: u64, to: u64, text: str }, Learn { word: str, on: bool }
     Fold(u64)
+    /// What a passage was written from: see sources.blood.
+    LinkSource, InsertSource, CheckSources, Review { part: u64, at: u64 }, SourceDo(SourceDeed), PickLine(u64), PickScroll(i64)
     OpenMenu(Menu), CloseMenu
     /// Draw on the picture that starts there; the rest is for the window that does it.
     DrawOn(u64), Draw(DrawCommand), Show(u64), Showing(ShowCommand), ShowPicture(u64), ShowPart(u64)
@@ -73,6 +75,9 @@ pub enum Dialog {
     Label { at: u64 }
     /// The title that goes in a file of its own.
     Split { at: u64 }
+    /// The link whose comment starts there, and the lines to link to.
+    Source { part: u64, at: u64 }
+    Lines
     /// A message, or a question with some buttons; the answer goes to `asking`.
     Message { title: str, detail: str, buttons: Vec<str> }
 }
@@ -81,11 +86,11 @@ pub enum Dialog {
 @derive(Eq)
 pub enum Asking {
     None, OpenFiles, SaveTo { tab: u64, then: Then }, ExportTo, PickChapters, PickPicture, PickWord, WordTo { source: str }
-    CloseTabs { tabs: Vec<u64>, all: bool }, Overwrite { tab: u64, then: Then }, SaveFirst { then: Then }, NewPhoto
+    CloseTabs { tabs: Vec<u64>, all: bool }, Overwrite { tab: u64, then: Then }, SaveFirst { then: Then }, NewPhoto, PickSource { insert: bool }
 }
 /// What was wanted when saving had to come first.
 @derive(Eq)
-pub enum Then { Nothing, Export, Chapters, Picture, PastePicture, Split { at: u64 }, Close { tabs: Vec<u64>, all: bool } }
+pub enum Then { Nothing, Export, Chapters, Picture, PastePicture, Split { at: u64 }, Source { insert: bool }, Close { tabs: Vec<u64>, all: bool } }
 
 pub struct Mark { pub laid: u64, pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
 
@@ -169,6 +174,7 @@ pub struct App {
     pub hint_x: f32 = 0.0
     pub hint_y: f32 = 0.0
     pub ctrl: bool = false
+    pub sources: Sources = Sources {}
     pub folded: Set<str> = Set.new()
     pub page_focus: bool = true
     pub blink_from: u64 = 0

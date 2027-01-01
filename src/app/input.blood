@@ -238,6 +238,7 @@ priv fn App.press(mut app: App, x: f32, y: f32, clicks: u32, mods: ui.Mods, left
         }
         return
     }
+    if app.tie_under(x, y) is .Some(t) { app.run(.Review { part: t.part, at: t.comment.from }); return }
     if !app.editor().source { app.step_into(x, y) }
     if !app.editor().source && !app.zen && app.corner(x, y) is .Some(c) {
         if clicks == 2 { app.run(.PictureOriginal(c.0)); return }
@@ -448,6 +449,7 @@ priv fn App.point_on(mut app: App, x: f32, y: f32) {
     if x > app.area_w() - 14.0 { app.cursor = .Default; return }
     if app.editor().source { return }
     if app.corner(x, y) is .Some(c) { app.on_picture = .Some((c.2, c.3)); app.cursor = .ResizeEW; app.hint = app.t(.ImageResize); return }
+    if app.tie_under(x, y) is .Some(t) { app.cursor = .Pointer; app.hint = "${app.t(standing_says(t.verdict.standing))}: ${app.place_name(t)}"; return }
     if app.tab().blank() && app.recent_at(x, y) is .Some(_) { app.cursor = .Pointer; return }
     let .Some(u) = app.under(x, y) else { return }
     let l = app.editor().page.laids[u.laid]

@@ -1,0 +1,68 @@
+namespace momark
+
+test "a link is written and read again" {
+    for s in [
+        Source { url: "a%20b.txt", first: 3, last: 5, seen: .Some("uno \"due\"\n\\n --> fine\n\ttre") }, Source { url: "x.py" }, Source { url: "../c#.txt", first: 7, last: 7, sum: "123" }, Source { url: "a", seen: .Some("") }
+        Source { url: "a", seen: .Some("C:\\nuovo\\") }
+    ] {
+        let line = write_source(s)
+        assert !line.contains("\n") && (line.find("-->") ?? 0) == line.len() - 3
+        let .Some(r) = read_source(line) else { assert false; return }
+        assert r.url == s.url && r.first == s.first && r.last == s.last && r.seen == s.seen && r.sum == s.sum
+        assert comment_kind(line) == 5
+    }
+    for x in ["<!-- momark: source -->", "<!-- momark: appendix -->", "momark: source a", "<!---->"] { assert read_source(x).is_none() }
+}
+
+test "lines are found again" {
+    let file = ["# Bar", "", "Caffè: 1,20 €", "Tè: 1,50 €", "Acqua: 1,00 €", "", "fine"]
+    assert find_lines(file, ["Caffè: 1,20 €", "Tè: 1,50 €"], 0) == .Some(Place { from: 2, to: 4, same: true })
+    // Another price.
+    assert find_lines(file, ["Caffè: 1,10 €", "Tè: 1,50 €"], 2) == .Some(Place { from: 2, to: 4, same: false })
+    assert find_lines(file, ["Caffè: 1,10 €"], 2) == .Some(Place { from: 2, to: 3, same: false })
+    // One more in the middle, and one less.
+    assert find_lines(file, ["Caffè: 1,20 €", "Acqua: 1,00 €"], 2) == .Some(Place { from: 2, to: 5, same: false })
+    assert find_lines(file, ["Caffè: 1,20 €", "Cioccolata calda: 3 €", "Tè: 1,50 €"], 2) == .Some(Place { from: 2, to: 4, same: false })
+    assert find_lines(file, ["tutt'altra cosa"], 2).is_none()
+    // Written again with other words.
+    assert find_lines(["La mattina apre Anna, che accende la macchina.", "La sera chiude Luca, che conta la cassa e porta fuori i rifiuti."], ["La sera chiude Marta, che conta la cassa."], 0) == .Some(Place { from: 1, to: 2, same: false })
+    // Of two that are the same, the one that was there.
+    assert find_lines(["a", "x", "a", "x", "a"], ["a"], 3) == .Some(Place { from: 2, to: 3, same: true })
+    assert find_lines([], ["a"], 0).is_none()
+}
+
+test "what changed is said with words" {
+    assert swaps_between("Caffè: 1,20 €", "Caffè: 1,30 €") == [("1,20", "1,30")]
+    assert swaps_between("timeout = 30\nport = 8080", "timeout = 45\nport = 9090") == [("30", "45"), ("8080", "9090")]
+    // The same number became two.
+    assert swaps_between("a = 1\nb = 1", "a = 2\nb = 3").is_empty()
+    assert swaps_between("aperto 9:00-18:30", "aperto 9:00-19:30").len() == 1
+    let text = "Il caffè costa 1,20 € e 11,20 no."
+    assert apply_edits(text, 0, text.len(), swaps_in(text, [("1,20", "1,30")])) == "Il caffè costa 1,30 € e 11,20 no."
+    assert swaps_in("da 30 a 30", [("30", "45")]).is_empty()
+}
+
+test "two texts side by side" {
+    assert [x.0 for x in compare(["a", "b", "c"], ["a", "x", "c", "d"])] == [.Same, .Gone, .New, .Same, .New]
+}
+
+priv fn about(s: str) -> Option<(u64, u64)> {
+    let b = read_blocks(s, 0)
+    for i in 0..b.len() { if b[i].kind == .Comment { return linked_blocks(b, i) } }
+    .None
+}
+test "a link is about what follows it" {
+    let c = "<!-- momark: source a.txt \"x\" -->"
+    assert about("$c\ntesto\n\naltro") == .Some((1, 1))
+    assert about("$c\n- a\n- b\n  - c\n\nfine") == .Some((1, 3))
+    assert about("$c\n<!-- momark: fit table -->\n| a |\n| - |\n") == .Some((2, 2))
+    assert about("uno\n$c\n```\nx\n```") == .Some((2, 2))
+    assert about("1. a\n\n   $c\n   ```\n   x\n   ```\n2. b") == .Some((2, 2))
+    // Its passage is gone: it does not go to the next one.
+    assert about("$c\n\ntesto").is_none() && about("$c").is_none()
+    assert read_blocks("$c\ntesto", 0)[1].comments == Span { from: 0, to: c.len() + 1 }
+}
+
+test "code that has fences in it" {
+    assert fenced("md", "```\na\n```") == "````md\n```\na\n```\n````"
+}

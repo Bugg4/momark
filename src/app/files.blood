@@ -51,7 +51,7 @@ pub fn is_picture(path: str) -> bool { match extension(path) { "png" | "jpg" | "
 /// antivirus, and this is asked for all the time: a file is opened again only if it is not the same any more.
 pub struct Known { stamp: Option<std.sys.Stat> = .None, text: str = "", next: Vec<str> = [] }
 
-priv fn same_file(a: std.sys.Stat, b: std.sys.Stat) -> bool {
+pub fn same_file(a: std.sys.Stat, b: std.sys.Stat) -> bool {
     a.kind == .File && b.kind == .File && a.modified.ns == b.modified.ns && a.changed.ns == b.changed.ns && a.len == b.len && a.inode == b.inode
 }
 

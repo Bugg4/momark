@@ -61,7 +61,7 @@ pub fn App.setting_y(app: App, menu: Menu) -> f32 {
     y
 }
 
-priv fn button(app: App, mut v: ui.View<Msg>, key: str, label: str, command: Command, main: bool) {
+pub fn button(app: App, mut v: ui.View<Msg>, key: str, label: str, command: Command, main: bool) {
     let style = v.style(ui.Style { radius: 6.0, bg: .Some(app.ink(if main { .Accent } else { .Hover })), hover_bg: .Some(ui.Color.over_srgb(app.ink(if main { .Accent } else { .Hover }), app.ink(.Text), 0.12)) })
     v.row(key, ui.Box { w: .Hug, h: .Fixed { pt: 34.0 }, align: .Center, pad: ui.Insets.xy(16.0, 0.0), style }) { mut v =>
         v.on_click(.Do(command.clone()))
@@ -71,6 +71,8 @@ priv fn button(app: App, mut v: ui.View<Msg>, key: str, label: str, command: Com
 
 pub fn draw_dialog(app: App, mut v: ui.View<Msg>) {
     if app.dialog == .Palette { draw_palette(app, mut v); return }
+    if app.dialog is .Source { .. } { draw_review(app, mut v); return }
+    if app.dialog == .Lines { draw_lines(app, mut v); return }
     let is_settings = app.dialog == .Settings
     let w: f32 = if is_settings { BOX_W } else { 440.0 }
     let x = (app.width - w) / 2.0

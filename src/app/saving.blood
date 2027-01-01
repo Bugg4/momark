@@ -260,6 +260,7 @@ pub fn App.go_on(mut app: App, then: Then) needs { std.sys.Fs, std.sys.Env, Choo
         .Picture => app.ask_file(.Image, home, .Pictures, .PickPicture)
         .PastePicture => app.paste_picture()
         .Split { at } => app.ask_split(at)
+        .Source { insert } => app.ask_source(insert)
         .Close { tabs, all } => app.close_tabs(tabs, all)
     }
 }

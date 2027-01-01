@@ -46,6 +46,7 @@ pub fn App.menu_items(app: App, menu: Menu) -> Vec<MenuItem> {
             items.push(line())
             items.push(item(app.t(.FindMenu), "Ctrl+F", .Find))
             items.push(item(app.t(.NoteAdd), "Ctrl+Alt+F", .NoteAdd))
+            items.push(item(app.t(.SourceCheck), "", .CheckSources))
             items.push(item(app.t(.Places), "Ctrl+P", .Palette(.Places)))
             items.push(item(app.t(.Palette), app.t(.PaletteKey), .Palette(.Commands)))
             items.push(item(app.t(.SettingsMenu), "Ctrl+,", .Settings))
@@ -187,6 +188,7 @@ pub fn App.context_menu(mut app: App, x: f32, y: f32, laid: Option<u64>, frag: O
                 }
                 if e.section_of(l.block).is_some() { items.push(item(app.t(.Split), "", .Split(l.block))) }
             }
+            if app.tie_about(l.block) is .Some(t) { items.push(item(app.with(.SourceOf, "name", app.place_name(t)), "", .Review { part: t.part, at: t.comment.from })) } else if e.can_link() { items.push(item(app.t(.SourceLink), "", .LinkSource)) }
             // Also from its source.
             if e.drawn_text(if frag is .Some(k) && l.frags[k].kind == .Math { l.frags[k].from } else { e.head }) is .Some(_) { items.push(item(app.t(.ShowLarge), "", .Show(if frag is .Some(k) && l.frags[k].kind == .Math { l.frags[k].from } else { e.head }))) }
             if frag is .Some(k) {

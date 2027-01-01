@@ -3,7 +3,7 @@
 namespace momark
 
 @derive(Copy, Eq)
-pub enum FileKind { Documents, Markdown, Word, Pictures }
+pub enum FileKind { Documents, Markdown, Word, Pictures, Any }
 
 pub struct FileQuestion {
     pub title: str
@@ -37,7 +37,7 @@ pub fn read_html(bytes: [u8]) -> str {
 priv fn patterns(kind: FileKind) -> Vec<str> {
     match kind {
         .Documents => ["md", "markdown", "mdown", "txt", "docx"], .Markdown => ["md", "markdown", "mdown", "txt"]
-        .Word => ["docx"], .Pictures => ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"]
+        .Word => ["docx"], .Pictures => ["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp"], .Any => []
     }
 }
 
@@ -47,7 +47,8 @@ pub layer Chooser.Linux(move folder: str): Chooser needs { std.sys.Process, std.
         let args: Vec<str> = ["-c", "f=\"$$1\"; shift; rm -f \"$$f\" \"$$f.done\"; (\"$$@\" >\"$$f\" 2>/dev/null; : >\"$$f.done\") >/dev/null 2>&1 &", "sh", "$folder/answer", "zenity", "--file-selection", "--title=${q.title}", "--filename=${q.start}"]
         if q.save { args.push("--save") }
         if q.many { args.push("--multiple"); args.push("--separator=\n") }
-        let filter = "--file-filter=${match q.kind { .Pictures => "png jpg", .Word => "Word", _ => "Markdown" }} |"
+        let filter = "--file-filter=${match q.kind { .Pictures => "png jpg", .Word => "Word", .Any => "*", _ => "Markdown" }} |"
+        if q.kind == .Any { filter.push(" *") }
         for p in patterns(q.kind) { filter.push(" *.$p") }
         args.push(move filter)
         run_quietly("/bin/sh", args)

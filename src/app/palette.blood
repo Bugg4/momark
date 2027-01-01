@@ -59,6 +59,8 @@ priv fn App.can(app: App, command: Command) -> bool {
         .Heading(_) | .List(_) | .Callout(_) | .CodeBlock | .Formula(_) | .Diagram(_) | .Rule | .Link | .NoteAdd => !e.source
         .InsertTable => !e.source && e.table_block().is_none()
         .Table(edit) => match e.table_block() { .Some(b) => edit != .DeleteRow || cell_at(e.main().blocks[b], e.head).0 > 0, .None => false }
+        .LinkSource => e.can_link()
+        .InsertSource | .CheckSources => !e.source
         .OpenLinkAt => !e.source && e.link_at(e.head).is_some()
         _ => true
     }
@@ -92,6 +94,8 @@ priv fn App.all_actions(app: App, fonts: bool) -> Vec<Doable> {
     app.add(mut out, .GroupParagraph, item(app.t(if plain { .NumberAdd } else { .NumberRemove }), "", if title is .Some(b) && s.numbering.is_some() { .Unnumber(b) } else { .None }))
     app.add(mut out, .GroupParagraph, item(app.t(if appendix { .AppendixRemove } else { .AppendixStart }), "", if title is .Some(b) && s.numbering.is_some() { .Appendix(b) } else { .None }))
     app.add(mut out, .GroupParagraph, item(app.t(.Split), "", if title is .Some(b) && e.section_of(b).is_some() { .Split(b) } else { .None }))
+    app.add(mut out, .GroupInsert, item(app.t(.SourceCode), "", .InsertSource))
+    app.add(mut out, .GroupInsert, item(app.t(.SourceLink), "", .LinkSource))
     app.add(mut out, .GroupInsert, item(app.t(.Link), "Ctrl+K", .Link))
     app.add(mut out, .GroupInsert, item(app.t(.LinkOpen), "", .OpenLinkAt))
     app.add(mut out, .GroupInsert, item(app.t(.Image), "", .Picture))

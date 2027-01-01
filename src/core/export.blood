@@ -26,6 +26,9 @@ pub fn move_urls(p: Part, from_file: str, to_file: str, mut edits: Vec<Edit>) {
         if b.kind == .LinkDef || b.kind == .Include {
             move_url(p.text, b.url, from_file, to_file, mut edits)
         }
+        if b.kind == .Comment && read_source(p.text[b.lines[0].from..b.lines[0].to]) is .Some(own) {
+            if moved(own.url, from_file, to_file) is .Some(url) && url != own.url { own.url = move url; edits.push(Edit { from: b.lines[0].from, to: b.lines[0].to, text: write_source(own) }) }
+        }
         for line in p.inlines[i] {
             for link in line.links { if !link.address.is_empty() { move_url(p.text, link.address, from_file, to_file, mut edits) } }
             for picture in line.pictures {
@@ -146,6 +149,10 @@ priv fn part_edits(whole: Whole, index: u64, target: str, moved_links: Map<str, 
         if labels.insert(label.clone()) { continue }
         let _ = clashing.insert(move label)
         remove_block(p, i, mut edits)
+    }
+    // What it was written from is for who writes, and not for who reads.
+    for b in p.blocks {
+        if b.kind == .Comment && read_source(p.text[b.lines[0].from..b.lines[0].to]).is_some() { edits.push(Edit { from: b.span.from, to: std.num.min(b.span.to + 1, p.text.len()), text: "" }) }
     }
     for i in 0..p.blocks.len() {
         for line in p.inlines[i] {

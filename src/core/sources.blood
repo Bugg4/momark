@@ -1,0 +1,301 @@
+/// What a passage was written from. A comment above it says which file, which lines, and what they said when the
+/// passage was last looked at: if they say something else now, the passage may not be true any more.
+///
+///   <!-- momark: source prezzi.txt#L3-L5 "Caffè: 1,20 €\nTè: 1,50 €" -->
+///
+/// Code that is the same as its source needs no words: it is compared as it is.
+namespace momark
+
+pub const SOURCE_WORD: str = "momark: source "
+/// Longer than this, only a number that tells two texts apart is kept: the comment would be larger than the document.
+pub const SEEN_MOST: u64 = 6000
+
+pub struct Source {
+    /// As an address is written.
+    pub url: str
+    /// From 1; 0 for the whole file.
+    pub first: u64 = 0
+    pub last: u64 = 0
+    /// What those lines said.
+    pub seen: Option<str> = .None
+    /// Or only its sum.
+    pub sum: str = ""
+}
+
+pub fn read_source(line: str) -> Option<Source> {
+    let text = line.trim().clone()
+    if text.len() < 7 || !text.starts_with("<!--") || !text.ends_with("-->") { return .None }
+    let inside = text[4..text.len() - 3].trim().clone()
+    if !lower(inside).starts_with(SOURCE_WORD) { return .None }
+    let rest = inside[SOURCE_WORD.len()..inside.len()].trim().clone()
+    let end = rest.find(" ") ?? rest.len()
+    let address = rest[0..end].clone()
+    if address.is_empty() { return .None }
+    let out = Source { url: address.clone() }
+    if (try address.rfind("#L")).ok() is .Some(at) {
+        let lines = address[at + 2..address.len()].clone()
+        let dash = lines.find("-L") ?? lines.len()
+        let first = digits(lines[0..dash].clone()) ?? 0
+        let last = if dash < lines.len() { digits(lines[dash + 2..lines.len()].clone()) ?? 0 } else { first }
+        if first > 0 && last >= first { out.url = address[0..at].clone(); out.first = first; out.last = last }
+    }
+    let words = rest[end..rest.len()].trim().clone()
+    if words.len() >= 2 && words.starts_with("\"") && words.ends_with("\"") { out.seen = .Some(unquoted(words[1..words.len() - 1].clone())) } else if words.starts_with("sum:") { out.sum = words[4..words.len()].clone() }
+    .Some(out)
+}
+
+pub fn write_source(s: Source) -> str {
+    let out = "<!-- $SOURCE_WORD${s.url}"
+    if s.first > 0 { out.push(if s.last > s.first { "#L${s.first}-L${s.last}" } else { "#L${s.first}" }) }
+    if s.seen is .Some(text) { out.push(" \"${quoted(text)}\"") } else if !s.sum.is_empty() { out.push(" sum:${s.sum}") }
+    out.push(" -->")
+    out
+}
+
+/// On one line, and without what would end the comment.
+priv fn quoted(text: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    for i in 0..text.len() {
+        let code = match text.byte(i) {
+            '\\' => "\\\\", '"' => "\\\"", '\n' => "\\n", '\r' => "", '>' if i > 0 && text.byte(i - 1) == '-' => "\\>"
+            _ => continue
+        }
+        out.push(text[from..i])
+        out.push(code)
+        from = i + 1
+    }
+    out.push(text[from..text.len()])
+    out
+}
+priv fn unquoted(text: str) -> str {
+    let out = ""
+    let from: u64 = 0
+    let i: u64 = 0
+    while i + 1 < text.len() {
+        if text.byte(i) != '\\' { i += 1; continue }
+        out.push(text[from..i])
+        if text.byte(i + 1) == 'n' { out.push("\n"); from = i + 2 } else { from = i + 1 }
+        i += 2
+    }
+    out.push(text[from..text.len()])
+    out
+}
+
+/// A number that is different for different texts (FNV-1a).
+pub fn sum_of(text: str) -> str {
+    let n: u64 = 14695981039346656037
+    for i in 0..text.len() { n = (n ^ text.byte(i).to_u64()).wrapping_mul(1099511628211) }
+    "$n"
+}
+
+/// The lines of a text, without the spaces at their ends.
+pub fn lines_of(text: str) -> Vec<str> {
+    let out: Vec<str> = [line.trim_end().clone() for line in text.split("\n")]
+    while out.len() > 0 && out[out.len() - 1].is_empty() { out.truncate(out.len() - 1) }
+    out
+}
+
+/// Where a passage is in a file now.
+@derive(Copy, Eq, Show)
+pub struct Place { pub from: u64, pub to: u64, pub same: bool }
+
+/// The lines that were at `hint`, wherever they are now: others may have been written above them, and some of them may
+/// be different. None if nothing looks like them.
+pub fn find_lines(file: [str], old: [str], hint: u64) -> Option<Place> {
+    let n = old.len()
+    if n == 0 || file.len() == 0 { return .None }
+    let best: Option<u64> = .None
+    if file.len() >= n {
+        for at in 0..file.len() - n + 1 {
+            let same = true
+            for k in 0..n { if file[at + k] != old[k] { same = false; break } }
+            if same && (best is .Some(b) && apart(b, hint) <= apart(at, hint)) == false { best = .Some(at) }
+        }
+    }
+    if best is .Some(at) { return .Some(Place { from: at, to: at + n, same: true }) }
+    align(file, old, hint)
+}
+priv fn apart(a: u64, b: u64) -> u64 { if a > b { a - b } else { b - a } }
+
+/// How much two lines are alike, from 0 to 1: what they start and end with.
+priv fn likeness(a: str, b: str) -> f32 {
+    if a == b { return 1.0 }
+    let most = std.num.max(a.len(), b.len())
+    let least = std.num.min(a.len(), b.len())
+    let front: u64 = 0
+    while front < least && a.byte(front) == b.byte(front) { front += 1 }
+    let back: u64 = 0
+    while back < least - front && a.byte(a.len() - back - 1) == b.byte(b.len() - back - 1) { back += 1 }
+    (front + back).to_f32() / std.num.max(most, 1).to_f32()
+}
+/// How many words two lines share, from 0 to 1: a sentence that was written again still has most of them.
+priv fn shared(a: Vec<str>, b: Vec<str>) -> f32 {
+    if a.len() < 4 || b.len() < 4 { return 0.0 }
+    let n: u64 = 0
+    for w in a { if b.contains(w) { n += 1 } }
+    (2 * std.num.min(n, b.len())).to_f32() / (a.len() + b.len()).to_f32()
+}
+/// A bracket on its own says little about where one is.
+priv fn weight(line: str) -> f32 { std.num.clamp(line.trim().len().to_f32() / 8.0, 0.05, 1.0) }
+
+/// The piece of the file that can be made of the old lines with the fewest changes.
+priv fn align(file: [str], old: [str], hint: u64) -> Option<Place> {
+    if file.len() * old.len() > 4000000 { return .None }
+    let n = file.len()
+    // Not for long files: it takes time.
+    let close = n * old.len() <= 100000
+    let words: Vec<Vec<str>> = if close { [[lower(l[w.from..w.to]) for w in words_in(l)] for l in file] } else { [] }
+    let score: Vec<f32> = Vec.filled(n + 1, 0.0)
+    let start: Vec<u64> = [j for j in 0..n + 1]
+    let whole: f32 = 0.0
+    for line in old {
+        let w = weight(line)
+        let own_words: Vec<str> = if close { [lower(line[x.from..x.to]) for x in words_in(line)] } else { [] }
+        whole += w
+        let (diagonal, from) = (score[0], start[0])
+        score[0] = score[0] - w * 0.4
+        for j in 1..n + 1 {
+            let (up, up_from) = (score[j], start[j])
+            let like = likeness(line, file[j - 1])
+            if close && like < 0.9 { like = std.num.max(like, shared(own_words, words[j - 1])) }
+            // The old line is not there any more; or the file has one more.
+            let (best, own) = (up - w * 0.4, up_from)
+            if score[j - 1] - 0.1 > best { best = score[j - 1] - 0.1; own = start[j - 1] }
+            if like >= 0.6 && diagonal + w * like > best { best = diagonal + w * like; own = from }
+            diagonal = up
+            from = up_from
+            score[j] = best
+            start[j] = own
+        }
+    }
+    let found: Option<u64> = .None
+    for j in 1..n + 1 {
+        if start[j] >= j || score[j] < whole * 0.25 { continue }
+        if found is .Some(f) {
+            let near = apart(start[j], hint) < apart(start[f], hint)
+            if score[j] < score[f] - 0.001 || (score[j] < score[f] + 0.001 && !near) { continue }
+        }
+        found = .Some(j)
+    }
+    if found is .Some(j) { .Some(Place { from: start[j], to: j, same: false }) } else { .None }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Side { Same, Gone, New }
+
+/// The two texts as one, each line with where it is from.
+pub fn compare<T: Eq + Clone>(a: [T], b: [T]) -> Vec<(Side, T)> {
+    let out: Vec<(Side, T)> = []
+    let (n, m) = (a.len(), b.len())
+    if n * m > 4000000 {
+        for x in a { out.push((.Gone, x.clone())) }
+        for x in b { out.push((.New, x.clone())) }
+        return out
+    }
+    // The longest that they have in common, from each place on.
+    let w = m + 1
+    let long: Vec<u32> = Vec.filled((n + 1) * w, 0u32)
+    for p in 0..n { let i = n - 1 - p; for q in 0..m { let j = m - 1 - q
+        long[i * w + j] = if a[i] == b[j] { long[(i + 1) * w + j + 1] + 1 } else { std.num.max(long[(i + 1) * w + j], long[i * w + j + 1]) }
+    } }
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < n || j < m {
+        if i < n && j < m && a[i] == b[j] { out.push((.Same, a[i].clone())); i += 1; j += 1 } else if i < n && (j == m || long[(i + 1) * w + j] >= long[i * w + j + 1]) { out.push((.Gone, a[i].clone())); i += 1 } else { out.push((.New, b[j].clone())); j += 1 }
+    }
+    out
+}
+
+/// Words and numbers, without the marks around them: "1,20" and "18:30" are one.
+pub fn words_in(text: str) -> Vec<Span> {
+    let out: Vec<Span> = []
+    let from: u64 = 0
+    let inside = false
+    let i: u64 = 0
+    // 95 is _, and then - . , : /
+    while i < text.len() {
+        let c = char_at(text, i)
+        let next = i + std.text.from_scalar(c).len()
+        let good = is_word_char(c) || c == 95
+        if !good && inside && c < 128 && next < text.len() && is_word_char(char_at(text, next)) {
+            let digit = is_digit(byte_at(text, i - 1)) && is_digit(byte_at(text, next))
+            good = c == 45 || c == 46 || (digit && (c == 44 || c == 58 || c == 47))
+        }
+        if good && !inside { from = i; inside = true }
+        if !good && inside { out.push(Span { from, to: i }); inside = false }
+        i = next
+    }
+    if inside { out.push(Span { from, to: text.len() }) }
+    out
+}
+
+/// What was something and is something else now, as "1,20" and "1,30". Only when there is no doubt.
+pub fn swaps_between(old: str, new: str) -> Vec<(str, str)> {
+    let a: Vec<str> = [old[w.from..w.to].clone() for w in words_in(old)]
+    let b: Vec<str> = [new[w.from..w.to].clone() for w in words_in(new)]
+    let out: Vec<(str, str)> = []
+    if a.len() > 1500 || b.len() > 1500 { return out }
+    let gone: Vec<str> = []
+    let come: Vec<str> = []
+    let all = compare(a, b)
+    for k in 0..all.len() + 1 {
+        if k < all.len() && all[k].0 == .Gone { gone.push(all[k].1.clone()); continue }
+        if k < all.len() && all[k].0 == .New { come.push(all[k].1.clone()); continue }
+        if gone.len() == come.len() && gone.len() <= 4 { for x in 0..gone.len() { if !out.contains((gone[x].clone(), come[x].clone())) { out.push((gone[x].clone(), come[x].clone())) } } }
+        gone.clear()
+        come.clear()
+    }
+    // The same word that became two different ones.
+    [x.clone() for x in out if out.count({ y => y.0 == x.0 }) == 1]
+}
+
+/// Where a passage says what is not so any more: each word must be there once, not to change another thing that happens
+/// to have the same number.
+pub fn swaps_in(text: str, swaps: Vec<(str, str)>) -> Vec<Edit> {
+    let out: Vec<Edit> = []
+    let words = words_in(text)
+    for s in swaps {
+        let at: Vec<Span> = [w for w in words if text[w.from..w.to] == s.0]
+        if at.len() == 1 { out.push(Edit { from: at[0].from, to: at[0].to, text: s.1.clone() }) }
+    }
+    out.sort_by { a, b => a.from.cmp(b.from) }
+    out
+}
+
+/// The blocks that a link is about: what comes right after its comment, a whole list if that is one. None for a
+/// comment that is about something else, or that was left without its passage.
+pub fn linked_blocks(blocks: [Block], comment: u64) -> Option<(u64, u64)> {
+    let level = blocks[comment].path.len()
+    let first = comment + 1
+    while first < blocks.len() && blocks[first].kind == .Comment && follows(blocks[first - 1], blocks[first]) { first += 1 }
+    if first >= blocks.len() || !is_shown(blocks[first]) || blocks[first].hole || !follows(blocks[first - 1], blocks[first]) || blocks[first].path.len() < level { return .None }
+    let last = first
+    if blocks[first].path.len() > level {
+        let own = blocks[first].path[level]
+        while last + 1 < blocks.len() && blocks[last + 1].path.len() > level && (blocks[last + 1].path[level].id == own.id || (own.list > 0 && blocks[last + 1].path[level].list == own.list)) { last += 1 }
+    }
+    .Some((first, last))
+}
+priv fn follows(a: Block, b: Block) -> bool { b.span.from == a.span.to + 1 }
+
+/// Code between lines that its own text cannot end.
+pub fn fenced(info: str, text: str, least: u64 = 3) -> str {
+    let count = least
+    for line in text.split("\n") {
+        let own = line.trim()
+        let n: u64 = 0
+        while n < own.len() && own.byte(n) == '`' { n += 1 }
+        if n >= count { count = n + 1 }
+    }
+    let mark = std.text.repeat("`", count)
+    "$mark$info\n$text\n$mark"
+}
+
+/// The name that code has after its fence, for a file.
+pub fn language_for(path: str) -> str {
+    match extension(path) {
+        "py" => "python", "rs" => "rust", "sh" | "bash" => "sh", "yml" => "yaml", "htm" => "html", "h" => "c", "hpp" | "cc" | "cxx" => "cpp", "ps1" => "powershell", "bat" | "cmd" => "bat"
+        "conf" | "cfg" | "ini" | "env" => "ini", "txt" | "log" | "csv" | "md" => "", _ => extension(path)
+    }
+}

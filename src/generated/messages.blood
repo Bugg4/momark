@@ -218,6 +218,41 @@ pub enum Say {
     SplitTitle
     SplitHint
     SplitWrong
+    SourceLink
+    SourceCode
+    SourceCheck
+    SourceOf
+    SourceLines
+    SourceLine
+    SourceWhole
+    SourceFresh
+    SourceChanged
+    SourceLost
+    SourceMissing
+    SourceUnreadable
+    SourceHere
+    SourceThere
+    SourceSwap
+    SourceSwapNone
+    SourceUpdate
+    SourceFine
+    SourceUnlink
+    SourceOpen
+    SourceWrite
+    SourceChoose
+    SourceFile
+    SourceLeft
+    SourceAllFresh
+    SourceNone
+    SourcePick
+    SourcePickCode
+    SourcePickHint
+    SourceFind
+    SourceAll
+    SourcePicked
+    SourcePickedOne
+    SourceTake
+    SourceInsert
     DrawOn
     DrawHint
     DrawChoose
@@ -525,6 +560,41 @@ pub fn say_en(what: Say) -> str {
         .SplitTitle => "Name of the new file"
         .SplitHint => "It goes next to “{name}”, which will import it."
         .SplitWrong => "There is already a file with this name, or files cannot have it."
+        .SourceLink => "Link to its source…"
+        .SourceCode => "Code from a file…"
+        .SourceCheck => "Check the sources"
+        .SourceOf => "Source: {name}"
+        .SourceLines => "{name}, lines {from}–{to}"
+        .SourceLine => "{name}, line {from}"
+        .SourceWhole => "{name}, all of it"
+        .SourceFresh => "As its source says"
+        .SourceChanged => "The source has changed"
+        .SourceLost => "These lines are not there any more"
+        .SourceMissing => "The file is not there any more"
+        .SourceUnreadable => "This file is too large, or is not text"
+        .SourceHere => "In the document"
+        .SourceThere => "In the source"
+        .SourceSwap => "In the document it would change:"
+        .SourceSwapNone => "Is the text still true? MoMark cannot tell."
+        .SourceUpdate => "Update"
+        .SourceFine => "It is fine as it is"
+        .SourceUnlink => "Unlink"
+        .SourceOpen => "Open the source"
+        .SourceWrite => "Edit the text"
+        .SourceChoose => "Choose the lines…"
+        .SourceFile => "Choose the file…"
+        .SourceLeft => "To review: {count}"
+        .SourceAllFresh => "Nothing to review. Links checked: {count}"
+        .SourceNone => "Nothing here is linked to a source yet."
+        .SourcePick => "What was this written from?"
+        .SourcePickCode => "Which lines go in the document?"
+        .SourcePickHint => "Click the first line, then the last one."
+        .SourceFind => "Search in the file"
+        .SourceAll => "All of the file"
+        .SourcePicked => "Lines {from}–{to}"
+        .SourcePickedOne => "Line {from}"
+        .SourceTake => "Link"
+        .SourceInsert => "Insert"
         .DrawOn => "Edit image…"
         .DrawHint => "Double-click to edit it"
         .DrawChoose => "Select and move"
@@ -833,6 +903,41 @@ pub fn say_it(what: Say) -> str {
         .SplitTitle => "Nome del nuovo file"
         .SplitHint => "Va accanto a “{name}”, che lo importerà."
         .SplitWrong => "Esiste già un file con questo nome, oppure il nome non è valido."
+        .SourceLink => "Collega alla fonte…"
+        .SourceCode => "Codice da un file…"
+        .SourceCheck => "Controlla le fonti"
+        .SourceOf => "Fonte: {name}"
+        .SourceLines => "{name}, righe {from}–{to}"
+        .SourceLine => "{name}, riga {from}"
+        .SourceWhole => "{name}, tutto il file"
+        .SourceFresh => "D'accordo con la fonte"
+        .SourceChanged => "La fonte è cambiata"
+        .SourceLost => "Queste righe non ci sono più"
+        .SourceMissing => "Il file non c'è più"
+        .SourceUnreadable => "Questo file è troppo grande, o non è di testo"
+        .SourceHere => "Nel documento"
+        .SourceThere => "Nella fonte"
+        .SourceSwap => "Nel documento cambierebbe:"
+        .SourceSwapNone => "Il testo è ancora giusto? MoMark non può saperlo."
+        .SourceUpdate => "Aggiorna"
+        .SourceFine => "Va bene così"
+        .SourceUnlink => "Scollega"
+        .SourceOpen => "Apri la fonte"
+        .SourceWrite => "Modifica il testo"
+        .SourceChoose => "Scegli le righe…"
+        .SourceFile => "Scegli il file…"
+        .SourceLeft => "Da rivedere: {count}"
+        .SourceAllFresh => "Niente da rivedere. Collegamenti controllati: {count}"
+        .SourceNone => "Qui non c'è ancora nulla di collegato a una fonte."
+        .SourcePick => "Da dove viene questo testo?"
+        .SourcePickCode => "Quali righe vanno nel documento?"
+        .SourcePickHint => "Clicca la prima riga, poi l'ultima."
+        .SourceFind => "Cerca nel file"
+        .SourceAll => "Tutto il file"
+        .SourcePicked => "Righe {from}–{to}"
+        .SourcePickedOne => "Riga {from}"
+        .SourceTake => "Collega"
+        .SourceInsert => "Inserisci"
         .DrawOn => "Modifica immagine…"
         .DrawHint => "Doppio clic per modificarla"
         .DrawChoose => "Seleziona e sposta"

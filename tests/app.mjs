@@ -416,6 +416,36 @@ key Home\nwait 20\nrightdown 500 282\nwait 30\nclick 560 359\nwait 20\nwait 20\n
     start: { 'a.md': '# T\n' }, steps: 'wait 30\nshot {}/before.png\nkey Ctrl++ Ctrl++ Ctrl++\nwait 30\nshot {}/large.png\nkey Ctrl+0 Ctrl+- Ctrl+- Ctrl+- Ctrl+- Ctrl+- Ctrl++\nwait 30\nshot {}/small.png',
     files: { 'before.png': (png) => (sizeBefore = widthOf(png)) > 0, 'large.png': (png) => Math.abs(widthOf(png) - sizeBefore) <= 3, 'small.png': (png) => Math.abs(widthOf(png) - sizeBefore) <= 3 },
   },
+  'a number whose source changed is changed where it is said': {
+    start: { 'a.md': '<!-- momark: source p.txt#L1 "Caffè: 1,20 €" -->\nUn caffè costa 1,20 €.\n\nfine\n', 'p.txt': 'Prezzi\nCaffè: 1,30 €\n' },
+    steps: 'wait 30\ndo check\nwait 30\nkey Enter\nwait 30\nkey Ctrl+s',
+    files: { 'a.md': latin('<!-- momark: source p.txt#L2 "Caffè: 1,30 €" -->\nUn caffè costa 1,30 €.\n\nfine\n') },
+  },
+  'undo brings back the text and its link together': {
+    start: { 'a.md': '<!-- momark: source p.txt#L1 "a 1" -->\nE 1.\n', 'p.txt': 'a 2\n' },
+    steps: 'wait 30\ndo check\nkey Enter\nwait 30\nkey Ctrl+z',
+    text: '<!-- momark: source p.txt#L1 "a 1" -->\nE 1.\n',
+  },
+  'a source that changes while it is looked at': {
+    start: { 'a.md': '<!-- momark: source c.py#L1-L2 -->\n```python\na\nb\n```\n', 'c.py': 'a\nb\n' },
+    steps: 'wait 30\nwrite {}/c.py a\nwait 1600\ndo check\nkey Enter\nwait 30',
+    text: '<!-- momark: source c.py#L1 -->\n```python\na\n```\n',
+  },
+  'text is linked to the lines that are clicked': {
+    start: { 'a.md': '- uno\n- due\n\nfine\n', 'p.txt': 'x\n"y" -->\nz\n' },
+    steps: 'do sourcelink\nchosen {}/p.txt\nwait 30\ndo line1\ndo line2\nkey Enter\nwait 30',
+    text: '<!-- momark: source p.txt#L2-L3 "\\"y\\" -\\-\\>\\nz" -->\n- uno\n- due\n\nfine\n'.replace('-\\-', '--'),
+  },
+  'code comes from a file, and its link goes with it': {
+    start: { 'a.md': 'uno\n', 'c d.py': 'x = 1\ny = 2\n' },
+    steps: 'key Ctrl+End\ndo sourcecode\nchosen {}/c d.py\nwait 30\ndo line1\nkey Enter\nwait 30\nkey Ctrl+s\ndo export\nchosen {}/tutto.md',
+    files: { 'a.md': 'uno\n\n<!-- momark: source c%20d.py#L2 -->\n```python\ny = 2\n```\n', 'tutto.md': 'uno\n\n```python\ny = 2\n```\n' },
+  },
+  'a link in a chapter is changed in the chapter': {
+    start: { 'a.md': 'uno\n\n!include [C](s/c.md)\n', 's/c.md': '<!-- momark: source p.txt#L1 "a 1" -->\nE 1.\n', 's/p.txt': 'a 2\n' },
+    steps: 'wait 30\ndo check\nkey Enter\nwait 30\nkey Ctrl+s',
+    files: { 'a.md': 'uno\n\n!include [C](s/c.md)\n', 's/c.md': '<!-- momark: source p.txt#L1 "a 2" -->\nE 2.\n' },
+  },
   'a picture of the window': { start: { 'a.md': '# T\n' }, steps: 'do settings\nshot {}/shot.png', files: { 'shot.png': (text) => text.length > 5000 } },
 }
 

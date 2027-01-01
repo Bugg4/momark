@@ -840,9 +840,11 @@ pub fn Editor.edit_table(mut e: Editor, edit: TableEdit) {
         let start = line_start(e.text, b.span.from)
         let lead = e.text[start..b.rows[0].span.from].clone()
         if on { e.replace(start, start, "$lead$FIT_COMMENT\n", e.head + lead.len() + FIT_COMMENT.len() + 1) } else {
-            // The comment above it.
+            // The comment above it, and only that one.
             let from = b.comments.from
-            e.replace(from, start, "", e.head - (start - from))
+            while from < start && comment_kind(e.text[from..line_end(e.text, from)]) != 3 { from = line_end(e.text, from) + 1 }
+            let to = line_end(e.text, from) + 1
+            if from < start { e.replace(from, to, "", e.head - (to - from)) }
         }
         return
     }

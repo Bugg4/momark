@@ -25,6 +25,20 @@ writes a comment above it; other tools understand the first too:
 ```markdown
 <!-- omit from toc -->
 <!-- momark: no number -->
+## Text that knows its source
+
+Right-click a paragraph, a list, a table or some code, and choose **Link to its source…**: pick a file, then the lines it
+was written from. A grey line on the left says that it is linked. When those lines change, the line becomes a warning;
+click it to see what they said, what they say now, and what you can do. A number or a name that is in both can be changed
+with one click; code is copied again; for the rest MoMark only tells you to read it again. Nothing changes by itself.
+
+**Code from a file…**, in the command bar (Ctrl+Space), inserts lines of a file that are linked from the start.
+**Edit → Check the sources** goes through all that is to review. Files of up to 4 MB are read, and only if they are text.
+
+The link is a comment above the text, with what the lines said, so the document works the same elsewhere. Exporting
+leaves these comments out. What is added before the first line or after the last is not noticed: link the whole file for that.
+To try it, open `examples/fonti.md`.
+
 ## Private notes
 
 <!-- momark: appendix -->
